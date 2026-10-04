@@ -199,6 +199,8 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
           renderItem={({ item }) => {
             const isSelected = selectedIds.has(item.id);
             const isFailed = item.last_sync_status === 'failed' || !!item.reason_failed;
+            // Backend menyimpan status huruf kecil ('active' / 'finished'), jadi bandingkan tanpa peduli kapital
+            const isActive = String(item.status || '').toLowerCase() === 'active';
             const friendlyErr = translateShopeeError(item.reason_failed || '');
 
             const cat = lookupMap[String(item.item_id)];
@@ -258,16 +260,16 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
                   <View
                     style={[
                       styles.statusChip,
-                      item.status === 'ACTIVE' ? styles.statusChipActive : styles.statusChipEnded,
+                      isActive ? styles.statusChipActive : styles.statusChipEnded,
                     ]}
                   >
                     <Text
                       style={[
                         styles.statusChipText,
-                        item.status === 'ACTIVE' ? styles.statusChipTextActive : styles.statusChipTextEnded,
+                        isActive ? styles.statusChipTextActive : styles.statusChipTextEnded,
                       ]}
                     >
-                      {item.status === 'ACTIVE' ? 'AKTIF' : 'BERAKHIR'}
+                      {isActive ? 'AKTIF' : 'BERAKHIR'}
                     </Text>
                   </View>
                 </View>

@@ -120,7 +120,7 @@ export interface IAutoFlashSaleItem {
   flash_price: number;
   stock_allocated: number;
   end_date: string | null;
-  status: 'ACTIVE' | 'FINISHED' | string;
+  status: 'active' | 'finished' | string;
   last_sync_status: 'success' | 'failed' | string;
   reason_failed?: string | null;
   created_at: string;
