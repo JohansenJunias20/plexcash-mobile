@@ -9,6 +9,10 @@ import {
   RefreshControl,
   Alert,
   Image,
+  Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -28,6 +32,13 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
   const [lookupMap, setLookupMap] = useState<Record<string, any>>({});
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleting, setDeleting] = useState(false);
+
+  // Edit harga/stok (satu baris atau banyak baris terpilih), sama seperti di website
+  const [editIds, setEditIds] = useState<number[]>([]);
+  const [editPrice, setEditPrice] = useState('');
+  const [editStock, setEditStock] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const fetchItems = useCallback(async () => {
     if (!idEcommerce) return;
@@ -132,6 +143,73 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
     );
   };
 
+  const openEdit = (ids: number[]) => {
+    if (ids.length === 0) return;
+    // Satu baris: kolom terisi nilai sekarang. Banyak baris: kosong, nilai yang diisi berlaku untuk semuanya.
+    const single = ids.length === 1 ? items.find((i) => i.id === ids[0]) : undefined;
+    setEditIds(ids);
+    setEditPrice(single ? String(Number(single.flash_price)) : '');
+    setEditStock(single ? String(single.stock_allocated) : '');
+    setEditError(null);
+  };
+
+  const closeEdit = () => {
+    if (saving) return;
+    setEditIds([]);
+    setEditError(null);
+  };
+
+  const handleSaveEdit = async () => {
+    const priceText = editPrice.trim();
+    const stockText = editStock.trim();
+    if (priceText === '' && stockText === '') {
+      setEditError('Isi harga atau stok yang ingin diubah');
+      return;
+    }
+    const price = priceText !== '' ? Number(priceText) : undefined;
+    const stock = stockText !== '' ? Number(stockText) : undefined;
+    if ((price !== undefined && !(price > 0)) || (stock !== undefined && !(stock > 0))) {
+      setEditError('Harga dan stok harus lebih dari 0');
+      return;
+    }
+    if (stock !== undefined && !Number.isInteger(stock)) {
+      setEditError('Stok harus berupa bilangan bulat');
+      return;
+    }
+
+    const payload = editIds.map((id) => ({
+      id,
+      ...(price !== undefined ? { flash_price: price } : {}),
+      ...(stock !== undefined ? { stock_allocated: stock } : {}),
+    }));
+
+    setSaving(true);
+    setEditError(null);
+    try {
+      const res = await FlashSaleService.updateAutoFlashSaleItems(payload);
+      if (!res.status) {
+        setEditError(typeof res.reason === 'string' ? res.reason : 'Gagal menyimpan perubahan');
+        return;
+      }
+      let msg = `${res.updated ?? payload.length} konfigurasi diubah.`;
+      if ((res.sessions_total ?? 0) > 0) {
+        msg += ` ${res.sessions_updated ?? 0}/${res.sessions_total} sesi flash sale akan datang ikut diperbarui.`;
+      } else {
+        msg += ' Belum ada sesi akan datang yang memuat produk ini.';
+      }
+      if (res.failures && res.failures.length > 0) {
+        msg += `\n\nDitolak Shopee:\n${res.failures.join('\n')}`;
+      }
+      setEditIds([]);
+      await fetchItems();
+      Alert.alert('Berhasil', msg);
+    } catch (err: any) {
+      setEditError(err?.message || 'Terjadi kesalahan saat menyimpan');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const rejectedCount = useMemo(() => {
     return items.filter((i) => i.last_sync_status === 'failed' || !!i.reason_failed).length;
   }, [items]);
@@ -157,6 +235,19 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
               <Ionicons name="filter-circle" size={18} color="#DC2626" />
               <Text style={styles.rejectedFilterText}>
                 Pilih Yang Ditolak ({rejectedCount})
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {selectedIds.size > 0 && (
+            <TouchableOpacity
+              style={styles.editSelectedBtn}
+              onPress={() => openEdit(Array.from(selectedIds))}
+              disabled={deleting}
+            >
+              <Ionicons name="create-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.deleteSelectedText}>
+                Edit ({selectedIds.size})
               </Text>
             </TouchableOpacity>
           )}
@@ -272,6 +363,14 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
                       {isActive ? 'AKTIF' : 'BERAKHIR'}
                     </Text>
                   </View>
+
+                  <TouchableOpacity
+                    onPress={() => openEdit([item.id])}
+                    style={styles.cardEditBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Ionicons name="create-outline" size={18} color="#2563EB" />
+                  </TouchableOpacity>
                 </View>
 
                 {/* Pricing & Quota row */}
@@ -309,11 +408,119 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
           }}
         />
       )}
+
+      {/* Edit Harga & Stok */}
+      <Modal visible={editIds.length > 0} transparent animationType="fade" onRequestClose={closeEdit}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {editIds.length === 1 ? 'Edit Harga & Stok' : `Edit ${editIds.length} Konfigurasi`}
+            </Text>
+            {editIds.length > 1 && (
+              <Text style={styles.modalHint}>
+                Kosongkan kolom yang tidak ingin diubah. Nilai yang diisi berlaku untuk semua produk terpilih.
+              </Text>
+            )}
+
+            <Text style={styles.modalLabel}>Harga Promo (Rp)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editPrice}
+              onChangeText={(t) => setEditPrice(t.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder={editIds.length > 1 ? 'Tidak diubah' : 'Harga promo'}
+              editable={!saving}
+            />
+
+            <Text style={styles.modalLabel}>Stok per Sesi (unit)</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={editStock}
+              onChangeText={(t) => setEditStock(t.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              placeholder={editIds.length > 1 ? 'Tidak diubah' : 'Stok per sesi'}
+              editable={!saving}
+            />
+
+            <Text style={styles.modalHint}>
+              Perubahan juga diterapkan ke sesi flash sale akan datang yang sudah memuat produk ini.
+            </Text>
+
+            {editError ? <Text style={styles.modalError}>{editError}</Text> : null}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalCancelBtn} onPress={closeEdit} disabled={saving}>
+                <Text style={styles.modalCancelText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalSaveBtn} onPress={handleSaveEdit} disabled={saving}>
+                {saving ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSaveText}>Simpan</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  editSelectedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#2563EB',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    gap: 4,
+  },
+  cardEditBtn: {
+    marginLeft: 8,
+    padding: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 16,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 8 },
+  modalHint: { fontSize: 12, color: '#6B7280', marginTop: 8 },
+  modalLabel: { fontSize: 13, fontWeight: '600', color: '#374151', marginTop: 12, marginBottom: 6 },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#111827',
+    backgroundColor: '#F9FAFB',
+  },
+  modalError: { color: '#DC2626', fontSize: 12, marginTop: 10 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: 16, gap: 10 },
+  modalCancelBtn: { paddingHorizontal: 16, paddingVertical: 10 },
+  modalCancelText: { color: '#6B7280', fontWeight: '600' },
+  modalSaveBtn: {
+    backgroundColor: '#EE4D2D',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 8,
+    minWidth: 90,
+    alignItems: 'center',
+  },
+  modalSaveText: { color: '#FFFFFF', fontWeight: '700' },
   container: {
     flex: 1,
     backgroundColor: '#F9FAFB',
@@ -327,6 +534,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E5E7EB',
     gap: 10,
+    flexWrap: 'wrap',
   },
   toolBtn: {
     flexDirection: 'row',

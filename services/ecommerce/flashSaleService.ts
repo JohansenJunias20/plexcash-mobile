@@ -711,6 +711,32 @@ export class FlashSaleService {
   }
 
   /**
+   * Edit harga promo dan/atau stok per sesi untuk konfigurasi Auto Flash Sale (satu atau banyak baris).
+   * Backend juga menerapkannya ke sesi flash sale akan datang yang sudah memuat produk tersebut.
+   */
+  static async updateAutoFlashSaleItems(
+    items: { id: number; flash_price?: number; stock_allocated?: number }[]
+  ): Promise<{
+    status: boolean;
+    updated?: number;
+    sessions_total?: number;
+    sessions_updated?: number;
+    failures?: string[];
+    reason?: string;
+  }> {
+    try {
+      const res = await ApiService.post('/api/flash-sale/auto/update', { items });
+      return res;
+    } catch (error: any) {
+      console.error('[FlashSaleService] Error updating auto items:', error);
+      return {
+        status: false,
+        reason: error.message || 'Gagal menyimpan perubahan konfigurasi otomatis',
+      };
+    }
+  }
+
+  /**
    * Trigger immediate background auto sync for selected shop
    */
   static async triggerAutoSync(
