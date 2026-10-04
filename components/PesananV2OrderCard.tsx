@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 import { showMessage } from 'react-native-flash-message';
 import { sendPaymentReminder } from '../services/ecommerce/paymentReminderService';
+import * as Clipboard from 'expo-clipboard';
 
 const C = {
   primary: '#D97706',
@@ -406,7 +407,21 @@ export default function PesananV2OrderCard({
         {/* Kurir & Resi */}
         <View style={styles.row}>
           <Ionicons name="cube-outline" size={14} color="#6B7280" />
-          <Text style={styles.infoText}> {order.nama_kurir || '-'} {order.no_resi ? `• ${order.no_resi}` : ''}</Text>
+          <Text style={styles.infoText}> {order.nama_kurir || '-'}</Text>
+          {!!order.no_resi && (
+            <TouchableOpacity
+              activeOpacity={0.6}
+              hitSlop={{ top: 8, bottom: 8, left: 4, right: 8 }}
+              style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}
+              onPress={async () => {
+                await Clipboard.setStringAsync(String(order.no_resi));
+                showMessage({ message: 'Nomor resi disalin', type: 'success', duration: 1500 });
+              }}
+            >
+              <Text style={styles.infoText} numberOfLines={1}> • {order.no_resi}</Text>
+              <Ionicons name="copy-outline" size={14} color="#6B7280" style={{ marginLeft: 4 }} />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Metode Pembayaran */}

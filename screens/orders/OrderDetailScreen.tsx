@@ -55,6 +55,8 @@ export type OrderDetail = {
   /** Waktu pembayaran pesanan dikonfirmasi oleh marketplace. Saat ini hanya tersedia untuk Shopee
    * (online payment bisa dibayar beberapa jam setelah order dibuat, sehingga beda dengan `date`). */
   waktu_bayar?: string | null;
+  /** "COD" / "ONLINE PAYMENT" / channel pembayaran marketplace; sama dengan kolom Pembayaran di Pesanan V2 */
+  payment_method?: string | null;
 };
 
 /** Rincian keuangan pesanan — sumber sama dengan Pesanan V2 web (/get/pesanan-v2/orders) */
@@ -130,6 +132,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     has_penjualan,
     has_retur,
     source,
+    payment_method,
   } = route.params;
 
   const [detail, setDetail] = useState<OrderDetail | null>(null);
@@ -404,6 +407,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           date_cancelled: d.date_cancelled || undefined,
           date_cancel_requested: d.date_cancel_requested || undefined,
           waktu_bayar: d.waktu_bayar || undefined,
+          payment_method: d.payment_method || payment_method || undefined,
         });
         fetchFinance(d.date);
       } else if (booking_sn) {
@@ -443,6 +447,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           shop_id: shop_id || '',
           has_penjualan: has_penjualan,
           has_retur: has_retur,
+          payment_method: payment_method || undefined,
         });
         fetchFinance(kd?.tanggal_order);
       }
@@ -1125,15 +1130,27 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             </View>
           ) : null}
 
-          <View style={styles.infoRow}>
-            <View style={styles.infoIconContainer}>
-              <Ionicons name="receipt-outline" size={20} color="#6B7280" />
+          {/* Invoice hanya ada di sebagian marketplace (mis. Tokopedia); TikTok memakai ID pesanan yang sama, jadi tidak ditampilkan dua kali */}
+          {detail.invoice && String(detail.invoice) !== String(detail.id) ? (
+            <View style={styles.infoRow}>
+              <View style={styles.infoIconContainer}>
+                <Ionicons name="receipt-outline" size={20} color="#6B7280" />
+              </View>
+              <View style={styles.infoContent}>
+                <Text style={styles.infoLabel}>Invoice</Text>
+                <View style={styles.copyableRow}>
+                  <Text style={styles.infoValue} numberOfLines={1}>{detail.invoice}</Text>
+                  <TouchableOpacity
+                    onPress={() => copyToClipboard(detail.invoice, 'Nomor invoice')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={styles.copyIconButton}
+                  >
+                    <Ionicons name="copy-outline" size={18} color="#6B7280" />
+                  </TouchableOpacity>
+                </View>
+              </View>
             </View>
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Invoice</Text>
-              <Text style={styles.infoValue}>{detail.invoice || 'No Invoice'}</Text>
-            </View>
-          </View>
+          ) : null}
 
           {detail.no_resi ? (
             <View style={styles.infoRow}>
@@ -1142,16 +1159,17 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               </View>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Nomor Resi</Text>
-                <View style={styles.copyableRow}>
-                  <Text style={styles.infoValue} numberOfLines={1}>{detail.no_resi}</Text>
-                  <TouchableOpacity
-                    onPress={() => copyToClipboard(detail.no_resi, 'Nomor resi')}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    style={styles.copyIconButton}
-                  >
-                    <Ionicons name="copy-outline" size={16} color="#6B7280" />
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  activeOpacity={0.6}
+                  onPress={() => copyToClipboard(detail.no_resi, 'Nomor resi')}
+                  hitSlop={{ top: 8, bottom: 8, left: 0, right: 8 }}
+                  style={styles.copyableRow}
+                >
+                  <Text style={styles.infoValue} numberOfLines={1} selectable>{detail.no_resi}</Text>
+                  <View style={styles.copyIconButton}>
+                    <Ionicons name="copy-outline" size={18} color="#6B7280" />
+                  </View>
+                </TouchableOpacity>
               </View>
             </View>
           ) : null}
@@ -1179,6 +1197,23 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               <Text style={styles.infoValue}>{detail.ekspedisi || '-'}</Text>
             </View>
           </View>
+
+          {detail.payment_method ? (() => {
+            const isCod = String(detail.payment_method).toUpperCase() === 'COD';
+            return (
+              <View style={styles.infoRow}>
+                <View style={styles.infoIconContainer}>
+                  <Ionicons name="card-outline" size={20} color={isCod ? '#D97706' : '#6B7280'} />
+                </View>
+                <View style={styles.infoContent}>
+                  <Text style={styles.infoLabel}>Pembayaran</Text>
+                  <Text style={[styles.infoValue, isCod && { color: '#D97706', fontWeight: '700' }]}>
+                    {isCod ? 'COD (Bayar di Tempat)' : `Non-COD • ${detail.payment_method}`}
+                  </Text>
+                </View>
+              </View>
+            );
+          })() : null}
 
           <View style={styles.infoRow}>
             <View style={styles.infoIconContainer}>
@@ -1209,7 +1244,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               </View>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Order Date</Text>
-                <Text style={styles.infoValue}>{detail.date}</Text>
+                <Text style={styles.infoValue}>{formatDate(detail.date)}</Text>
               </View>
             </View>
           )}

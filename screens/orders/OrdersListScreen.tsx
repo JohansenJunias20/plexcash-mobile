@@ -371,7 +371,7 @@ export default function OrdersListScreen() {
 
           {/* ID and invoice */}
           <Text style={styles.subtitle} numberOfLines={1}>
-            ID: {item.id} • {item.invoice || 'No Invoice'}
+            ID: {item.id}{item.invoice && String(item.invoice) !== String(item.id) ? ` • ${item.invoice}` : ''}
           </Text>
 
           {/* Date */}

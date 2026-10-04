@@ -1376,6 +1376,7 @@ export default function PesananV2Screen() {
                               has_penjualan: item.has_penjualan,
                               has_retur: item.has_retur || item.retur,
                               source: 'pesanan_v2',
+                              payment_method: item.payment_method,
                               // Pass cached kilat data so detail screen shows items & shipping without extra API call
                               kilat_order_data: item.isBookingOrder ? {
                                 buyer_username: item.buyer_username,

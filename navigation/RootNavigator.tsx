@@ -80,6 +80,8 @@ export type AppStackParamList = {
     has_penjualan?: boolean;
     has_retur?: boolean;
     source?: string;
+    // Metode pembayaran dari daftar Pesanan V2 ("COD" / "ONLINE PAYMENT" / channel); detail API baru mengisinya untuk Shopee
+    payment_method?: string | null;
     // Pre-fetched kilat order data (from booking cache) to avoid blank detail screen
     kilat_order_data?: {
       buyer_username?: string;
