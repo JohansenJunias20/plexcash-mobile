@@ -19,6 +19,7 @@
         "NSCameraUsageDescription": "This app uses the camera to scan product barcodes for quick checkout.",
         "NSBluetoothAlwaysUsageDescription": "This app uses Bluetooth to connect to thermal printers for printing receipts.",
         "NSLocalNetworkUsageDescription": "This app needs local network access to discover and print to LAN printers.",
+        "NSLocationWhenInUseUsageDescription": "This app does not collect or store your location. Location access is only required by the Bluetooth and network components used to find nearby printers.",
         "NSBonjourServices": [
           "_ipp._tcp.",
           "_printer._tcp."
