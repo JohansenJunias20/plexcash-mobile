@@ -20,12 +20,14 @@ import {
   IAutoFlashSaleItem,
   translateShopeeError,
 } from '../../../../services/ecommerce/flashSaleService';
+import { useRequestGuard } from '../../../../hooks/useRequestGuard';
 
 interface AutoFlashSaleTabProps {
   idEcommerce: number;
 }
 
 export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps) {
+  const { begin, isCurrent } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [items, setItems] = useState<IAutoFlashSaleItem[]>([]);
@@ -41,6 +43,7 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
   const [saving, setSaving] = useState(false);
 
   const fetchItems = useCallback(async () => {
+    const requestId = begin(); // permintaan toko sebelumnya yang belum selesai otomatis diabaikan
     if (!idEcommerce) return;
     setLoading(true);
     try {
@@ -48,6 +51,7 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
         FlashSaleService.getAutoFlashSaleList(idEcommerce),
         FlashSaleService.getProductCatalog(idEcommerce),
       ]);
+      if (!isCurrent(requestId)) return;
       if (catalog && catalog.lookupMap) {
         setLookupMap(catalog.lookupMap);
       }
@@ -60,9 +64,9 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
     } catch (err) {
       console.error('[AutoFlashSaleTab] Error fetching auto items:', err);
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) setLoading(false);
     }
-  }, [idEcommerce]);
+  }, [idEcommerce, begin, isCurrent]);
 
   useEffect(() => {
     fetchItems();

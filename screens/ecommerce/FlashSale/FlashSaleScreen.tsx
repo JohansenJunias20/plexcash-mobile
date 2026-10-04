@@ -21,6 +21,7 @@ import {
   ISellerEligibilityResponse,
   IFlashSaleSession,
 } from '../../../services/ecommerce/flashSaleService';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import EligibilityBanner from './components/EligibilityBanner';
 import AutoFlashSaleTab from './tabs/AutoFlashSaleTab';
 import LiveFlashSaleTab from './tabs/LiveFlashSaleTab';
@@ -39,6 +40,7 @@ export default function FlashSaleScreen() {
   // Eligibility & Performance State
   const [eligibility, setEligibility] = useState<ISellerEligibilityResponse | null>(null);
   const [checkingEligibility, setCheckingEligibility] = useState(false);
+  const eligibilityGuard = useRequestGuard();
 
   // Trigger Sync state
   const [triggeringSync, setTriggeringSync] = useState(false);
@@ -79,14 +81,17 @@ export default function FlashSaleScreen() {
   };
 
   const checkEligibility = async (shopId: number) => {
+    const requestId = eligibilityGuard.begin(); // hasil toko sebelumnya yang telat datang diabaikan
+    setEligibility(null);
     setCheckingEligibility(true);
     try {
       const res = await FlashSaleService.checkEligibility(shopId);
+      if (!eligibilityGuard.isCurrent(requestId)) return;
       setEligibility(res);
     } catch (err) {
       console.error('[FlashSaleScreen] Error checking eligibility:', err);
     } finally {
-      setCheckingEligibility(false);
+      if (eligibilityGuard.isCurrent(requestId)) setCheckingEligibility(false);
     }
   };
 

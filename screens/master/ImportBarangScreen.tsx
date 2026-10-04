@@ -14,6 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import { showMessage } from 'react-native-flash-message';
 
 import ApiService from '../../services/api';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import MarketplaceTabs from './components/MarketplaceTabs';
 import ProductList from './components/ProductList';
 import FilterBar, { BindedFilter } from './components/FilterBar';
@@ -57,6 +58,9 @@ interface MarketplaceStatus {
 
 const ImportBarangScreen: React.FC = () => {
   const navigation = useNavigation();
+  // Pengaman respons usang: daftar produk & Pilih Semua toko sebelumnya tidak boleh menimpa toko yang baru dipilih
+  const productsGuard = useRequestGuard();
+  const selectAllGuard = useRequestGuard();
 
   // Marketplace data
   const [listShop, setListShop] = useState<Marketplace[]>([]);
@@ -135,6 +139,7 @@ const ImportBarangScreen: React.FC = () => {
     }
 
     const currentMarketplace = listShop[currentMarketplaceIndex];
+    const requestId = productsGuard.begin();
 
     if (showLoader) {
       setLoading(true);
@@ -156,6 +161,7 @@ const ImportBarangScreen: React.FC = () => {
       params.append('sort', JSON.stringify([{ field: 'nama', sort: 'asc' }]));
 
       const response = await ApiService.get(`/get/import_barang_paged?${params.toString()}`);
+      if (!productsGuard.isCurrent(requestId)) return;
 
       if (response.data) {
         const rawRows = response.data.rows || [];
@@ -171,6 +177,7 @@ const ImportBarangScreen: React.FC = () => {
         setTotalCount(response.data.total || 0);
       }
     } catch (error) {
+      if (!productsGuard.isCurrent(requestId)) return;
       console.error('Error fetching products:', error);
       showMessage({
         message: 'Error',
@@ -178,10 +185,12 @@ const ImportBarangScreen: React.FC = () => {
         type: 'danger',
       });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (productsGuard.isCurrent(requestId)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [currentMarketplaceIndex, listShop, page, pageSize, buildFilterParam]);
+  }, [currentMarketplaceIndex, listShop, page, pageSize, buildFilterParam, productsGuard]);
 
   // Initial load
   useEffect(() => {
@@ -230,6 +239,10 @@ const ImportBarangScreen: React.FC = () => {
   }, [fetchProducts]);
 
   const handleMarketplaceChange = useCallback((index: number) => {
+    selectAllGuard.invalidate();
+    setSelectingAll(false);
+    setProducts([]);
+    setTotalCount(0);
     setCurrentMarketplaceIndex(index);
     setPage(1);
     setSelectedIds([]);
@@ -237,7 +250,7 @@ const ImportBarangScreen: React.FC = () => {
     setSkuFilter('');
     setNameFilter('');
     setBindedFilter('all');
-  }, []);
+  }, [selectAllGuard]);
 
   // Ubah filter -> kembali ke halaman 1 agar hasil tidak kosong di halaman jauh
   const handleSkuFilterChange = useCallback((value: string) => {
@@ -310,6 +323,7 @@ const ImportBarangScreen: React.FC = () => {
     const currentMarketplace = listShop[currentMarketplaceIndex];
     if (!currentMarketplace) return;
 
+    const selectAllId = selectAllGuard.begin();
     setSelectingAll(true);
     try {
       const params = new URLSearchParams();
@@ -320,6 +334,7 @@ const ImportBarangScreen: React.FC = () => {
         params.append('filter', filterParam);
       }
       const response = await ApiService.get(`/get/import_barang_paged?${params.toString()}`);
+      if (!selectAllGuard.isCurrent(selectAllId)) return;
       if (response && response.status && Array.isArray(response.allIds)) {
         setSelectedIds(response.allIds);
         setAllSelected(true);
@@ -327,6 +342,7 @@ const ImportBarangScreen: React.FC = () => {
         throw new Error(response?.reason || 'Respons tidak valid');
       }
     } catch (error) {
+      if (!selectAllGuard.isCurrent(selectAllId)) return;
       console.error('Error selecting all:', error);
       // Cadangan: pilih produk di halaman yang sedang tampil saja
       setSelectedIds(products.map(p => p.id));
@@ -337,9 +353,9 @@ const ImportBarangScreen: React.FC = () => {
         type: 'warning',
       });
     } finally {
-      setSelectingAll(false);
+      if (selectAllGuard.isCurrent(selectAllId)) setSelectingAll(false);
     }
-  }, [selectingAll, allSelected, listShop, currentMarketplaceIndex, buildFilterParam, products]);
+  }, [selectingAll, allSelected, listShop, currentMarketplaceIndex, buildFilterParam, products, selectAllGuard]);
 
   const handleClearSelection = useCallback(() => {
     setSelectedIds([]);

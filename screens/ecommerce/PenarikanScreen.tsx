@@ -23,6 +23,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import moment from 'moment';
 
 import ApiService, { API_BASE_URL } from '../../services/api';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { useAccess } from '../../context/AccessContext';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
 import PenarikanDetailModal, {
@@ -138,6 +139,8 @@ export default function PenarikanScreen() {
     startTime: number;
   } | null>(null);
 
+  const settlementGuard = useRequestGuard();
+
   // Filter Panel Collapsed
   const [filterCollapsed, setFilterCollapsed] = useState<boolean>(false);
 
@@ -199,6 +202,7 @@ export default function PenarikanScreen() {
 
   // Fetch settlement data whenever idEcommerce or search is triggered
   const fetchSettlementData = async () => {
+    const requestId = settlementGuard.begin(); // hasil toko sebelumnya yang telat datang diabaikan
     if (!idEcommerce) return;
 
     try {
@@ -221,6 +225,7 @@ export default function PenarikanScreen() {
       const url = `/get/ecommerce/settlement/${idEcommerce}?start=${startUnix}&end=${endUnix}`;
 
       const res = await ApiService.get(url);
+      if (!settlementGuard.isCurrent(requestId)) return;
       if (res && res.status) {
         setTransactions(res.data.transactions || []);
         setBiayaLainnya(res.data.biaya_lainnya || []);
@@ -230,9 +235,10 @@ export default function PenarikanScreen() {
       }
     } catch (error) {
       console.error('Failed to fetch settlement data:', error);
+      if (!settlementGuard.isCurrent(requestId)) return;
       Alert.alert('Error', 'Terjadi kesalahan jaringan saat memuat data');
     } finally {
-      setFetching(false);
+      if (settlementGuard.isCurrent(requestId)) setFetching(false);
     }
   };
 

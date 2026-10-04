@@ -16,6 +16,7 @@ import {
   formatEpochTime,
   formatDateTime,
 } from '../../../../services/ecommerce/flashSaleService';
+import { useRequestGuard } from '../../../../hooks/useRequestGuard';
 
 interface LiveFlashSaleTabProps {
   idEcommerce: number;
@@ -28,16 +29,19 @@ export default function LiveFlashSaleTab({
   type,
   onOpenDetail,
 }: LiveFlashSaleTabProps) {
+  const { begin, isCurrent } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sessions, setSessions] = useState<IFlashSaleSession[]>([]);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
   const fetchSessions = useCallback(async () => {
+    const requestId = begin(); // permintaan toko/tab sebelumnya yang belum selesai otomatis diabaikan
     if (!idEcommerce) return;
     setLoading(true);
     try {
       const res = await FlashSaleService.getFlashSaleList(idEcommerce, type);
+      if (!isCurrent(requestId)) return;
       if (res.status && Array.isArray(res.data)) {
         setSessions(res.data);
       } else {
@@ -46,9 +50,9 @@ export default function LiveFlashSaleTab({
     } catch (err) {
       console.error(`[LiveFlashSaleTab - ${type}] Error fetching sessions:`, err);
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) setLoading(false);
     }
-  }, [idEcommerce, type]);
+  }, [idEcommerce, type, begin, isCurrent]);
 
   useEffect(() => {
     fetchSessions();

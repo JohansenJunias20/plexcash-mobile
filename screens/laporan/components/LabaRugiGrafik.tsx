@@ -15,6 +15,7 @@ import { WebView } from 'react-native-webview';
 import moment from 'moment';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 
 type Group = 'day' | 'month';
 
@@ -167,6 +168,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   const { width: screenWidth } = useWindowDimensions();
   const compact = screenWidth < 380;
   const chartHeight = Math.round(Math.min(320, Math.max(240, screenWidth * 0.8)));
+  const { begin, isCurrent } = useRequestGuard();
   const webViewRef = useRef<WebView>(null);
   const chartBoxRef = useRef<View>(null);
   const [group, setGroup] = useState<Group>('day');
@@ -211,6 +213,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   );
 
   const fetchData = useCallback(async () => {
+    const requestId = begin(); // perubahan toko/periode saat permintaan lama berjalan: hasil lama diabaikan
     if (!storesLoaded) return;
     if (selectedIds.length === 0) {
       setSeries([]);
@@ -230,6 +233,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
         `use_fifo=${fifo ? 1 : 0}`,
       ].join('&');
       const response = await ApiService.get(`/get/laporan/labarugi/grafik?${qs}`);
+      if (!isCurrent(requestId)) return;
       if (response && response.status && response.data) {
         setPeriods(response.data.periods || []);
         setSeries(response.data.series || []);
@@ -239,12 +243,13 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
         setErrorMsg(response?.reason || 'Gagal memuat data grafik');
       }
     } catch (error: any) {
+      if (!isCurrent(requestId)) return;
       console.error('Error fetching grafik laba rugi:', error);
       setErrorMsg(error?.message || 'Gagal memuat data grafik');
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) setLoading(false);
     }
-  }, [storesLoaded, selectedIds, dateStart, dateEnd, group, includeKilat, fifo]);
+  }, [storesLoaded, selectedIds, dateStart, dateEnd, group, includeKilat, fifo, begin, isCurrent]);
 
   useEffect(() => {
     fetchData();
