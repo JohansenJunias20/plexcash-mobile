@@ -21,7 +21,6 @@ import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import AbsenSelfieTab from './AbsenSelfieTab';
 import AbsensiReviewTab from './AbsensiReviewTab';
 import AbsensiLokasiTab from './AbsensiLokasiTab';
-import AbsensiWajahTab from './AbsensiWajahTab';
 import { ENDPOINT, SelfieStatus } from './absensiSelfieApi';
 
 interface AttendanceRecord {
@@ -40,13 +39,12 @@ interface EmployeeAttendance {
   attendance: AttendanceRecord[];
 }
 
-type TabKey = 'rekap' | 'absen' | 'review' | 'lokasi' | 'wajah';
+type TabKey = 'rekap' | 'absen' | 'review' | 'lokasi';
 const TABS: { key: TabKey; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'rekap', label: 'Rekap', icon: 'list' },
   { key: 'absen', label: 'Absen', icon: 'camera' },
   { key: 'review', label: 'Review', icon: 'shield-checkmark' },
   { key: 'lokasi', label: 'Lokasi', icon: 'location' },
-  { key: 'wajah', label: 'Wajah', icon: 'happy' },
 ];
 
 /**
@@ -457,8 +455,6 @@ export default function AbsensiScreen(): React.JSX.Element {
       {tab === 'absen' && (driveOk ? <AbsenSelfieTab reloadKey={reloadKey} onDone={refreshAll} /> : blockedByDrive)}
       {tab === 'review' && <AbsensiReviewTab onChanged={refreshAll} />}
       {tab === 'lokasi' && <AbsensiLokasiTab onChanged={refreshAll} />}
-      {tab === 'wajah' &&
-        (driveOk ? <AbsensiWajahTab info={status} reloadKey={reloadKey} onChanged={refreshAll} /> : blockedByDrive)}
     </SafeAreaView>
   );
 }

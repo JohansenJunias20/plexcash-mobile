@@ -160,7 +160,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
                 onPress={() => {
                   setSelected(item);
                   if (siap) mulai(item);
-                  else setError(`Foto wajah ${item.nama} belum didaftarkan / disetujui. Daftarkan dulu di tab Wajah.`);
+                  else setError(`Foto wajah ${item.nama} belum didaftarkan / disetujui. Daftarkan dulu di menu Karyawan > Foto Wajah.`);
                 }}
               >
                 <View style={styles.avatar}>
