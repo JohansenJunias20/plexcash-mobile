@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ApiService from '../../../services/api';
+import KaryawanWajahPanel from './KaryawanWajahPanel';
 import type { AppStackParamList } from '../../../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'KaryawanEdit'>;
@@ -29,7 +30,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
   const id = route.params?.id;
   const isNew = !id;
 
-  const [activeTab, setActiveTab] = useState<'karyawan' | 'gaji' | 'penalty' | 'jadwal' | 'pin'>('karyawan');
+  const [activeTab, setActiveTab] = useState<'karyawan' | 'gaji' | 'penalty' | 'jadwal' | 'pin' | 'wajah'>('karyawan');
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
@@ -399,6 +400,20 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
                 PIN
               </Text>
             </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.tabItem, activeTab === 'wajah' && styles.tabItemActive]}
+              onPress={() => setActiveTab('wajah')}
+            >
+              <Ionicons
+                name="happy-outline"
+                size={16}
+                color={activeTab === 'wajah' ? '#f59e0b' : '#6b7280'}
+              />
+              <Text style={[styles.tabText, activeTab === 'wajah' && styles.tabTextActive]}>
+                Foto Wajah
+              </Text>
+            </TouchableOpacity>
           </ScrollView>
         </View>
       )}
@@ -701,6 +716,8 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
               </TouchableOpacity>
             </View>
           )}
+          {/* TAB: Foto Wajah (absensi selfie) */}
+          {!isNew && activeTab === 'wajah' && <KaryawanWajahPanel karyawanId={Number(id)} nama={nama} />}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
