@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Switch,
   useWindowDimensions,
+  GestureResponderEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
@@ -120,7 +121,7 @@ const buildChartHtml = (
         if (a >= 1e3) return s + (a / 1e3).toFixed(0) + ' rb';
         return s + a;
       };
-      new Chart(document.getElementById('c'), {
+      var chart = window.__chart = new Chart(document.getElementById('c'), {
         type: 'line',
         data: {
           labels: p.labels,
@@ -149,6 +150,13 @@ const buildChartHtml = (
           }
         }
       });
+      window.hideTip = function () {
+        chart.setActiveElements([]);
+        chart.tooltip.setActiveElements([], { x: 0, y: 0 });
+        chart.update('none');
+      };
+      // Sentuhan di luar canvas (padding halaman) juga menutup tooltip
+      document.addEventListener('touchstart', function (e) { if (e.target.id !== 'c') window.hideTip(); });
     }
   </script>
 </body>
@@ -159,6 +167,8 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   const { width: screenWidth } = useWindowDimensions();
   const compact = screenWidth < 380;
   const chartHeight = Math.round(Math.min(320, Math.max(240, screenWidth * 0.8)));
+  const webViewRef = useRef<WebView>(null);
+  const chartBoxRef = useRef<View>(null);
   const [group, setGroup] = useState<Group>('day');
   const [activePreset, setActivePreset] = useState<string | null>(DEFAULT_PRESET.day);
   const [dateStart, setDateStart] = useState(PRESETS.day[2].getRange().start);
@@ -322,6 +332,17 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
       { pendapatan: 0, biaya_pokok: 0, biaya_marketplace: 0, laba: 0 },
     );
 
+  // Tooltip chart.js hanya hilang bila menyentuh titik lain di dalam grafik. Sentuhan di luar WebView
+  // (filter, chip, gulir layar) tidak sampai ke WebView, jadi kita tutup tooltip dari sisi React Native.
+  const handleTouchStart = (e: GestureResponderEvent) => {
+    const { pageX, pageY } = e.nativeEvent;
+    chartBoxRef.current?.measureInWindow((x, y, w, h) => {
+      if (pageX < x || pageX > x + w || pageY < y || pageY > y + h) {
+        webViewRef.current?.injectJavaScript('window.hideTip && window.hideTip(); true;');
+      }
+    });
+  };
+
   const renderSumRow = (key: string, name: string, color: string, t: IPoint, isTotal: boolean) => (
     <View key={key} style={[styles.sumRow, isTotal && styles.sumTotalRow]}>
       <View style={styles.sumTop}>
@@ -347,7 +368,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   );
 
   return (
-    <View>
+    <View onTouchStart={handleTouchStart}>
       {/* Filter */}
       <View style={[styles.card, compact && styles.cardCompact]}>
         <Text style={styles.label}>Tampilkan per:</Text>
@@ -476,13 +497,13 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
             style={[styles.chip, showOmset && styles.chipActive]}
             onPress={() => (showLaba || !showOmset) && setShowOmset((v) => !v)}
           >
-            <Text style={[styles.chipText, showOmset && styles.chipTextActive]}>— Omset (garis utuh)</Text>
+            <Text style={[styles.chipText, showOmset && styles.chipTextActive]}>— Omset</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.chip, showLaba && styles.chipActive]}
             onPress={() => (showOmset || !showLaba) && setShowLaba((v) => !v)}
           >
-            <Text style={[styles.chipText, showLaba && styles.chipTextActive]}>- - Laba Bersih (putus-putus)</Text>
+            <Text style={[styles.chipText, showLaba && styles.chipTextActive]}>- - Laba Bersih</Text>
           </TouchableOpacity>
         </ScrollView>
         {series.length > 1 && (
@@ -492,7 +513,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
           </TouchableOpacity>
         )}
 
-        <View style={[styles.chartBox, { height: chartHeight }]}>
+        <View ref={chartBoxRef} collapsable={false} style={[styles.chartBox, { height: chartHeight }]}>
           {loading && (
             <View style={styles.loaderOverlay}>
               <ActivityIndicator size="large" color="#059669" />
@@ -504,6 +525,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
             <Text style={[styles.emptyText, { color: '#dc2626' }]}>{errorMsg}</Text>
           ) : (
             <WebView
+              ref={webViewRef}
               originWhitelist={['*']}
               source={{ html: chartHtml }}
               style={styles.webview}
