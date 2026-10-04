@@ -74,6 +74,9 @@ const ImportBarangScreen: React.FC = () => {
 
   // Selection
   const [selectedIds, setSelectedIds] = useState<(number | string)[]>([]);
+  // true bila seluruh hasil filter (semua halaman) sedang terpilih lewat tombol Pilih Semua
+  const [allSelected, setAllSelected] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   // Filtering
   const [skuFilter, setSkuFilter] = useState('');
@@ -109,6 +112,22 @@ const ImportBarangScreen: React.FC = () => {
     }
   }, [currentMarketplaceIndex]);
 
+  // Parameter filter yang sama untuk daftar produk dan untuk Pilih Semua
+  const buildFilterParam = useCallback(() => {
+    const filterItems: { field: string; value: string | boolean }[] = [];
+    if (skuFilter) {
+      filterItems.push({ field: 'sku', value: skuFilter });
+    }
+    if (nameFilter) {
+      filterItems.push({ field: 'nama', value: nameFilter });
+    }
+    // Sama seperti kolom Bound di grid web: backend membaca value boolean
+    if (bindedFilter !== 'all') {
+      filterItems.push({ field: 'binded', value: bindedFilter === 'bound' });
+    }
+    return filterItems.length > 0 ? JSON.stringify({ items: filterItems }) : null;
+  }, [skuFilter, nameFilter, bindedFilter]);
+
   // Fetch products for current marketplace
   const fetchProducts = useCallback(async (showLoader = true) => {
     if (currentMarketplaceIndex === -1 || !listShop[currentMarketplaceIndex]) {
@@ -127,22 +146,9 @@ const ImportBarangScreen: React.FC = () => {
       params.append('page', String(page));
       params.append('pageSize', String(pageSize));
 
-      const filterItems: { field: string; value: string | boolean }[] = [];
-      if (skuFilter) {
-        filterItems.push({ field: 'sku', value: skuFilter });
-      }
-
-      if (nameFilter) {
-        filterItems.push({ field: 'nama', value: nameFilter });
-      }
-
-      // Sama seperti kolom Bound di grid web: backend membaca value boolean
-      if (bindedFilter !== 'all') {
-        filterItems.push({ field: 'binded', value: bindedFilter === 'bound' });
-      }
-
-      if (filterItems.length > 0) {
-        params.append('filter', JSON.stringify({ items: filterItems }));
+      const filterParam = buildFilterParam();
+      if (filterParam) {
+        params.append('filter', filterParam);
       }
 
       // Sort by name so VAR_PARENT items are interleaved with regular items alphabetically
@@ -175,7 +181,7 @@ const ImportBarangScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [currentMarketplaceIndex, listShop, page, pageSize, skuFilter, nameFilter, bindedFilter]);
+  }, [currentMarketplaceIndex, listShop, page, pageSize, buildFilterParam]);
 
   // Initial load
   useEffect(() => {
@@ -227,6 +233,7 @@ const ImportBarangScreen: React.FC = () => {
     setCurrentMarketplaceIndex(index);
     setPage(1);
     setSelectedIds([]);
+    setAllSelected(false);
     setSkuFilter('');
     setNameFilter('');
     setBindedFilter('all');
@@ -282,6 +289,7 @@ const ImportBarangScreen: React.FC = () => {
   }, []);
 
   const handleToggleSelection = useCallback((id: number | string) => {
+    setAllSelected(false);
     setSelectedIds(prev => {
       if (prev.includes(id)) {
         return prev.filter(item => item !== id);
@@ -291,16 +299,51 @@ const ImportBarangScreen: React.FC = () => {
     });
   }, []);
 
-  const handleSelectAll = useCallback(() => {
-    if (selectedIds.length === products.length) {
+  // Pilih Semua = seluruh hasil filter di semua halaman (bukan hanya halaman yang sedang tampil)
+  const handleSelectAll = useCallback(async () => {
+    if (selectingAll) return;
+    if (allSelected) {
       setSelectedIds([]);
-    } else {
-      setSelectedIds(products.map(p => p.id));
+      setAllSelected(false);
+      return;
     }
-  }, [selectedIds, products]);
+    const currentMarketplace = listShop[currentMarketplaceIndex];
+    if (!currentMarketplace) return;
+
+    setSelectingAll(true);
+    try {
+      const params = new URLSearchParams();
+      params.append('id_ecommerce', String(currentMarketplace.id));
+      params.append('getAllIds', 'true');
+      const filterParam = buildFilterParam();
+      if (filterParam) {
+        params.append('filter', filterParam);
+      }
+      const response = await ApiService.get(`/get/import_barang_paged?${params.toString()}`);
+      if (response && response.status && Array.isArray(response.allIds)) {
+        setSelectedIds(response.allIds);
+        setAllSelected(true);
+      } else {
+        throw new Error(response?.reason || 'Respons tidak valid');
+      }
+    } catch (error) {
+      console.error('Error selecting all:', error);
+      // Cadangan: pilih produk di halaman yang sedang tampil saja
+      setSelectedIds(products.map(p => p.id));
+      setAllSelected(false);
+      showMessage({
+        message: 'Peringatan',
+        description: 'Gagal memilih semua hasil filter, hanya produk di halaman ini yang dipilih',
+        type: 'warning',
+      });
+    } finally {
+      setSelectingAll(false);
+    }
+  }, [selectingAll, allSelected, listShop, currentMarketplaceIndex, buildFilterParam, products]);
 
   const handleClearSelection = useCallback(() => {
     setSelectedIds([]);
+    setAllSelected(false);
   }, []);
 
   const handleOpenBindModal = useCallback(() => {
@@ -330,12 +373,14 @@ const ImportBarangScreen: React.FC = () => {
   const handleBindSuccess = useCallback(() => {
     setShowBindModal(false);
     setSelectedIds([]);
+    setAllSelected(false);
     fetchProducts();
   }, [fetchProducts]);
 
   const handleMigrateSuccess = useCallback(() => {
     setShowMigrateModal(false);
     setSelectedIds([]);
+    setAllSelected(false);
   }, []);
 
   const handlePreviousPage = useCallback(() => {
@@ -399,10 +444,12 @@ const ImportBarangScreen: React.FC = () => {
       />
 
       {/* Selection Bar */}
-      {selectedIds.length > 0 && (
+      {products.length > 0 && (
         <SelectionBar
           selectedCount={selectedIds.length}
-          totalCount={products.length}
+          totalCount={totalCount}
+          allSelected={allSelected}
+          selectingAll={selectingAll}
           onSelectAll={handleSelectAll}
           onClearSelection={handleClearSelection}
           onBind={handleOpenBindModal}
