@@ -17,6 +17,12 @@ import { useNavigation, DrawerActions } from '@react-navigation/native';
 import DateTimePicker, { type DateTimePickerEvent } from '../../../components/AppDateTimePicker';
 import moment from 'moment';
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import AbsenSelfieTab from './AbsenSelfieTab';
+import AbsensiReviewTab from './AbsensiReviewTab';
+import AbsensiLokasiTab from './AbsensiLokasiTab';
+import AbsensiWajahTab from './AbsensiWajahTab';
+import { ENDPOINT, SelfieStatus } from './absensiSelfieApi';
 
 interface AttendanceRecord {
   tanggal: string;
@@ -34,18 +40,27 @@ interface EmployeeAttendance {
   attendance: AttendanceRecord[];
 }
 
-interface Device {
-  id?: number;
-  serial_number: string;
-  device_name: string;
-  firmware_version?: string | null;
-  is_connected: boolean;
-  client_status: string;
-  last_heartbeat?: number;
-}
+type TabKey = 'rekap' | 'absen' | 'review' | 'lokasi' | 'wajah';
+const TABS: { key: TabKey; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'rekap', label: 'Rekap', icon: 'list' },
+  { key: 'absen', label: 'Absen', icon: 'camera' },
+  { key: 'review', label: 'Review', icon: 'shield-checkmark' },
+  { key: 'lokasi', label: 'Lokasi', icon: 'location' },
+  { key: 'wajah', label: 'Wajah', icon: 'happy' },
+];
 
+/**
+ * Absensi Karyawan — absen selfie + lokasi (menggantikan mesin fingerprint).
+ * Data lama dari fingerprint tetap tampil di Rekap karena memakai tabel absensi yang sama.
+ */
 export default function AbsensiScreen(): React.JSX.Element {
   const navigation = useNavigation();
+  const { begin, isCurrent } = useRequestGuard();
+
+  const [tab, setTab] = useState<TabKey>('rekap');
+  const [status, setStatus] = useState<SelfieStatus | null>(null);
+  const [pendingReview, setPendingReview] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
 
   // Date range state (default to start of current month until today)
   const [startDate, setStartDate] = useState<Date>(moment().startOf('month').toDate());
@@ -57,10 +72,8 @@ export default function AbsensiScreen(): React.JSX.Element {
 
   // Data state
   const [employees, setEmployees] = useState<EmployeeAttendance[]>([]);
-  const [devices, setDevices] = useState<Device[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [pulling, setPulling] = useState(false);
 
   // Expanded employee cards
   const [expandedEmployees, setExpandedEmployees] = useState<{ [id: number]: boolean }>({});
@@ -69,26 +82,38 @@ export default function AbsensiScreen(): React.JSX.Element {
     setExpandedEmployees((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const loadDevices = useCallback(async () => {
+  const loadStatus = useCallback(async () => {
     try {
-      const res = await ApiService.authenticatedRequest('/api/winforms/devices');
-      if (res?.status) {
-        setDevices(res.data || res.devices || []);
-      }
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/status`);
+      if (res?.status) setStatus(res);
     } catch (e) {
-      console.error('Error loading devices:', e);
+      console.error('Error loading selfie status:', e);
+    }
+  }, []);
+
+  const loadPending = useCallback(async () => {
+    try {
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/log?status=review&limit=100`);
+      if (res?.status) setPendingReview((res.data || []).length);
+    } catch (e) {
+      /* hanya badge */
     }
   }, []);
 
   const loadAttendance = useCallback(
     async (silent: boolean = false) => {
-      if (!silent) setLoading(true);
+      const requestId = begin(); // hanya permintaan terbaru yang boleh menulis state
+      if (!silent) {
+        setLoading(true);
+        setEmployees([]);
+      }
       try {
         const startStr = moment(startDate).format('YYYY-MM-DD');
         const endStr = moment(endDate).format('YYYY-MM-DD');
         const res = await ApiService.authenticatedRequest(
           `/api/attendance/records?start_date=${startStr}&end_date=${endStr}`
         );
+        if (!isCurrent(requestId)) return;
 
         if (res?.status) {
           setEmployees(res.employees || []);
@@ -96,64 +121,41 @@ export default function AbsensiScreen(): React.JSX.Element {
       } catch (e) {
         console.error('Error loading attendance records:', e);
       } finally {
-        if (!silent) setLoading(false);
-        setRefreshing(false);
+        if (isCurrent(requestId)) {
+          if (!silent) setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
-    [startDate, endDate]
+    [startDate, endDate, begin, isCurrent]
   );
 
   useEffect(() => {
-    loadDevices();
+    loadStatus();
+    loadPending();
     loadAttendance();
 
-    // Auto-refresh devices every 10s and attendance every 15s (like web)
-    const deviceTimer = setInterval(() => loadDevices(), 10000);
-    const attTimer = setInterval(() => loadAttendance(true), 15000);
+    // Auto-refresh attendance every 15s (like web)
+    const attTimer = setInterval(() => {
+      loadAttendance(true);
+      loadPending();
+    }, 15000);
 
-    return () => {
-      clearInterval(deviceTimer);
-      clearInterval(attTimer);
-    };
-  }, [loadDevices, loadAttendance]);
+    return () => clearInterval(attTimer);
+  }, [loadAttendance, loadStatus, loadPending]);
+
+  const refreshAll = () => {
+    setReloadKey((k) => k + 1);
+    loadStatus();
+    loadPending();
+    loadAttendance(true);
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
-    loadDevices();
+    loadStatus();
+    loadPending();
     loadAttendance();
-  };
-
-  // Trigger manual attendance pull from device
-  const handlePullAttendance = async () => {
-    try {
-      setPulling(true);
-      const startStr = moment(startDate).format('YYYY-MM-DD');
-      const endStr = moment(endDate).format('YYYY-MM-DD');
-
-      const res = await ApiService.authenticatedRequest('/api/attendance/pull', {
-        method: 'POST',
-        body: JSON.stringify({
-          start_date: startStr,
-          end_date: endStr,
-        }),
-      });
-
-      if (res?.status) {
-        Alert.alert(
-          'Permintaan Dikirim',
-          res.message || 'Perintah penarikan data telah dikirim ke WinForms. Data akan terupdate dalam beberapa detik.'
-        );
-        setTimeout(() => {
-          loadAttendance(true);
-        }, 6000);
-      } else {
-        Alert.alert('Gagal', res?.reason || 'Gagal meminta penarikan data dari device');
-      }
-    } catch (e: any) {
-      Alert.alert('Error', e.message || 'Terjadi kesalahan saat menarik data');
-    } finally {
-      setPulling(false);
-    }
   };
 
   const handleStartDateChange = (_: DateTimePickerEvent, selected?: Date) => {
@@ -296,6 +298,75 @@ export default function AbsensiScreen(): React.JSX.Element {
     );
   };
 
+  const driveOk = status ? status.drive_connected : true; // sambil memuat jangan tampilkan peringatan palsu
+
+  const rekapHeader = (
+    <View>
+      {/* Date Range Filter */}
+      <View style={styles.filterCard}>
+        <Text style={styles.filterTitle}>Periode Absensi</Text>
+
+        {/* Preset Chips */}
+        <View style={styles.presetRow}>
+          <TouchableOpacity style={styles.presetChip} onPress={() => setPresetRange('today')}>
+            <Text style={styles.presetChipText}>Hari Ini</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.presetChip} onPress={() => setPresetRange('7days')}>
+            <Text style={styles.presetChipText}>7 Hari</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.presetChip} onPress={() => setPresetRange('month')}>
+            <Text style={styles.presetChipText}>Bulan Ini</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Date Input Buttons */}
+        <View style={styles.dateRow}>
+          <TouchableOpacity style={styles.dateBtn} onPress={() => setShowStartPicker(true)}>
+            <Ionicons name="calendar-outline" size={16} color="#6b7280" />
+            <Text style={styles.dateBtnText}>{moment(startDate).format('DD MMM YYYY')}</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.dateTo}>s/d</Text>
+
+          <TouchableOpacity style={styles.dateBtn} onPress={() => setShowEndPicker(true)}>
+            <Ionicons name="calendar-outline" size={16} color="#6b7280" />
+            <Text style={styles.dateBtnText}>{moment(endDate).format('DD MMM YYYY')}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {showStartPicker && (
+          <DateTimePicker
+            value={startDate}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={handleStartDateChange}
+          />
+        )}
+
+        {showEndPicker && (
+          <DateTimePicker
+            value={endDate}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={handleEndDateChange}
+          />
+        )}
+      </View>
+    </View>
+  );
+
+  const blockedByDrive = (
+    <View style={styles.blocked}>
+      <Ionicons name="cloud-offline-outline" size={44} color="#b45309" />
+      <Text style={styles.blockedText}>
+        Fitur ini membutuhkan integrasi Google Drive. Hubungkan Google Drive di menu Setting terlebih dahulu.
+      </Text>
+      <TouchableOpacity style={styles.settingBtn} onPress={() => (navigation as any).navigate('Setting')}>
+        <Text style={styles.settingBtnText}>Buka Setting</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.container}>
       {/* Top Header */}
@@ -312,155 +383,82 @@ export default function AbsensiScreen(): React.JSX.Element {
         </TouchableOpacity>
       </View>
 
-      <FlatList
-        data={employees}
-        keyExtractor={(item) => String(item.karyawan_id)}
-        renderItem={renderEmployeeCard}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#f59e0b']} />
-        }
-        ListHeaderComponent={
-          <View>
-            {/* Device Status Banner */}
-            <View style={styles.deviceCard}>
-              <View style={styles.deviceHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Ionicons name="hardware-chip-outline" size={18} color="#4b5563" />
-                  <Text style={styles.deviceTitle}>Mesin Absensi USB (WinForms)</Text>
+      {status && !status.drive_connected ? (
+        <TouchableOpacity style={styles.warnBanner} onPress={() => (navigation as any).navigate('Setting')}>
+          <Ionicons name="warning" size={18} color="#b45309" />
+          <Text style={styles.warnText}>
+            Absensi selfie membutuhkan integrasi Google Drive. Ketuk untuk membuka Setting.
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+      {status && !status.gemini_configured ? (
+        <View style={[styles.warnBanner, { backgroundColor: '#fee2e2' }]}>
+          <Text style={[styles.warnText, { color: '#b91c1c' }]}>
+            Pencocokan wajah belum aktif: kunci Gemini belum dikonfigurasi di server.
+          </Text>
+        </View>
+      ) : null}
+      {status && status.lokasi_aktif === 0 ? (
+        <TouchableOpacity style={[styles.warnBanner, { backgroundColor: '#dbeafe' }]} onPress={() => setTab('lokasi')}>
+          <Text style={[styles.warnText, { color: '#1e40af' }]}>
+            Belum ada lokasi absensi aktif. Ketuk untuk mengatur lokasi kerja.
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
+      {/* Tab bar */}
+      <View style={styles.tabBar}>
+        {TABS.map((t) => (
+          <TouchableOpacity
+            key={t.key}
+            style={[styles.tabItem, tab === t.key && styles.tabItemActive]}
+            onPress={() => setTab(t.key)}
+          >
+            <View>
+              <Ionicons name={t.icon} size={20} color={tab === t.key ? '#f59e0b' : '#9ca3af'} />
+              {t.key === 'review' && pendingReview > 0 ? (
+                <View style={styles.tabBadge}>
+                  <Text style={styles.tabBadgeText}>{pendingReview > 99 ? '99+' : pendingReview}</Text>
                 </View>
-                {devices.length > 0 && devices.some((d) => d.is_connected) ? (
-                  <View style={styles.onlineBadge}>
-                    <View style={styles.onlineDot} />
-                    <Text style={styles.onlineText}>Terkoneksi</Text>
-                  </View>
-                ) : (
-                  <View style={styles.offlineBadge}>
-                    <View style={styles.offlineDot} />
-                    <Text style={styles.offlineText}>
-                      {devices.length > 0 ? 'Device Terputus' : 'Tidak Terdeteksi'}
-                    </Text>
-                  </View>
-                )}
+              ) : null}
+            </View>
+            <Text style={[styles.tabLabel, tab === t.key && styles.tabLabelActive]}>{t.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {tab === 'rekap' && (
+        <FlatList
+          data={employees}
+          keyExtractor={(item) => String(item.karyawan_id)}
+          renderItem={renderEmployeeCard}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#f59e0b']} />
+          }
+          ListHeaderComponent={rekapHeader}
+          ListEmptyComponent={
+            !loading ? (
+              <View style={styles.emptyContainer}>
+                <Ionicons name="people-outline" size={48} color="#cbd5e1" />
+                <Text style={styles.emptyText}>Tidak ada data absensi pada rentang tanggal ini</Text>
               </View>
-
-              {devices.length > 0 ? (
-                devices.map((dev, idx) => (
-                  <View key={idx} style={styles.deviceItem}>
-                    <Text style={styles.deviceName}>{dev.device_name || 'USB Fingerprint'}</Text>
-                    <Text style={styles.deviceSn}>SN: {dev.serial_number}</Text>
-                  </View>
-                ))
-              ) : (
-                <Text style={styles.deviceNote}>
-                  Pastikan aplikasi PlexSeller WinForms aktif di PC kasir/kantor.
-                </Text>
-              )}
-
-              {/* Action: Pull from device */}
-              <TouchableOpacity
-                style={[styles.pullBtn, pulling && { opacity: 0.6 }]}
-                disabled={pulling}
-                onPress={handlePullAttendance}
-              >
-                {pulling ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="download-outline" size={18} color="#fff" />
-                    <Text style={styles.pullBtnText}>Tarik Data dari Device</Text>
-                  </>
-                )}
-              </TouchableOpacity>
-            </View>
-
-            {/* Date Range Filter */}
-            <View style={styles.filterCard}>
-              <Text style={styles.filterTitle}>Periode Absensi</Text>
-
-              {/* Preset Chips */}
-              <View style={styles.presetRow}>
-                <TouchableOpacity
-                  style={styles.presetChip}
-                  onPress={() => setPresetRange('today')}
-                >
-                  <Text style={styles.presetChipText}>Hari Ini</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.presetChip}
-                  onPress={() => setPresetRange('7days')}
-                >
-                  <Text style={styles.presetChipText}>7 Hari</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.presetChip}
-                  onPress={() => setPresetRange('month')}
-                >
-                  <Text style={styles.presetChipText}>Bulan Ini</Text>
-                </TouchableOpacity>
+            ) : null
+          }
+          ListFooterComponent={
+            loading ? (
+              <View style={{ paddingVertical: 20 }}>
+                <ActivityIndicator size="small" color="#f59e0b" />
               </View>
-
-              {/* Date Input Buttons */}
-              <View style={styles.dateRow}>
-                <TouchableOpacity
-                  style={styles.dateBtn}
-                  onPress={() => setShowStartPicker(true)}
-                >
-                  <Ionicons name="calendar-outline" size={16} color="#6b7280" />
-                  <Text style={styles.dateBtnText}>
-                    {moment(startDate).format('DD MMM YYYY')}
-                  </Text>
-                </TouchableOpacity>
-
-                <Text style={styles.dateTo}>s/d</Text>
-
-                <TouchableOpacity
-                  style={styles.dateBtn}
-                  onPress={() => setShowEndPicker(true)}
-                >
-                  <Ionicons name="calendar-outline" size={16} color="#6b7280" />
-                  <Text style={styles.dateBtnText}>
-                    {moment(endDate).format('DD MMM YYYY')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {showStartPicker && (
-                <DateTimePicker
-                  value={startDate}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={handleStartDateChange}
-                />
-              )}
-
-              {showEndPicker && (
-                <DateTimePicker
-                  value={endDate}
-                  mode="date"
-                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-                  onChange={handleEndDateChange}
-                />
-              )}
-            </View>
-          </View>
-        }
-        ListEmptyComponent={
-          !loading ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="finger-print-outline" size={48} color="#cbd5e1" />
-              <Text style={styles.emptyText}>Tidak ada data absensi pada rentang tanggal ini</Text>
-            </View>
-          ) : null
-        }
-        ListFooterComponent={
-          loading ? (
-            <View style={{ paddingVertical: 20 }}>
-              <ActivityIndicator size="small" color="#f59e0b" />
-            </View>
-          ) : null
-        }
-      />
+            ) : null
+          }
+        />
+      )}
+      {tab === 'absen' && (driveOk ? <AbsenSelfieTab reloadKey={reloadKey} onDone={refreshAll} /> : blockedByDrive)}
+      {tab === 'review' && <AbsensiReviewTab onChanged={refreshAll} />}
+      {tab === 'lokasi' && <AbsensiLokasiTab onChanged={refreshAll} />}
+      {tab === 'wajah' &&
+        (driveOk ? <AbsensiWajahTab info={status} reloadKey={reloadKey} onChanged={refreshAll} /> : blockedByDrive)}
     </SafeAreaView>
   );
 }
@@ -481,59 +479,20 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
   listContent: { padding: 12, paddingBottom: 40 },
 
-  // Device Card
-  deviceCard: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    marginBottom: 10,
-  },
-  deviceHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  deviceTitle: { fontSize: 13, fontWeight: '700', color: '#374151' },
-  onlineBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#dcfce7',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    gap: 5,
-  },
-  onlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#16a34a' },
-  onlineText: { fontSize: 11, fontWeight: '600', color: '#15803d' },
-  offlineBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fee2e2',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-    gap: 5,
-  },
-  offlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#dc2626' },
-  offlineText: { fontSize: 11, fontWeight: '600', color: '#b91c1c' },
-  deviceItem: { paddingVertical: 4 },
-  deviceName: { fontSize: 13, fontWeight: '600', color: '#111827' },
-  deviceSn: { fontSize: 11, color: '#6b7280' },
-  deviceNote: { fontSize: 12, color: '#6b7280', marginVertical: 4 },
-  pullBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#2563eb',
-    paddingVertical: 10,
-    borderRadius: 8,
-    marginTop: 10,
-    gap: 6,
-  },
-  pullBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  // Peringatan & tab
+  warnBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fef3c7', paddingHorizontal: 14, paddingVertical: 10 },
+  warnText: { flex: 1, fontSize: 12, color: '#92400e', fontWeight: '600' },
+  tabBar: { flexDirection: 'row', backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
+  tabItem: { flex: 1, alignItems: 'center', paddingVertical: 8, borderBottomWidth: 2, borderBottomColor: 'transparent' },
+  tabItemActive: { borderBottomColor: '#f59e0b' },
+  tabLabel: { fontSize: 11, color: '#9ca3af', marginTop: 2, fontWeight: '600' },
+  tabLabelActive: { color: '#f59e0b' },
+  tabBadge: { position: 'absolute', top: -4, right: -10, backgroundColor: '#dc2626', borderRadius: 8, minWidth: 16, paddingHorizontal: 4, alignItems: 'center' },
+  tabBadgeText: { color: '#fff', fontSize: 10, fontWeight: '700' },
+  blocked: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
+  blockedText: { textAlign: 'center', color: '#92400e', fontSize: 14 },
+  settingBtn: { backgroundColor: '#f59e0b', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 },
+  settingBtnText: { color: '#fff', fontWeight: '700' },
 
   // Filter Card
   filterCard: {

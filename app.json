@@ -16,10 +16,10 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.plexcash.mobile.ios",
       "infoPlist": {
-        "NSCameraUsageDescription": "This app uses the camera to scan product barcodes for quick checkout.",
+        "NSCameraUsageDescription": "Kamera dipakai untuk memindai barcode produk dan mengambil foto selfie serta foto wajah karyawan untuk absensi.",
         "NSBluetoothAlwaysUsageDescription": "This app uses Bluetooth to connect to thermal printers for printing receipts.",
         "NSLocalNetworkUsageDescription": "This app needs local network access to discover and print to LAN printers.",
-        "NSLocationWhenInUseUsageDescription": "This app does not collect or store your location. Location access is only required by the Bluetooth and network components used to find nearby printers.",
+        "NSLocationWhenInUseUsageDescription": "Lokasi dipakai saat absensi untuk memastikan Anda berada di lokasi kerja (hanya ketika aplikasi digunakan), serta oleh komponen Bluetooth dan jaringan untuk menemukan printer terdekat.",
         "NSBonjourServices": [
           "_ipp._tcp.",
           "_printer._tcp."
@@ -64,7 +64,7 @@
       [
         "react-native-vision-camera",
         {
-          "cameraPermissionText": "This app uses the camera to scan product barcodes for quick checkout."
+          "cameraPermissionText": "Kamera dipakai untuk memindai barcode produk dan mengambil foto selfie serta foto wajah karyawan untuk absensi."
         }
       ],
       [
@@ -90,6 +90,12 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Lokasi dipakai saat absensi untuk memastikan Anda berada di lokasi kerja (hanya ketika aplikasi digunakan), serta oleh komponen Bluetooth dan jaringan untuk menemukan printer terdekat."
+        }
+      ],
       "expo-web-browser",
       "expo-apple-authentication",
       "./plugins/withoutApsEnvironment.js"

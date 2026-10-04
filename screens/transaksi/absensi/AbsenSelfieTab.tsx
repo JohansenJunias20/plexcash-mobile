@@ -1,0 +1,209 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import SelfieCameraModal from './SelfieCameraModal';
+import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
+
+interface Hasil {
+  ok: boolean;
+  hasil?: string;
+  message: string;
+}
+
+/** Tab "Absen": pilih siapa yang diabsenkan -> lokasi + tantangan -> selfie -> hasil. */
+export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: number; onDone: () => void }) {
+  const { begin, isCurrent } = useRequestGuard();
+  const [list, setList] = useState<KaryawanSelfie[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState<KaryawanSelfie | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [challenge, setChallenge] = useState<{ token: string; text: string } | null>(null);
+  const [posisi, setPosisi] = useState<Posisi | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [hasil, setHasil] = useState<Hasil | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const requestId = begin();
+    try {
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/karyawan`);
+      if (!isCurrent(requestId)) return;
+      if (res?.status) {
+        setList(res.data || []);
+        setSelected((cur) => (cur ? (res.data || []).find((k: KaryawanSelfie) => k.id === cur.id) || null : null));
+      }
+    } catch (e) {
+      console.error('Gagal memuat karyawan:', e);
+    } finally {
+      if (isCurrent(requestId)) setLoading(false);
+    }
+  }, [begin, isCurrent]);
+
+  useEffect(() => {
+    load();
+  }, [load, reloadKey]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? list.filter((k) => k.nama.toLowerCase().includes(q)) : list;
+  }, [list, search]);
+
+  const reset = () => {
+    setSelected(null);
+    setChallenge(null);
+    setPosisi(null);
+    setHasil(null);
+    setError(null);
+    setCameraOpen(false);
+  };
+
+  const mulai = async (k: KaryawanSelfie) => {
+    setError(null);
+    setHasil(null);
+    setBusy(true);
+    try {
+      const [ch, pos] = await Promise.all([ApiService.authenticatedRequest(`${ENDPOINT}/challenge?karyawan_id=${k.id}`), ambilPosisi()]);
+      if (!ch?.status) throw new Error(ch?.reason || 'Gagal memulai sesi absen');
+      setChallenge({ token: ch.token, text: ch.text });
+      setPosisi(pos);
+      setCameraOpen(true);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kirim = async (uri: string) => {
+    if (!selected || !challenge || !posisi) return;
+    setCameraOpen(false);
+    setSending(true);
+    try {
+      const fd = new FormData();
+      fd.append('karyawan_id', String(selected.id));
+      fd.append('token', challenge.token);
+      fd.append('latitude', String(posisi.latitude));
+      fd.append('longitude', String(posisi.longitude));
+      if (posisi.accuracy != null) fd.append('accuracy', String(posisi.accuracy));
+      fd.append('location_timestamp', String(posisi.timestamp));
+      fd.append('mocked', posisi.mocked ? 'true' : 'false');
+      fd.append('platform', Platform.OS);
+      fd.append('device_id', await getDeviceId());
+      fd.append('foto', { uri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
+      const res = await ApiService.uploadFile(`${ENDPOINT}/absen`, fd);
+      if (typeof res !== 'object' || res === null) throw new Error('Respons server tidak valid');
+      setHasil({ ok: !!res.status && res.hasil !== 'ditolak', hasil: res.hasil, message: res.message || res.reason || 'Selesai' });
+      if (res.status) onDone();
+    } catch (e: any) {
+      setHasil({ ok: false, message: 'Gagal mengirim absen: ' + (e.message || e) });
+    } finally {
+      setSending(false);
+      load();
+    }
+  };
+
+  if (sending) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#f59e0b" />
+        <Text style={styles.sendingText}>Memeriksa lokasi dan mencocokkan wajah...</Text>
+      </View>
+    );
+  }
+
+  if (hasil) {
+    const warn = hasil.ok && hasil.hasil === 'review';
+    const color = hasil.ok ? (warn ? '#b45309' : '#15803d') : '#b91c1c';
+    return (
+      <View style={styles.center}>
+        <Ionicons name={hasil.ok ? (warn ? 'time' : 'checkmark-circle') : 'close-circle'} size={72} color={color} />
+        <Text style={[styles.resultText, { color }]}>{hasil.message}</Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={reset}>
+          <Text style={styles.primaryBtnText}>Absen Karyawan Lain</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const belumSiap = (k: KaryawanSelfie) => k.jumlah_wajah === 0 || k.sudah_setuju === 0;
+
+  return (
+    <View style={{ flex: 1 }}>
+      <View style={styles.searchBox}>
+        <Ionicons name="search" size={18} color="#9ca3af" />
+        <TextInput style={styles.searchInput} placeholder="Cari nama karyawan..." value={search} onChangeText={setSearch} />
+      </View>
+      <Text style={styles.hint}>Pilih siapa yang diabsenkan, lalu ambil selfie di lokasi kerja.</Text>
+      {error ? (
+        <View style={styles.errorBox}>
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      ) : null}
+      {loading ? (
+        <ActivityIndicator style={{ marginTop: 24 }} color="#f59e0b" />
+      ) : (
+        <FlatList
+          data={filtered}
+          keyExtractor={(k) => String(k.id)}
+          contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
+          ListEmptyComponent={<Text style={styles.empty}>Tidak ada karyawan.</Text>}
+          renderItem={({ item }) => {
+            const siap = !belumSiap(item);
+            return (
+              <TouchableOpacity
+                style={[styles.row, !siap && { opacity: 0.6 }]}
+                disabled={busy}
+                onPress={() => {
+                  setSelected(item);
+                  if (siap) mulai(item);
+                  else setError(`Foto wajah ${item.nama} belum didaftarkan / disetujui. Daftarkan dulu di tab Wajah.`);
+                }}
+              >
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{item.nama.charAt(0).toUpperCase()}</Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.name}>{item.nama}</Text>
+                  <Text style={styles.sub}>
+                    {siap ? `Masuk ${item.jam_masuk ? item.jam_masuk.substring(0, 5) : '-'}  •  Keluar ${item.jam_keluar ? item.jam_keluar.substring(0, 5) : '-'}` : 'Wajah belum didaftarkan'}
+                  </Text>
+                </View>
+                {busy && selected?.id === item.id ? <ActivityIndicator color="#f59e0b" /> : <Ionicons name="camera" size={22} color={siap ? '#f59e0b' : '#d1d5db'} />}
+              </TouchableOpacity>
+            );
+          }}
+        />
+      )}
+      <SelfieCameraModal
+        visible={cameraOpen}
+        title={selected?.nama}
+        instruction={challenge ? `Lihat ke kamera dan lakukan: ${challenge.text}` : undefined}
+        onCaptured={kirim}
+        onClose={() => setCameraOpen(false)}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
+  sendingText: { fontSize: 14, color: '#4b5563', textAlign: 'center' },
+  resultText: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  primaryBtn: { backgroundColor: '#f59e0b', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, marginTop: 8 },
+  primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', margin: 12, marginBottom: 4, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', paddingHorizontal: 10, gap: 6 },
+  searchInput: { flex: 1, paddingVertical: 10, fontSize: 14 },
+  hint: { fontSize: 12, color: '#6b7280', marginHorizontal: 14, marginBottom: 4 },
+  errorBox: { backgroundColor: '#fee2e2', marginHorizontal: 12, padding: 10, borderRadius: 8 },
+  errorText: { color: '#b91c1c', fontSize: 13 },
+  empty: { textAlign: 'center', color: '#9ca3af', marginTop: 30 },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, padding: 12, marginBottom: 8, borderWidth: 1, borderColor: '#e5e7eb', gap: 10 },
+  avatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fef3c7', alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 16, fontWeight: '700', color: '#b45309' },
+  name: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  sub: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+});
