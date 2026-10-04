@@ -41,6 +41,24 @@ const STATUS_TABS = [
 ];
 
 // Helper function to deduplicate orders by id_online and ecommerce_id to prevent duplicate key rendering warnings
+// Samakan flag cetak/scan/packed dari berbagai format respons API V2
+function normalizeOrderFlags(rd: any) {
+    const rawScanned = rd.scanned !== undefined ? rd.scanned : rd.is_scanned;
+    const rawPrint = rd.print !== undefined ? rd.print : (rd.is_printed !== undefined ? rd.is_printed : (rd.is_print !== undefined ? rd.is_print : (rd.cetak !== undefined ? rd.cetak : rd.is_cetak)));
+    const rawPacked = rd.packed !== undefined ? rd.packed : rd.is_packed;
+
+    const isScanned = (!!rawScanned && rawScanned !== '0' && rawScanned !== 0 && String(rawScanned).toLowerCase() !== 'false') || !!rd.scan_timestamp;
+    const isPrinted = (!!rawPrint && rawPrint !== '0' && rawPrint !== 0 && String(rawPrint).toLowerCase() !== 'false') || !!rd.print_timestamp;
+    const isPacked = (!!rawPacked && rawPacked !== '0' && rawPacked !== 0 && String(rawPacked).toLowerCase() !== 'false') || !!rd.pack_timestamp;
+
+    return {
+        ...rd,
+        print: isPrinted,
+        scanned: isScanned,
+        packed: isPacked,
+    };
+}
+
 function deduplicateOrders(list: any[]) {
   const seen = new Set<string>();
   return list.filter(item => {
@@ -103,6 +121,9 @@ export default function PesananV2Screen() {
   // Selection
   const [selectedOrders, setSelectedOrders] = useState<Set<string>>(new Set());
   const [selectAllMode, setSelectAllMode] = useState<'none' | 'page' | 'all'>('none');
+  // Seluruh pesanan hasil filter (semua halaman) setelah "Pilih semua N"; dipakai aksi massal
+  const [allOrdersPool, setAllOrdersPool] = useState<any[]>([]);
+  const [selectingAllOrders, setSelectingAllOrders] = useState(false);
 
   // Permissions
   const [userInfo, setUserInfo] = useState({ canUpdate: true, email: '' });
@@ -214,22 +235,7 @@ export default function PesananV2Screen() {
             let rawDbOrders = dbRes.data || [];
             
             // Standardize print and scanned flags flexibly to handle any V2 API format variations
-            rawDbOrders = rawDbOrders.map((rd: any) => {
-                const rawScanned = rd.scanned !== undefined ? rd.scanned : rd.is_scanned;
-                const rawPrint = rd.print !== undefined ? rd.print : (rd.is_printed !== undefined ? rd.is_printed : (rd.is_print !== undefined ? rd.is_print : (rd.cetak !== undefined ? rd.cetak : rd.is_cetak)));
-                const rawPacked = rd.packed !== undefined ? rd.packed : rd.is_packed;
-                
-                const isScanned = (!!rawScanned && rawScanned !== '0' && rawScanned !== 0 && String(rawScanned).toLowerCase() !== 'false') || !!rd.scan_timestamp;
-                const isPrinted = (!!rawPrint && rawPrint !== '0' && rawPrint !== 0 && String(rawPrint).toLowerCase() !== 'false') || !!rd.print_timestamp;
-                const isPacked = (!!rawPacked && rawPacked !== '0' && rawPacked !== 0 && String(rawPacked).toLowerCase() !== 'false') || !!rd.pack_timestamp;
-                
-                return {
-                    ...rd,
-                    print: isPrinted,
-                    scanned: isScanned,
-                    packed: isPacked,
-                };
-            });
+            rawDbOrders = rawDbOrders.map(normalizeOrderFlags);
             
 
             dbOrders = rawDbOrders;
@@ -380,6 +386,7 @@ export default function PesananV2Screen() {
         if (!params?.isLoadMore) {
             setSelectedOrders(new Set());
             setSelectAllMode('none');
+            setAllOrdersPool([]);
         }
 
     } catch (err) {
@@ -523,6 +530,69 @@ export default function PesananV2Screen() {
   };
 
   const isAllSelected = selectedOrders.size === orders.length && orders.length > 0;
+
+  // Daftar objek pesanan yang dipakai aksi massal: pesanan termuat + seluruh hasil filter (bila "Pilih semua N").
+  // Data termuat menimpa data pool karena lebih segar.
+  const selectionPool = useMemo(() => {
+    if (allOrdersPool.length === 0) return orders;
+    const byId = new Map<string, any>();
+    allOrdersPool.forEach(o => byId.set(o.id_online, o));
+    orders.forEach(o => byId.set(o.id_online, o));
+    return Array.from(byId.values());
+  }, [orders, allOrdersPool]);
+
+  // Ambil SEMUA pesanan yang cocok dengan filter aktif (semua halaman), seperti "Pilih semua N pesanan" di website
+  const handleSelectAllOrders = async () => {
+    if (selectingAllOrders) return;
+    const PER_PAGE = 500;
+    const MAX_PAGES = 20; // batas pengaman: 10.000 pesanan
+    const totalPages = Math.min(MAX_PAGES, Math.max(1, Math.ceil((pagination.total_records || 0) / PER_PAGE)));
+    setSelectingAllOrders(true);
+    try {
+      let fetched: any[] = [];
+      for (let p = 1; p <= totalPages; p++) {
+        const qp = new URLSearchParams({
+          status: currentTab,
+          page: String(p),
+          per_page: String(PER_PAGE),
+          search_type: searchType,
+          search_values: searchTags.join(','),
+          sort: sortMethod,
+          date_type: dateType,
+          date_start: dateStart.replace('T', ' '),
+          date_end: dateEnd.replace('T', ' '),
+          kurir: kurirFilters.join(','),
+          ecommerce_ids: selectedEcommerces.join(','),
+          has_penjualan: hasPenjualan,
+          platform: platformFilter,
+          filter_cetak: filterCetak,
+          filter_scan: filterScan,
+          filter_resep: String(filterResep),
+          skip_counts: 'true',
+        });
+        const res: any = await ApiService.authenticatedRequest(`/get/pesanan-v2/orders?${qp.toString()}&t=${Date.now()}`);
+        if (!res || !res.status) {
+          throw new Error(res?.reason || 'Gagal mengambil data pesanan');
+        }
+        fetched = fetched.concat((res.data || []).map(normalizeOrderFlags));
+      }
+      // Pesanan termuat (termasuk Kilat dari cache lokal) digabung agar tidak ada yang hilang
+      const merged = new Map<string, any>();
+      fetched.forEach(o => merged.set(o.id_online, o));
+      orders.forEach(o => merged.set(o.id_online, o));
+      const mergedList = Array.from(merged.values());
+      setAllOrdersPool(mergedList);
+      setSelectedOrders(new Set(mergedList.map(o => o.id_online)));
+      setSelectAllMode('all');
+      if ((pagination.total_records || 0) > MAX_PAGES * PER_PAGE) {
+        Alert.alert('Info', `Hanya ${MAX_PAGES * PER_PAGE} pesanan pertama yang dipilih (batas maksimal).`);
+      }
+    } catch (err: any) {
+      Alert.alert('Gagal', err?.message || 'Gagal memilih semua pesanan. Coba lagi.');
+    } finally {
+      setSelectingAllOrders(false);
+    }
+  };
   
   const handleSelectAllToggle = () => {
       if (isAllSelected) {
@@ -563,7 +633,7 @@ export default function PesananV2Screen() {
     const selectedArr = Array.from(selectedOrders);
     if (selectedArr.length === 0) return;
 
-    const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     if (ordersToProcess.length === 0) return;
 
     // Cek apakah tab Pesanan Baru DAN SEMUA pesanan yang dipilih adalah kurir instan
@@ -778,7 +848,7 @@ export default function PesananV2Screen() {
   const executeBulkBuatPenjualan = async (selectedArr: string[]) => {
       setBuatProgress({ open: true, processed: 0, total: selectedArr.length, status: 'Mempersiapkan...', title: 'Membuat Penjualan...' });
       
-      const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+      const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
       
       const CHUNK_SIZE = 5;
       let successCount = 0;
@@ -889,7 +959,7 @@ export default function PesananV2Screen() {
   const executeBulkBuatRetur = async (selectedArr: string[]) => {
       setBuatProgress({ open: true, processed: 0, total: selectedArr.length, status: 'Mempersiapkan...', title: 'Membuat Retur...' });
       
-      const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+      const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
       
       const CHUNK_SIZE = 5;
       let successCount = 0;
@@ -1002,7 +1072,7 @@ export default function PesananV2Screen() {
   };
 
   const executeAcceptCancellation = async (selectedArr: string[]) => {
-    const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     if (ordersToProcess.length === 0) return;
 
     setIsCancelActionLoading(true);
@@ -1026,7 +1096,7 @@ export default function PesananV2Screen() {
 
   const executeRejectCancellation = async (reason: TCancelRejectReason) => {
     const selectedArr = Array.from(selectedOrders);
-    const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     if (ordersToProcess.length === 0) {
       setCancelReasonModalVisible(false);
       return;
@@ -1055,7 +1125,7 @@ export default function PesananV2Screen() {
 
   const executeTolakPesanan = async (reasonsByPlatform: Record<string, string>) => {
     const selectedArr = Array.from(selectedOrders);
-    const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     if (ordersToProcess.length === 0) {
       setTolakPesananModalVisible(false);
       return;
@@ -1111,7 +1181,7 @@ export default function PesananV2Screen() {
     const selectedArr = Array.from(selectedOrders);
     if (selectedArr.length === 0) return;
 
-    const ordersToProcess = orders.filter(o => selectedArr.includes(o.id_online));
+    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     setCetakLoading(true);
     
     try {
@@ -1272,6 +1342,15 @@ export default function PesananV2Screen() {
       {selectedOrders.size > 0 && (
           <View style={styles.selectionBar}>
               <Text style={styles.selectionText}>{selectedOrders.size} Dipilih</Text>
+              {orderTypeFilter !== 'kilat' && selectedOrders.size < (pagination.total_records || 0) && (
+                  <TouchableOpacity onPress={handleSelectAllOrders} disabled={selectingAllOrders} style={styles.selectAllOrdersBtn}>
+                      {selectingAllOrders ? (
+                          <ActivityIndicator size="small" color="#D97706" />
+                      ) : (
+                          <Text style={styles.selectAllOrdersText}>Pilih semua {(pagination.total_records || 0).toLocaleString('id-ID')}</Text>
+                      )}
+                  </TouchableOpacity>
+              )}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.selectionActions}>
                   {currentTab === 'PESANAN BARU' && (
                       <TouchableOpacity
@@ -1455,7 +1534,7 @@ export default function PesananV2Screen() {
       {/* Tolak Pesanan — Seller Cancellation Reason Modal */}
       <TolakPesananModal
         visible={tolakPesananModalVisible}
-        orders={orders.filter(o => selectedOrders.has(o.id_online))}
+        orders={selectionPool.filter(o => selectedOrders.has(o.id_online))}
         loading={isTolakPesananLoading}
         onClose={() => !isTolakPesananLoading && setTolakPesananModalVisible(false)}
         onConfirm={executeTolakPesanan}
@@ -1501,6 +1580,8 @@ const styles = StyleSheet.create({
   selectionBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FEF3C7', borderBottomWidth: 1, borderBottomColor: '#FDE68A' },
   selectionText: { fontWeight: '600', color: '#B45309', fontSize: 14 },
   selectionActions: { flexDirection: 'row', alignItems: 'center' },
+  selectAllOrdersBtn: { marginLeft: 8, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: '#D97706', minWidth: 32, alignItems: 'center' },
+  selectAllOrdersText: { color: '#B45309', fontSize: 12, fontWeight: '700' },
   actionBtn: { backgroundColor: '#10B981', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, marginLeft: 8 },
   actionBtnText: { color: '#FFF', fontSize: 12, fontWeight: '600' },
   clearBtn: { marginLeft: 12 },
