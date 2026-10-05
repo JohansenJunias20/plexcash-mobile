@@ -101,7 +101,13 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       setHasil({ ok: !!res.status && res.hasil !== 'ditolak', hasil: res.hasil, message: res.message || res.reason || 'Selesai' });
       if (res.status) onDone();
     } catch (e: any) {
-      setHasil({ ok: false, message: 'Gagal mengirim absen: ' + (e.message || e) });
+      const putus = /network request failed|timed out|network connection was lost/i.test(String(e?.message || e));
+      setHasil({
+        ok: false,
+        message: putus
+          ? 'Koneksi terputus saat mengirim rekaman. Pastikan sinyal stabil (pindah ke area dengan sinyal lebih baik atau gunakan Wi-Fi), lalu coba lagi.'
+          : 'Gagal mengirim absen: ' + (e.message || e),
+      });
     } finally {
       setSending(false);
       load();

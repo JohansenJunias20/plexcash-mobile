@@ -165,7 +165,9 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
             photo
             video={modeRekam}
             audio={false}
-            videoBitRate="low"
+            // Bitrate absolut (Mbps), bukan pengali relatif: 6 detik ≈ 0,75 MB. Dengan "low" iPhone bisa menghasilkan belasan MB
+            // (format 720p/1080p), terlalu berat diunggah lewat 4G sehingga koneksi putus di tengah jalan.
+            videoBitRate={1}
           />
         ) : (
           <View style={styles.center}>
