@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SelfieCameraModal, { RekamanAbsen } from './SelfieCameraModal';
 import QrScanModal from './QrScanModal';
+import type { PesananItem } from './AbsensiAturanTab';
 import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
 
 interface Hasil {
@@ -13,9 +14,21 @@ interface Hasil {
   message: string;
 }
 
+/** Pesanan yang menghalangi absen pulang (aturan di tab Aturan). */
+interface Tertahan {
+  total: number;
+  capped: boolean;
+  items: PesananItem[];
+  jam_batas: string;
+  syarat?: string;
+}
+
 /** Tab "Absen": pilih siapa yang diabsenkan -> lokasi + tantangan -> selfie -> hasil. */
 export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: number; onDone: () => void }) {
   const { begin, isCurrent } = useRequestGuard();
+  const cekGuard = useRequestGuard();
+  const [tertahan, setTertahan] = useState<Tertahan | null>(null);
+  const [mintaIzin, setMintaIzin] = useState(false);
   const [list, setList] = useState<KaryawanSelfie[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -65,13 +78,28 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     setCameraOpen(false);
     setQrOpen(false);
     setQrProof(null);
+    setTertahan(null);
+    setMintaIzin(false);
+    cekGuard.invalidate();
   };
 
-  const mulai = async (k: KaryawanSelfie) => {
+  const mulai = async (k: KaryawanSelfie, izin: boolean = false) => {
     setError(null);
     setHasil(null);
+    setTertahan(null);
+    setMintaIzin(izin);
     setBusy(true);
     try {
+      // Aturan absen pulang: cek SEBELUM merekam supaya karyawan tahu lebih awal (server tetap menegakkan saat /absen).
+      if (!izin) {
+        const requestId = cekGuard.begin();
+        const cek = await ApiService.authenticatedRequest(`${ENDPOINT}/cek-pulang?karyawan_id=${k.id}`).catch(() => null);
+        if (!cekGuard.isCurrent(requestId)) return;
+        if (cek?.status && cek.blocked && cek.pending) {
+          setTertahan({ ...cek.pending, syarat: cek.syarat });
+          return;
+        }
+      }
       const [ch, pos] = await Promise.all([ApiService.authenticatedRequest(`${ENDPOINT}/challenge?karyawan_id=${k.id}`), ambilPosisi()]);
       if (!ch?.status) throw new Error(ch?.reason || 'Gagal memulai sesi absen');
       setChallenge({ token: ch.token, text: ch.text, steps: Array.isArray(ch.steps) && ch.steps.length ? ch.steps : [ch.text] });
@@ -119,6 +147,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       fd.append('karyawan_id', String(selected.id));
       fd.append('token', challenge.token);
       if (qrProof) fd.append('qr_proof', qrProof);
+      if (mintaIzin) fd.append('minta_izin', '1');
       fd.append('latitude', String(posisi.latitude));
       fd.append('longitude', String(posisi.longitude));
       if (posisi.accuracy != null) fd.append('accuracy', String(posisi.accuracy));
@@ -131,6 +160,11 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       if (rekaman.fotoUri) fd.append('foto', { uri: rekaman.fotoUri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
       const res = await ApiService.uploadFile(`${ENDPOINT}/absen`, fd);
       if (typeof res !== 'object' || res === null) throw new Error('Respons server tidak valid');
+      if (res.code === 'PESANAN_BELUM_BERES' && res.pending) {
+        // Server menolak karena aturan absen pulang (mis. pesanan baru masuk saat merekam)
+        setTertahan({ ...res.pending, syarat: undefined });
+        return;
+      }
       setHasil({ ok: !!res.status && res.hasil !== 'ditolak', hasil: res.hasil, message: res.message || res.reason || 'Selesai' });
       if (res.status) onDone();
     } catch (e: any) {
@@ -153,6 +187,36 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
         <ActivityIndicator size="large" color="#f59e0b" />
         <Text style={styles.sendingText}>Mengunggah rekaman, memeriksa lokasi dan mencocokkan wajah...</Text>
       </View>
+    );
+  }
+
+  if (tertahan && selected) {
+    return (
+      <ScrollView contentContainerStyle={styles.tertahanWrap}>
+        <Ionicons name="alert-circle" size={64} color="#b45309" style={{ alignSelf: 'center' }} />
+        <Text style={styles.tertahanTitle}>Belum bisa absen pulang</Text>
+        <Text style={styles.tertahanText}>
+          Masih ada {tertahan.capped ? `${tertahan.total}+` : tertahan.total} pesanan yang belum {tertahan.syarat || 'beres'} (batas jam {tertahan.jam_batas}).
+          Selesaikan dulu, atau minta izin pulang ke supervisor.
+        </Text>
+        {tertahan.items.slice(0, 10).map((i) => (
+          <View key={i.id_online} style={styles.tertahanItem}>
+            <Text style={styles.name}>{i.id_online}</Text>
+            <Text style={styles.sub}>{i.toko} • {i.platform} • {i.tanggal_order}</Text>
+            <Text style={[styles.sub, { color: '#b45309' }]}>{[i.belum_cetak && 'belum dicetak', i.belum_scanout && 'belum scan out'].filter(Boolean).join(', ')}</Text>
+          </View>
+        ))}
+        {tertahan.total > 10 ? <Text style={styles.sub}>…dan {tertahan.capped ? `${tertahan.total - 10}+` : tertahan.total - 10} pesanan lainnya.</Text> : null}
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => selected && mulai(selected)} disabled={busy}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Cek Lagi</Text>}
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.outlineBtn} onPress={() => selected && mulai(selected, true)} disabled={busy}>
+          <Text style={styles.outlineBtnText}>Minta Izin Pulang</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkBtn} onPress={reset}>
+          <Text style={styles.linkText}>Batal</Text>
+        </TouchableOpacity>
+      </ScrollView>
     );
   }
 
@@ -243,6 +307,14 @@ const styles = StyleSheet.create({
   resultText: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
   primaryBtn: { backgroundColor: '#f59e0b', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, marginTop: 8 },
   primaryBtnText: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  outlineBtn: { borderWidth: 1, borderColor: '#f59e0b', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 10, marginTop: 10, alignItems: 'center' },
+  outlineBtnText: { color: '#f59e0b', fontWeight: '700', fontSize: 14 },
+  linkBtn: { alignItems: 'center', paddingVertical: 14 },
+  linkText: { color: '#6b7280', fontWeight: '600' },
+  tertahanWrap: { padding: 20, paddingBottom: 40 },
+  tertahanTitle: { fontSize: 18, fontWeight: '800', color: '#111827', textAlign: 'center', marginTop: 8 },
+  tertahanText: { fontSize: 14, color: '#374151', textAlign: 'center', marginVertical: 12, lineHeight: 20 },
+  tertahanItem: { backgroundColor: '#fff', borderRadius: 10, padding: 10, borderWidth: 1, borderColor: '#e5e7eb', marginBottom: 6 },
   searchBox: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', margin: 12, marginBottom: 4, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', paddingHorizontal: 10, gap: 6 },
   searchInput: { flex: 1, paddingVertical: 10, fontSize: 14 },
   hint: { fontSize: 12, color: '#6b7280', marginHorizontal: 14, marginBottom: 4 },
