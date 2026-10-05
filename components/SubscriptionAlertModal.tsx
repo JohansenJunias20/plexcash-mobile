@@ -1,93 +1,177 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import moment from 'moment';
 import { useAuth } from '../context/AuthContext';
 import ApiService from '../services/api';
-import { useFocusEffect } from '@react-navigation/native';
+import { useRequestGuard } from '../hooks/useRequestGuard';
+import { navigationRef } from '../navigation/navigationRef';
 
+interface Billing {
+  blocked: boolean;
+  enforced: boolean;
+  deadline_at: string | null;
+  days_left: number | null;
+  grace_days: number;
+  amount_due: number;
+}
+
+const PAY_ROUTE = 'MySubscription';
+const RECHECK_MS = 20000;
+
+/**
+ * Peringatan saldo negatif.
+ *  - Batas bayar belum lewat: modal peringatan biasa (bisa ditutup setelah hitung mundur 5 detik).
+ *  - Batas bayar lewat (blocked dari server): modal TIDAK bisa ditutup sampai saldo lunas.
+ * Di iOS tidak ada tombol/petunjuk pembayaran (App Store 3.1.1); hanya pemberitahuan dan tombol Keluar.
+ */
 const SubscriptionAlertModal = () => {
-  const { isAuthenticated } = useAuth();
-  const [balance, setBalance] = useState<number | null>(null);
+  const { isAuthenticated, signOut } = useAuth();
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const [billing, setBilling] = useState<Billing | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [canClose, setCanClose] = useState(false);
+  const [onPayScreen, setOnPayScreen] = useState(false);
+  const openedRef = useRef(false);
 
-  useEffect(() => {
-    let isMounted = true;
+  const blocked = !!billing?.blocked;
+  const isIOS = Platform.OS === 'ios';
 
-    const checkBalance = async () => {
-      if (!isAuthenticated) return;
-      try {
-        const response = await ApiService.get('/get/user/balance');
-        if (response && response.status) {
-          const b = typeof response.balance === 'number' ? response.balance : (typeof response.data?.balance === 'number' ? response.data.balance : 0);
-          if (isMounted) {
-            setBalance(b);
-            if (b < 0) {
-              setModalVisible(true);
-              setCountdown(5);
-              setCanClose(false);
-            }
+  const checkBalance = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const requestId = begin(); // abaikan respons lama bila ada pengecekan yang lebih baru
+    try {
+      const response = await ApiService.get('/get/user/balance');
+      if (!isCurrent(requestId)) return;
+      if (response && response.status) {
+        const b =
+          typeof response.balance === 'number'
+            ? response.balance
+            : typeof response.data?.balance === 'number'
+              ? response.data.balance
+              : Number(response.data?.balance) || 0;
+        setBilling(response.data?.billing || null);
+        if (b < 0) {
+          if (!openedRef.current) {
+            openedRef.current = true;
+            setCountdown(5);
+            setCanClose(false);
           }
+          setModalVisible(true);
+        } else {
+          openedRef.current = false;
+          setModalVisible(false);
         }
-      } catch (error) {
-        console.error('Error fetching balance for subscription alert:', error);
       }
-    };
-
-    checkBalance();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isAuthenticated]);
-
-  useEffect(() => {
-    let timer: NodeJS.Timeout;
-    if (modalVisible && countdown > 0) {
-      timer = setTimeout(() => {
-        setCountdown((prev) => prev - 1);
-      }, 1000);
-    } else if (modalVisible && countdown <= 0) {
-      setCanClose(true);
+    } catch (error) {
+      console.error('Error fetching balance for subscription alert:', error);
     }
-    return () => {
-      if (timer) clearTimeout(timer);
-    };
-  }, [modalVisible, countdown]);
+  }, [isAuthenticated, begin, isCurrent]);
 
-  if (!modalVisible) return null;
+  // Cek saat login/awal, dan setiap aplikasi kembali ke latar depan (mis. setelah membayar)
+  useEffect(() => {
+    checkBalance();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') checkBalance();
+    });
+    return () => {
+      sub.remove();
+      invalidate();
+    };
+  }, [checkBalance, invalidate]);
+
+  // Saat terkunci, cek berkala agar otomatis terbuka begitu saldo lunas
+  useEffect(() => {
+    if (!blocked) return;
+    const t = setInterval(checkBalance, RECHECK_MS);
+    return () => clearInterval(t);
+  }, [blocked, checkBalance]);
+
+  // Hitung mundur 5 detik hanya untuk peringatan biasa
+  useEffect(() => {
+    if (!modalVisible || blocked) return;
+    if (countdown > 0) {
+      const t = setTimeout(() => setCountdown((p) => p - 1), 1000);
+      return () => clearTimeout(t);
+    }
+    setCanClose(true);
+  }, [modalVisible, blocked, countdown]);
+
+  // Pantau layar aktif: saat terkunci di Android, modal disembunyikan di halaman top up supaya bisa membayar
+  useEffect(() => {
+    const update = () => {
+      const name = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
+      setOnPayScreen(name === PAY_ROUTE);
+    };
+    update();
+    const unsub = navigationRef.addListener('state', update);
+    return unsub;
+  }, []);
+
+  const keluar = async () => {
+    try {
+      await signOut();
+    } catch {
+      /* diabaikan */
+    }
+  };
+
+  const openTopUp = () => {
+    if (navigationRef.isReady()) navigationRef.navigate(PAY_ROUTE as never);
+  };
+
+  const visible = modalVisible && !(blocked && !isIOS && onPayScreen);
+  if (!visible) return null;
+
+  const deadline = billing?.deadline_at ? moment(billing.deadline_at).format('DD MMM YYYY HH:mm') : null;
+
+  const title = blocked ? 'Akses Dikunci' : 'Peringatan Saldo';
+  const message = blocked
+    ? `Batas pembayaran${deadline ? ` (${deadline})` : ''} telah terlewati dan saldo Anda masih negatif. Layar ini terkunci sampai saldo lunas.`
+    : deadline
+      ? `Saldo akun Anda negatif. Mohon lunasi sebelum ${deadline}${billing?.days_left != null ? ` (sisa ${billing.days_left} hari)` : ''}. Setelah batas itu lewat, layar akan terkunci sampai saldo lunas.`
+      : 'Saldo akun Anda tidak cukup. Langganan Anda dapat ditangguhkan jika saldo tidak mencukupi untuk pembayaran berikutnya.';
 
   return (
     <Modal
       animationType="fade"
       transparent={true}
-      visible={modalVisible}
+      visible={visible}
       onRequestClose={() => {
-        if (canClose) setModalVisible(false);
+        if (!blocked && canClose) setModalVisible(false); // terkunci: tombol back tidak menutup
       }}
     >
       <View style={styles.centeredView}>
         <View style={styles.modalView}>
           <View style={styles.iconContainer}>
-            <Ionicons name="warning" size={48} color="#d32f2f" />
+            <Ionicons name={blocked ? 'lock-closed' : 'warning'} size={48} color="#d32f2f" />
           </View>
-          <Text style={styles.modalTitle}>Peringatan Saldo</Text>
-          <Text style={styles.modalText}>
-            Saldo akun Anda tidak cukup. Langganan Anda dapat ditangguhkan jika saldo tidak mencukupi untuk pembayaran berikutnya. 
-          </Text>
-          
-          <TouchableOpacity
-            style={[styles.button, canClose ? styles.buttonActive : styles.buttonDisabled]}
-            onPress={() => {
-              if (canClose) setModalVisible(false);
-            }}
-            disabled={!canClose}
-          >
-            <Text style={styles.textStyle}>
-              {canClose ? 'Mengerti' : `Tunggu ${countdown} detik`}
-            </Text>
-          </TouchableOpacity>
+          <Text style={styles.modalTitle}>{title}</Text>
+          <Text style={styles.modalText}>{message}</Text>
+
+          {blocked ? (
+            <>
+              {!isIOS && (
+                <TouchableOpacity style={[styles.button, styles.buttonActive]} onPress={openTopUp}>
+                  <Text style={styles.textStyle}>Top Up Saldo</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity style={[styles.button, styles.buttonSecondary, !isIOS && { marginTop: 10 }]} onPress={keluar}>
+                <Text style={[styles.textStyle, { color: '#333' }]}>Keluar</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <TouchableOpacity
+              style={[styles.button, canClose ? styles.buttonActive : styles.buttonDisabled]}
+              onPress={() => {
+                if (canClose) setModalVisible(false);
+              }}
+              disabled={!canClose}
+            >
+              <Text style={styles.textStyle}>{canClose ? 'Mengerti' : `Tunggu ${countdown} detik`}</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </Modal>
@@ -147,6 +231,9 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     backgroundColor: '#9e9e9e',
+  },
+  buttonSecondary: {
+    backgroundColor: '#e5e7eb',
   },
   textStyle: {
     color: 'white',
