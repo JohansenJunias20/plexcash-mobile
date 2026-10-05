@@ -13,6 +13,8 @@ interface Status {
   email: string;
   database_name: string;
   grace_days: number;
+  tenants: { database_name: string; is_owner: boolean }[];
+  protected?: boolean;
 }
 
 /**
@@ -91,7 +93,7 @@ export default function DeleteAccountModal({ visible, onClose }: Props) {
     }
   };
 
-  const bisaHapus = confirm.trim().toUpperCase() === 'HAPUS' && !!status && !sending;
+  const bisaHapus = confirm.trim().toUpperCase() === 'HAPUS' && !!status && !status.protected && !sending;
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => !sending && onClose()}>
@@ -103,6 +105,19 @@ export default function DeleteAccountModal({ visible, onClose }: Props) {
         {status ? (
           <>
             <Text style={styles.sub}>{status.email}</Text>
+            {status.protected ? (
+              <Text style={styles.error}>Akun ini dilindungi dan tidak dapat dihapus lewat aplikasi. Hubungi dukungan PlexSeller bila memang ingin menghapusnya.</Text>
+            ) : null}
+            {status.tenants && status.tenants.length > 0 ? (
+              <View style={styles.box}>
+                <Text style={styles.boxTitle}>Toko yang terdampak</Text>
+                {status.tenants.map((t) => (
+                  <Text key={t.database_name} style={styles.li}>
+                    • {t.database_name} — {t.is_owner ? 'Anda pemilik (data dihapus permanen)' : 'Anda staf (hanya akses Anda dihapus)'}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
             {status.is_owner ? (
               <View style={styles.box}>
                 <Text style={styles.boxTitle}>Anda adalah pemilik toko</Text>
@@ -114,7 +129,7 @@ export default function DeleteAccountModal({ visible, onClose }: Props) {
             ) : (
               <View style={styles.box}>
                 <Text style={styles.boxTitle}>Akun staf</Text>
-                <Text style={styles.li}>• Akses Anda ke toko ini dihapus sekarang. Data toko tidak ikut terhapus.</Text>
+                <Text style={styles.li}>• Akses Anda ke SEMUA toko tempat Anda terdaftar dihapus sekarang. Data toko tidak ikut terhapus.</Text>
                 <Text style={styles.li}>• Akun login Anda dihapus bila Anda tidak terdaftar di toko lain.</Text>
               </View>
             )}
