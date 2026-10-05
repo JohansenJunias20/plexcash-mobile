@@ -70,11 +70,7 @@
       [
         "react-native-ble-plx",
         {
-          "isBackgroundEnabled": true,
-          "modes": [
-            "peripheral",
-            "central"
-          ],
+          "isBackgroundEnabled": false,
           "bluetoothAlwaysPermission": "This app uses Bluetooth to connect to thermal printers for printing receipts."
         }
       ],
