@@ -1226,18 +1226,22 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             </View>
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Order Type</Text>
-              <Text style={styles.infoValue}>{detail.orderType || 'STANDARD'}</Text>
+              <Text style={styles.infoValue}>
+                {(detail.booking_sn || booking_sn)
+                  ? 'PENGIRIMAN KILAT (Booking Order)'
+                  : (detail.orderType || 'STANDARD')}
+              </Text>
             </View>
           </View>
 
-          {detail.booking_sn && (
+          {(detail.booking_sn || booking_sn) && (
             <View style={styles.infoRow}>
               <View style={styles.infoIconContainer}>
                 <Ionicons name="bookmark-outline" size={20} color="#6B7280" />
               </View>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Booking SN</Text>
-                <Text style={styles.infoValue}>{detail.booking_sn}</Text>
+                <Text style={styles.infoValue}>{detail.booking_sn || booking_sn}</Text>
               </View>
             </View>
           )}
