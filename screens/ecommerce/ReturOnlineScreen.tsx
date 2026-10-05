@@ -881,10 +881,10 @@ export default function ReturOnlineScreen() {
           const q = searchPengirimanGagal.toLowerCase().trim();
           if (!q) return true;
           return (
-            (dt.id_online || '').toLowerCase().includes(q) ||
-            (dt.nomor_resi || '').toLowerCase().includes(q) ||
-            (dt.shop_name || '').toLowerCase().includes(q) ||
-            (dt.id_retur || '').toLowerCase().includes(q)
+            String(dt.id_online ?? '').toLowerCase().includes(q) ||
+            String(dt.nomor_resi ?? '').toLowerCase().includes(q) ||
+            String(dt.shop_name ?? '').toLowerCase().includes(q) ||
+            String(dt.id_retur ?? '').toLowerCase().includes(q)
           );
         })
         .filter((dt) => CurrentEcommerce.id === 0 || dt.id_ecommerce === CurrentEcommerce.id);
