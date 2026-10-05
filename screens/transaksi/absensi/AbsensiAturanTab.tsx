@@ -164,7 +164,7 @@ export default function AbsensiAturanTab() {
 
         <Text style={styles.sub}>Hanya pesanan maksimal berumur (hari)</Text>
         <TextInput style={styles.input} value={maksHari} onChangeText={(v) => setMaksHari(v.replace(/[^0-9]/g, ''))} placeholder="kosong = semua" keyboardType="number-pad" />
-        <Text style={styles.help}>Kosongkan untuk menghitung SEMUA pesanan yang belum beres, termasuk tumpukan lama. Isi (mis. 3) agar pesanan lama tidak menghalangi absen pulang selamanya.</Text>
+        <Text style={styles.help}>Bawaan 3: hanya pesanan 3 hari ke belakang sampai saat absen yang dihitung, sehingga tumpukan lama tidak menghalangi absen pulang selamanya. Kosongkan untuk menghitung SEMUA umur pesanan.</Text>
 
         <TouchableOpacity style={[styles.btn, saving && { opacity: 0.6 }]} onPress={simpan} disabled={saving}>
           {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Simpan Aturan</Text>}
