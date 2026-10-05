@@ -1,0 +1,1 @@
+Detail pesanan: format tanggal Order Date diperbaiki, invoice kosong disembunyikan, nomor resi bisa disalin, dan tambah info pembayaran COD/Non-COD.
