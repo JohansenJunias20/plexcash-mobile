@@ -3,33 +3,81 @@ import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } fr
 import { Camera, useCameraDevice, useCameraFormat, useCameraPermission } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
 
+export interface RekamanAbsen {
+  videoUri: string;
+  /** foto diam sesaat sebelum merekam (bukti untuk supervisor); null bila perangkat tidak mendukung foto + video bersamaan */
+  fotoUri: string | null;
+  durasiMs: number;
+}
+
 interface Props {
   visible: boolean;
   instruction?: string;
   title?: string;
-  /** dipanggil dengan path file JPEG (file://...) */
-  onCaptured: (uri: string) => void;
+  /** Mode FOTO (pendaftaran wajah): dipanggil dengan path file JPEG (file://...) */
+  onCaptured?: (uri: string) => void;
+  /** Mode REKAM (absen): isi `steps` (2 gerakan berurutan) dan `onRecorded` */
+  steps?: string[];
+  onRecorded?: (r: RekamanAbsen) => void;
   onClose: () => void;
 }
 
-/** Kamera depan layar penuh untuk selfie absen / foto wajah. Hanya dari kamera langsung (tanpa galeri). */
-export default function SelfieCameraModal({ visible, instruction, title, onCaptured, onClose }: Props) {
+const BERSIAP_MS = 1500;
+const LANGKAH_MS = 2800;
+
+const toUri = (p: string) => (p.startsWith('file://') ? p : `file://${p}`);
+const tunggu = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Kamera depan layar penuh. Hanya dari kamera langsung (tanpa galeri).
+ * - Mode foto: satu jepretan (pendaftaran wajah).
+ * - Mode rekam: rekaman ±6 detik tanpa suara, karyawan melakukan 2 gerakan berurutan sesuai perintah di layar.
+ */
+export default function SelfieCameraModal({ visible, instruction, title, onCaptured, steps, onRecorded, onClose }: Props) {
+  const modeRekam = !!(steps && steps.length && onRecorded);
   const device = useCameraDevice('front');
-  const format = useCameraFormat(device, [{ photoResolution: { width: 1280, height: 960 } }]);
+  const format = useCameraFormat(
+    device,
+    modeRekam
+      ? [{ videoResolution: { width: 640, height: 480 } }, { photoResolution: { width: 1280, height: 960 } }, { fps: 24 }]
+      : [{ photoResolution: { width: 1280, height: 960 } }]
+  );
   const { hasPermission, requestPermission } = useCameraPermission();
   const camera = useRef<Camera>(null);
+  const batal = useRef(false);
   const [taking, setTaking] = useState(false);
+  const [fase, setFase] = useState<'siap' | 'bersiap' | 'merekam'>('siap');
+  const [langkah, setLangkah] = useState(0);
 
   useEffect(() => {
     if (visible && !hasPermission) requestPermission();
   }, [visible, hasPermission, requestPermission]);
 
-  const ambil = async () => {
+  useEffect(() => {
+    if (visible) {
+      batal.current = false;
+      setFase('siap');
+      setLangkah(0);
+      setTaking(false);
+    }
+  }, [visible]);
+
+  const tutup = () => {
+    batal.current = true;
+    try {
+      camera.current?.cancelRecording?.();
+    } catch {
+      /* tidak sedang merekam */
+    }
+    onClose();
+  };
+
+  const ambilFoto = async () => {
     if (!camera.current || taking) return;
     setTaking(true);
     try {
       const photo = await camera.current.takePhoto({ flash: 'off', enableShutterSound: true });
-      onCaptured(photo.path.startsWith('file://') ? photo.path : `file://${photo.path}`);
+      onCaptured?.(toUri(photo.path));
     } catch (e) {
       console.error('takePhoto gagal:', e);
     } finally {
@@ -37,11 +85,88 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
     }
   };
 
+  const rekam = async () => {
+    if (!camera.current || taking || !steps || !onRecorded) return;
+    setTaking(true);
+    setFase('bersiap');
+    setLangkah(0);
+    try {
+      await tunggu(BERSIAP_MS); // beri waktu karyawan menatap kamera sebelum merekam
+      if (batal.current) return;
+
+      let fotoUri: string | null = null;
+      try {
+        const photo = await camera.current.takePhoto({ flash: 'off', enableShutterSound: false });
+        fotoUri = toUri(photo.path);
+      } catch {
+        fotoUri = null; // foto + video bersamaan tidak didukung di perangkat ini; rekaman tetap lanjut
+      }
+      if (batal.current) return;
+
+      const mulai = Date.now();
+      const hasil = await new Promise<{ path: string } | null>((resolve) => {
+        let selesai = false;
+        const done = (v: { path: string } | null) => {
+          if (!selesai) {
+            selesai = true;
+            resolve(v);
+          }
+        };
+        camera.current!.startRecording({
+          fileType: 'mp4',
+          onRecordingFinished: (v) => done({ path: v.path }),
+          onRecordingError: (e) => {
+            console.error('rekam gagal:', e);
+            done(null);
+          },
+        });
+        setFase('merekam');
+        (async () => {
+          for (let i = 0; i < steps.length; i++) {
+            if (batal.current) break;
+            setLangkah(i);
+            await tunggu(LANGKAH_MS);
+          }
+          try {
+            await camera.current?.stopRecording();
+          } catch (e) {
+            console.error('stopRecording gagal:', e);
+            done(null);
+          }
+        })();
+      });
+
+      if (batal.current) return;
+      if (!hasil) return;
+      onRecorded({ videoUri: toUri(hasil.path), fotoUri, durasiMs: Date.now() - mulai });
+    } finally {
+      setTaking(false);
+      setFase('siap');
+    }
+  };
+
+  const teksPetunjuk = (() => {
+    if (!modeRekam) return instruction;
+    if (fase === 'merekam' && steps) return `Gerakan ${langkah + 1} dari ${steps.length}: ${steps[langkah]}`;
+    if (fase === 'bersiap') return 'Bersiap... tatap kamera, rekaman dimulai sebentar lagi';
+    return instruction;
+  })();
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" onRequestClose={tutup}>
       <View style={styles.root}>
         {device && hasPermission ? (
-          <Camera ref={camera} style={StyleSheet.absoluteFill} device={device} format={format} isActive={visible} photo />
+          <Camera
+            ref={camera}
+            style={StyleSheet.absoluteFill}
+            device={device}
+            format={format}
+            isActive={visible}
+            photo
+            video={modeRekam}
+            audio={false}
+            videoBitRate="low"
+          />
         ) : (
           <View style={styles.center}>
             <Text style={styles.msg}>
@@ -50,20 +175,26 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
           </View>
         )}
         <View style={styles.top}>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <TouchableOpacity onPress={tutup} style={styles.closeBtn}>
             <Ionicons name="close" size={26} color="#fff" />
           </TouchableOpacity>
           {title ? <Text style={styles.title}>{title}</Text> : null}
         </View>
-        {instruction ? (
-          <View style={styles.instruction}>
-            <Text style={styles.instructionText}>{instruction}</Text>
+        {teksPetunjuk ? (
+          <View style={[styles.instruction, fase === 'merekam' && styles.instructionRec]}>
+            {fase === 'merekam' ? <View style={styles.recDot} /> : null}
+            <Text style={styles.instructionText}>{teksPetunjuk}</Text>
           </View>
         ) : null}
         <View style={styles.bottom}>
-          <TouchableOpacity style={[styles.shutter, (!device || !hasPermission || taking) && { opacity: 0.5 }]} disabled={!device || !hasPermission || taking} onPress={ambil}>
-            {taking ? <ActivityIndicator color="#f59e0b" /> : <View style={styles.shutterInner} />}
+          <TouchableOpacity
+            style={[styles.shutter, (!device || !hasPermission || taking) && { opacity: 0.5 }]}
+            disabled={!device || !hasPermission || taking}
+            onPress={modeRekam ? rekam : ambilFoto}
+          >
+            {taking ? <ActivityIndicator color="#f59e0b" /> : <View style={[styles.shutterInner, modeRekam && styles.shutterRec]} />}
           </TouchableOpacity>
+          {modeRekam && fase === 'siap' ? <Text style={styles.bottomHint}>Tekan untuk mulai merekam (±6 detik)</Text> : null}
         </View>
       </View>
     </Modal>
@@ -77,9 +208,13 @@ const styles = StyleSheet.create({
   top: { position: 'absolute', top: 40, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   closeBtn: { backgroundColor: '#0008', borderRadius: 20, padding: 6 },
   title: { color: '#fff', fontSize: 16, fontWeight: '700', textShadowColor: '#000', textShadowRadius: 4 },
-  instruction: { position: 'absolute', top: 100, left: 16, right: 16, backgroundColor: '#f59e0bee', borderRadius: 10, padding: 12 },
-  instructionText: { color: '#fff', fontSize: 16, fontWeight: '700', textAlign: 'center' },
-  bottom: { position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center' },
+  instruction: { position: 'absolute', top: 100, left: 16, right: 16, backgroundColor: '#f59e0bee', borderRadius: 10, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  instructionRec: { backgroundColor: '#b91c1cee' },
+  recDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#fff' },
+  instructionText: { color: '#fff', fontSize: 16, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
+  bottom: { position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center', gap: 8 },
+  bottomHint: { color: '#fff', fontSize: 13, textShadowColor: '#000', textShadowRadius: 4 },
   shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#fff' },
+  shutterRec: { backgroundColor: '#ef4444' },
 });

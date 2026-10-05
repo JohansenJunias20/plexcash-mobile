@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, TextInput, Tou
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
-import SelfieCameraModal from './SelfieCameraModal';
+import SelfieCameraModal, { RekamanAbsen } from './SelfieCameraModal';
 import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
 
 interface Hasil {
@@ -20,7 +20,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<KaryawanSelfie | null>(null);
   const [busy, setBusy] = useState(false);
-  const [challenge, setChallenge] = useState<{ token: string; text: string } | null>(null);
+  const [challenge, setChallenge] = useState<{ token: string; text: string; steps: string[] } | null>(null);
   const [posisi, setPosisi] = useState<Posisi | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [sending, setSending] = useState(false);
@@ -68,7 +68,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     try {
       const [ch, pos] = await Promise.all([ApiService.authenticatedRequest(`${ENDPOINT}/challenge?karyawan_id=${k.id}`), ambilPosisi()]);
       if (!ch?.status) throw new Error(ch?.reason || 'Gagal memulai sesi absen');
-      setChallenge({ token: ch.token, text: ch.text });
+      setChallenge({ token: ch.token, text: ch.text, steps: Array.isArray(ch.steps) && ch.steps.length ? ch.steps : [ch.text] });
       setPosisi(pos);
       setCameraOpen(true);
     } catch (e: any) {
@@ -78,7 +78,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     }
   };
 
-  const kirim = async (uri: string) => {
+  const kirim = async (rekaman: RekamanAbsen) => {
     if (!selected || !challenge || !posisi) return;
     setCameraOpen(false);
     setSending(true);
@@ -93,7 +93,9 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       fd.append('mocked', posisi.mocked ? 'true' : 'false');
       fd.append('platform', Platform.OS);
       fd.append('device_id', await getDeviceId());
-      fd.append('foto', { uri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
+      fd.append('durasi_ms', String(rekaman.durasiMs));
+      fd.append('video', { uri: rekaman.videoUri, name: 'absen.mp4', type: 'video/mp4' } as any);
+      if (rekaman.fotoUri) fd.append('foto', { uri: rekaman.fotoUri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
       const res = await ApiService.uploadFile(`${ENDPOINT}/absen`, fd);
       if (typeof res !== 'object' || res === null) throw new Error('Respons server tidak valid');
       setHasil({ ok: !!res.status && res.hasil !== 'ditolak', hasil: res.hasil, message: res.message || res.reason || 'Selesai' });
@@ -110,7 +112,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color="#f59e0b" />
-        <Text style={styles.sendingText}>Memeriksa lokasi dan mencocokkan wajah...</Text>
+        <Text style={styles.sendingText}>Mengunggah rekaman, memeriksa lokasi dan mencocokkan wajah...</Text>
       </View>
     );
   }
@@ -137,7 +139,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
         <Ionicons name="search" size={18} color="#9ca3af" />
         <TextInput style={styles.searchInput} placeholder="Cari nama karyawan..." value={search} onChangeText={setSearch} />
       </View>
-      <Text style={styles.hint}>Pilih siapa yang diabsenkan, lalu ambil selfie di lokasi kerja.</Text>
+      <Text style={styles.hint}>Pilih siapa yang diabsenkan, lalu rekam diri sendiri (2 gerakan) di lokasi kerja.</Text>
       {error ? (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
@@ -181,8 +183,9 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       <SelfieCameraModal
         visible={cameraOpen}
         title={selected?.nama}
-        instruction={challenge ? `Lihat ke kamera dan lakukan: ${challenge.text}` : undefined}
-        onCaptured={kirim}
+        instruction={challenge ? `Tatap kamera lalu lakukan 2 gerakan berurutan: ${challenge.text}` : undefined}
+        steps={challenge?.steps}
+        onRecorded={kirim}
         onClose={() => setCameraOpen(false)}
       />
     </View>
