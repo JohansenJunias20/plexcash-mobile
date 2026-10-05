@@ -107,6 +107,14 @@ export default function PenjualanTambahScreen() {
 
   // Item details
   const [itemDetails, setItemDetails] = useState<ItemDetail[]>([]);
+  // Barang yang ditolak server karena stok tidak cukup (kartunya ditandai merah)
+  const [stokKurang, setStokKurang] = useState<{
+    sku: string;
+    id_barang: number | null;
+    id_bundling: number | null;
+    tersedia: number;
+    dibutuhkan: number;
+  } | null>(null);
 
   // Warehouses
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -668,12 +676,22 @@ export default function PenjualanTambahScreen() {
     }
 
     setItemDetails(newItems);
+    setStokKurang(null);
   };
 
   const handleDeleteItem = (index: number) => {
     const newItems = [...itemDetails];
     newItems.splice(index, 1);
     setItemDetails(newItems);
+    setStokKurang(null);
+  };
+
+  const isStokKurangItem = (item: ItemDetail) => {
+    if (!stokKurang) return false;
+    if (stokKurang.id_barang) {
+      return item.id_barang === stokKurang.id_barang && (item.id_bundling || 0) === (stokKurang.id_bundling || 0);
+    }
+    return (item.sku || '').trim().toLowerCase() === stokKurang.sku.trim().toLowerCase();
   };
 
   const handleDateChange = (event: any, selectedDate?: Date) => {
@@ -758,6 +776,7 @@ export default function PenjualanTambahScreen() {
 
     try {
       setSaving(true);
+      setStokKurang(null);
 
       // Get platform from customer name (SAMA seperti web line 2209-2214)
       const token = await getTokenAuth();
@@ -849,8 +868,11 @@ export default function PenjualanTambahScreen() {
             onPress: () => navigation.navigate('PenjualanSearch' as never),
           },
         ]);
+      } else if (result.stok_kurang) {
+        setStokKurang(result.stok_kurang);
+        Alert.alert('Stok Tidak Cukup', result.reason);
       } else {
-        Alert.alert('Error', JSON.stringify(result.reason));
+        Alert.alert('Error', typeof result.reason === 'string' ? result.reason : JSON.stringify(result.reason));
       }
     } catch (error) {
       console.error('Save error:', error);
@@ -1228,7 +1250,12 @@ export default function PenjualanTambahScreen() {
           ) : (
             <View>
               {itemDetails.map((item, index) => (
-                <View key={index} style={styles.itemCard}>
+                <View key={index} style={[styles.itemCard, isStokKurangItem(item) && styles.itemCardStokKurang]}>
+                  {isStokKurangItem(item) && stokKurang && (
+                    <Text style={styles.stokKurangText}>
+                      Stok tidak cukup: tersedia {stokKurang.tersedia}, diminta {stokKurang.dibutuhkan}
+                    </Text>
+                  )}
                   <View style={styles.itemHeader}>
                     <Text style={styles.itemName}>{item.nama}</Text>
                     <TouchableOpacity onPress={() => handleDeleteItem(index)}>
@@ -1708,6 +1735,17 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: '#e5e7eb',
+  },
+  itemCardStokKurang: {
+    backgroundColor: '#fee2e2',
+    borderColor: '#dc2626',
+    borderWidth: 2,
+  },
+  stokKurangText: {
+    color: '#b91c1c',
+    fontWeight: '700',
+    fontSize: 13,
+    marginBottom: 6,
   },
   itemHeader: {
     flexDirection: 'row',
