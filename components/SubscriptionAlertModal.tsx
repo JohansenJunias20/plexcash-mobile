@@ -111,7 +111,7 @@ const SubscriptionAlertModal = () => {
   const message = blocked
     ? `Batas pembayaran${deadline ? ` (${deadline})` : ''} telah terlewati dan saldo Anda masih negatif. Layar ini terkunci sampai saldo lunas.`
     : deadline
-      ? `Saldo akun Anda negatif. Mohon lunasi sebelum ${deadline}${billing?.days_left != null ? ` (sisa ${billing.days_left} hari)` : ''}. Setelah batas itu lewat, layar akan terkunci sampai saldo lunas.`
+      ? `Saldo akun Anda negatif. Anda diberi batas ${billing?.grace_days ?? 5} hari untuk melunasi: paling lambat ${deadline}${billing?.days_left != null ? ` (sisa ${billing.days_left} hari)` : ''}. Jika sampai batas itu saldo belum lunas, layar akan terkunci sampai saldo lunas.`
       : 'Saldo akun Anda tidak cukup. Langganan Anda dapat ditangguhkan jika saldo tidak mencukupi untuk pembayaran berikutnya.';
 
   return (
