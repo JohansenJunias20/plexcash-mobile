@@ -29,6 +29,7 @@ export type OrderDetail = {
   ekspedisi?: string;
   items?: { sku: string; name: string; qty: number; price?: number; id_online?: string; id_parent?: string; image_url?: string }[];
   orderType?: string;
+  booking_sn_ref?: string;
   booking_sn?: string;
   print?: boolean;
   print_timestamp?: string;
@@ -393,6 +394,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           })),
           orderType: d.orderType,
           booking_sn: d.booking_sn,
+          booking_sn_ref: d.booking_sn_ref || undefined,
           print: finalPrint,
           print_timestamp: finalPrintTimestamp,
           scanned: finalScanned,
@@ -1227,21 +1229,21 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Order Type</Text>
               <Text style={styles.infoValue}>
-                {(detail.booking_sn || booking_sn)
+                {(detail.booking_sn || detail.booking_sn_ref || booking_sn)
                   ? 'PENGIRIMAN KILAT (Booking Order)'
                   : (detail.orderType || 'STANDARD')}
               </Text>
             </View>
           </View>
 
-          {(detail.booking_sn || booking_sn) && (
+          {(detail.booking_sn || detail.booking_sn_ref || booking_sn) && (
             <View style={styles.infoRow}>
               <View style={styles.infoIconContainer}>
                 <Ionicons name="bookmark-outline" size={20} color="#6B7280" />
               </View>
               <View style={styles.infoContent}>
                 <Text style={styles.infoLabel}>Booking SN</Text>
-                <Text style={styles.infoValue}>{detail.booking_sn || booking_sn}</Text>
+                <Text style={styles.infoValue}>{detail.booking_sn || detail.booking_sn_ref || booking_sn}</Text>
               </View>
             </View>
           )}
