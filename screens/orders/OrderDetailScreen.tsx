@@ -71,6 +71,9 @@ export type OrderFinance = {
   biaya_afiliasi: number;
   biaya_lainnya: number;
   voucher_seller: number;
+  /** Dana sudah masuk saldo marketplace walau belum dilunaskan di menu Penarikan (info tambahan, tidak mengubah `lunas`) */
+  dana_masuk?: boolean;
+  tgl_dana_masuk?: string | null;
 };
 
 const formatRupiah = (n: number): string => `Rp ${Math.abs(Math.round(n)).toLocaleString('id-ID')}`;
@@ -332,6 +335,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         biaya_afiliasi: Number(row.biaya_afiliasi || 0),
         biaya_lainnya: Number(row.biaya_lainnya || 0),
         voucher_seller: Number(row.voucher_seller || 0),
+        dana_masuk: !!row.dana_masuk,
+        tgl_dana_masuk: row.tgl_dana_masuk || null,
       });
     } catch (e) {
       // Info keuangan bersifat pelengkap — jangan pernah memblokir detail pesanan
@@ -1316,9 +1321,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 <Ionicons name="wallet-outline" size={20} color="#059669" />
                 <Text style={styles.cardTitle}>Rincian Keuangan</Text>
               </View>
-              <View style={[styles.statusBadge, { backgroundColor: finance.lunas ? '#D1FAE5' : '#FEF3C7' }]}>
-                <Text style={[styles.statusText, { color: finance.lunas ? '#065F46' : '#92400E', fontSize: 11 }]}>
-                  {finance.lunas ? 'SUDAH CAIR' : 'BELUM CAIR'}
+              <View style={[styles.statusBadge, { backgroundColor: finance.lunas ? '#D1FAE5' : finance.dana_masuk ? '#DBEAFE' : '#FEF3C7' }]}>
+                <Text style={[styles.statusText, { color: finance.lunas ? '#065F46' : finance.dana_masuk ? '#1E40AF' : '#92400E', fontSize: 11 }]}>
+                  {finance.lunas ? 'SUDAH CAIR' : finance.dana_masuk ? 'DANA MASUK SALDO' : 'BELUM CAIR'}
                 </Text>
               </View>
             </View>
@@ -1328,7 +1333,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               <Text style={styles.financeValue}>{formatRupiah(finance.omset)}</Text>
             </View>
 
-            {finance.lunas ? (
+            {finance.lunas || finance.dana_masuk ? (
               <>
                 {([
                   ['Biaya Admin', finance.biaya_admin],
@@ -1357,9 +1362,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
 
                 <View style={[styles.financeRow, { borderBottomWidth: 0 }]}>
                   <View style={{ flex: 1 }}>
-                    <Text style={[styles.financeLabel, { color: '#065F46' }]}>Dana Cair</Text>
-                    {finance.tgl_pelunasan ? (
-                      <Text style={styles.financeDate}>{formatDate(finance.tgl_pelunasan)}</Text>
+                    <Text style={[styles.financeLabel, { color: finance.lunas ? '#065F46' : '#1E40AF' }]}>{finance.lunas ? 'Dana Cair' : 'Dana Masuk Saldo Marketplace'}</Text>
+                    {(finance.lunas ? finance.tgl_pelunasan : finance.tgl_dana_masuk) ? (
+                      <Text style={styles.financeDate}>{formatDate(finance.lunas ? finance.tgl_pelunasan : finance.tgl_dana_masuk)}</Text>
+                    ) : null}
+                    {!finance.lunas ? (
+                      <Text style={styles.financeHint}>Belum dilunaskan di menu Penarikan.</Text>
                     ) : null}
                   </View>
                   <Text style={[styles.financeValue, { color: '#059669', fontSize: 17 }]}>{formatRupiah(finance.bayar)}</Text>
