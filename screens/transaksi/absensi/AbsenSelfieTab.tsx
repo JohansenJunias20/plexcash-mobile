@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SelfieCameraModal, { RekamanAbsen } from './SelfieCameraModal';
+import QrScanModal from './QrScanModal';
 import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
 
 interface Hasil {
@@ -23,6 +24,9 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
   const [challenge, setChallenge] = useState<{ token: string; text: string; steps: string[] } | null>(null);
   const [posisi, setPosisi] = useState<Posisi | null>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrProof, setQrProof] = useState<string | null>(null);
+  const [qrVerifying, setQrVerifying] = useState(false);
   const [sending, setSending] = useState(false);
   const [hasil, setHasil] = useState<Hasil | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +63,8 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     setHasil(null);
     setError(null);
     setCameraOpen(false);
+    setQrOpen(false);
+    setQrProof(null);
   };
 
   const mulai = async (k: KaryawanSelfie) => {
@@ -70,11 +76,37 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       if (!ch?.status) throw new Error(ch?.reason || 'Gagal memulai sesi absen');
       setChallenge({ token: ch.token, text: ch.text, steps: Array.isArray(ch.steps) && ch.steps.length ? ch.steps : [ch.text] });
       setPosisi(pos);
-      setCameraOpen(true);
+      setQrProof(null);
+      // Bila kantor mewajibkan QR (diatur di web > Absensi > QR Kantor): pindai QR dulu, baru selfie.
+      if (ch.qr_wajib) setQrOpen(true);
+      else setCameraOpen(true);
     } catch (e: any) {
       setError(e.message || String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Tukar kode QR hasil scan dengan bukti singkat dari server, lalu lanjut ke selfie.
+  const onQrScanned = async (code: string) => {
+    if (!selected) return;
+    const karyawanId = selected.id;
+    setQrVerifying(true);
+    try {
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/qr/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ karyawan_id: karyawanId, code }),
+      });
+      if (!res?.status || !res.proof) throw new Error(res?.reason || 'QR tidak valid');
+      setQrProof(res.proof);
+      setQrOpen(false);
+      setCameraOpen(true);
+    } catch (e: any) {
+      // Tutup lalu buka ulang pemindai agar bisa mencoba lagi dengan pesan kesalahan di layar utama.
+      setQrOpen(false);
+      setError(e.message || String(e));
+    } finally {
+      setQrVerifying(false);
     }
   };
 
@@ -86,6 +118,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       const fd = new FormData();
       fd.append('karyawan_id', String(selected.id));
       fd.append('token', challenge.token);
+      if (qrProof) fd.append('qr_proof', qrProof);
       fd.append('latitude', String(posisi.latitude));
       fd.append('longitude', String(posisi.longitude));
       if (posisi.accuracy != null) fd.append('accuracy', String(posisi.accuracy));
@@ -186,6 +219,12 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
           }}
         />
       )}
+      <QrScanModal
+        visible={qrOpen}
+        hint={qrVerifying ? 'Memeriksa QR...' : selected ? `Pindai QR di layar absensi kantor untuk ${selected.nama}` : undefined}
+        onScanned={onQrScanned}
+        onClose={() => setQrOpen(false)}
+      />
       <SelfieCameraModal
         visible={cameraOpen}
         title={selected?.nama}
