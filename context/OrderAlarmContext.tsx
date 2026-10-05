@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { AppState, AppStateStatus } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ApiService from '../services/api';
@@ -51,15 +52,31 @@ export const OrderAlarmProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     setActiveOrder(null);
   }, []);
 
-  const subscribeToOrders = useCallback(async (socket: Socket) => {
-    try {
-      const result = await ApiService.getCurrentDatabase();
-      if (result.status && result.data) {
-        databaseNameRef.current = result.data;
-        socket.emit('orders:subscribe', { database_name: result.data });
+  // Join room tenant. Pakai database_name hasil cache bila ada (reconnect setelah server restart
+  // langsung subscribe tanpa menunggu REST yang saat itu sering masih gagal/lambat), lalu retry
+  // resolve database_name sampai berhasil — kalau gagal sekali, socket "terhubung tapi tidak
+  // subscribe" dan alarm tidak pernah bunyi sampai app dibuka ulang.
+  // `cancelled` = true saat efek koneksi dibersihkan (logout/ganti akun) supaya hasil lama tidak
+  // men-subscribe socket yang sudah tidak dipakai.
+  const subscribeToOrders = useCallback(async (socket: Socket, cancelled: () => boolean) => {
+    if (databaseNameRef.current && socket.connected) {
+      socket.emit('orders:subscribe', { database_name: databaseNameRef.current });
+      return;
+    }
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      try {
+        const result = await ApiService.getCurrentDatabase();
+        if (cancelled() || !socket.connected) return;
+        if (result.status && result.data) {
+          databaseNameRef.current = result.data;
+          socket.emit('orders:subscribe', { database_name: result.data });
+          return;
+        }
+      } catch (err) {
+        console.error('❌ [OrderAlarmContext] Failed to resolve database_name:', err);
       }
-    } catch (err) {
-      console.error('❌ [OrderAlarmContext] Failed to resolve database_name:', err);
+      await new Promise((resolve) => setTimeout(resolve, Math.min(2000 * attempt, 10000)));
+      if (cancelled() || !socket.connected) return;
     }
   }, []);
 
@@ -69,22 +86,41 @@ export const OrderAlarmProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         socketRef.current.disconnect();
         socketRef.current = null;
       }
+      databaseNameRef.current = null;
       return;
     }
+
+    let isCancelled = false;
+    const cancelled = () => isCancelled;
 
     console.log('🔌 [OrderAlarmContext] Connecting to WebSocket...', WEBSOCKET_URL);
     const socket = io(WEBSOCKET_URL, {
       transports: ['websocket'],
       reconnection: true,
-      reconnectionAttempts: 5,
+      // Jangan pernah menyerah: server web sering restart saat deploy (beberapa detik 502), dan
+      // dulu `reconnectionAttempts: 5` membuat klien berhenti mencoba permanen sampai app dibuka ulang.
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000,
       timeout: 10000,
     });
 
     socket.on('connect', () => {
       console.log('✅ [OrderAlarmContext] Connected to WebSocket');
       // Re-subscribe on every (re)connect — server does not persist room membership across reconnects
-      subscribeToOrders(socket);
+      subscribeToOrders(socket, cancelled);
+    });
+
+    // Android/iOS sering mematikan koneksi socket saat app di background. Begitu app kembali ke
+    // foreground: sambungkan ulang kalau terputus, kalau masih tersambung subscribe ulang
+    // (idempotent di server) untuk jaga-jaga room hilang tanpa disadari.
+    const appStateSub = AppState.addEventListener('change', (state: AppStateStatus) => {
+      if (state !== 'active') return;
+      if (!socket.connected) {
+        socket.connect();
+      } else {
+        subscribeToOrders(socket, cancelled);
+      }
     });
 
     // Server hanya broadcast 'new_order_instant' SETELAH kurir dikonfirmasi instan/sameday
@@ -107,9 +143,12 @@ export const OrderAlarmProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     socketRef.current = socket;
 
     return () => {
+      isCancelled = true;
+      appStateSub.remove();
       if (databaseNameRef.current) {
         socket.emit('orders:unsubscribe', { database_name: databaseNameRef.current });
       }
+      databaseNameRef.current = null;
       socket.disconnect();
       socketRef.current = null;
     };
