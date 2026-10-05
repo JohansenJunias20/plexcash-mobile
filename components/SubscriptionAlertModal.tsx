@@ -1,11 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { AppState, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import moment from 'moment';
 import { useAuth } from '../context/AuthContext';
 import ApiService from '../services/api';
 import { useRequestGuard } from '../hooks/useRequestGuard';
-import { navigationRef } from '../navigation/navigationRef';
 
 interface Billing {
   blocked: boolean;
@@ -16,14 +15,13 @@ interface Billing {
   amount_due: number;
 }
 
-const PAY_ROUTE = 'MySubscription';
 const RECHECK_MS = 20000;
 
 /**
  * Peringatan saldo negatif.
  *  - Batas bayar belum lewat: modal peringatan biasa (bisa ditutup setelah hitung mundur 5 detik).
  *  - Batas bayar lewat (blocked dari server): modal TIDAK bisa ditutup sampai saldo lunas.
- * Di iOS tidak ada tombol/petunjuk pembayaran (App Store 3.1.1); hanya pemberitahuan dan tombol Keluar.
+ * Di iOS dan Android tidak ada tombol/petunjuk pembayaran di dalam aplikasi; hanya pemberitahuan dan tombol Keluar.
  */
 const SubscriptionAlertModal = () => {
   const { isAuthenticated, signOut } = useAuth();
@@ -32,17 +30,15 @@ const SubscriptionAlertModal = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [countdown, setCountdown] = useState(5);
   const [canClose, setCanClose] = useState(false);
-  const [onPayScreen, setOnPayScreen] = useState(false);
   const openedRef = useRef(false);
 
   const blocked = !!billing?.blocked;
-  const isIOS = Platform.OS === 'ios';
 
   const checkBalance = useCallback(async () => {
     if (!isAuthenticated) return;
     const requestId = begin(); // abaikan respons lama bila ada pengecekan yang lebih baru
     try {
-      const response = await ApiService.get('/get/user/balance');
+      const response = await ApiService.get('/get/user/balance?billing=1');
       if (!isCurrent(requestId)) return;
       if (response && response.status) {
         const b =
@@ -98,17 +94,6 @@ const SubscriptionAlertModal = () => {
     setCanClose(true);
   }, [modalVisible, blocked, countdown]);
 
-  // Pantau layar aktif: saat terkunci di Android, modal disembunyikan di halaman top up supaya bisa membayar
-  useEffect(() => {
-    const update = () => {
-      const name = navigationRef.isReady() ? navigationRef.getCurrentRoute()?.name : undefined;
-      setOnPayScreen(name === PAY_ROUTE);
-    };
-    update();
-    const unsub = navigationRef.addListener('state', update);
-    return unsub;
-  }, []);
-
   const keluar = async () => {
     try {
       await signOut();
@@ -117,11 +102,7 @@ const SubscriptionAlertModal = () => {
     }
   };
 
-  const openTopUp = () => {
-    if (navigationRef.isReady()) navigationRef.navigate(PAY_ROUTE as never);
-  };
-
-  const visible = modalVisible && !(blocked && !isIOS && onPayScreen);
+  const visible = modalVisible;
   if (!visible) return null;
 
   const deadline = billing?.deadline_at ? moment(billing.deadline_at).format('DD MMM YYYY HH:mm') : null;
@@ -151,16 +132,9 @@ const SubscriptionAlertModal = () => {
           <Text style={styles.modalText}>{message}</Text>
 
           {blocked ? (
-            <>
-              {!isIOS && (
-                <TouchableOpacity style={[styles.button, styles.buttonActive]} onPress={openTopUp}>
-                  <Text style={styles.textStyle}>Top Up Saldo</Text>
-                </TouchableOpacity>
-              )}
-              <TouchableOpacity style={[styles.button, styles.buttonSecondary, !isIOS && { marginTop: 10 }]} onPress={keluar}>
-                <Text style={[styles.textStyle, { color: '#333' }]}>Keluar</Text>
-              </TouchableOpacity>
-            </>
+            <TouchableOpacity style={[styles.button, styles.buttonSecondary]} onPress={keluar}>
+              <Text style={[styles.textStyle, { color: '#333' }]}>Keluar</Text>
+            </TouchableOpacity>
           ) : (
             <TouchableOpacity
               style={[styles.button, canClose ? styles.buttonActive : styles.buttonDisabled]}
