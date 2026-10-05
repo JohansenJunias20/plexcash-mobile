@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View } from 'react-native';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import PendingDeletionGate from './components/PendingDeletionGate';
 import { AccessProvider } from './context/AccessContext';
 import { OrderAlarmProvider } from './context/OrderAlarmContext';
 import OrderAlarmModal from './components/OrderAlarmModal';
@@ -163,6 +164,7 @@ const AppContent = (): React.JSX.Element => {
 
       {/* Instant Order Alarm - full-screen, shows above any screen while app is open */}
       <OrderAlarmModal />
+      <PendingDeletionGate />
     </View>
   );
 };

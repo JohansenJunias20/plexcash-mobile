@@ -8,6 +8,7 @@ import SimpleQRScanner from './SimpleQRScanner';
 import QRCodeInput from './QRCodeInput';
 import { checkForOTAUpdates, reloadApp } from '../services/versionCheck';
 import { useOrderAlarm } from '../context/OrderAlarmContext';
+import DeleteAccountModal from './DeleteAccountModal';
 
 interface Props { onClose: () => void }
 
@@ -19,6 +20,7 @@ const Settings = ({ onClose }: Props): JSX.Element => {
   const [notifications, setNotifications] = useState(true);
   const [autoSync, setAutoSync] = useState(false);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false);
 
   const handleQRCodeLogin = () => {
     Alert.alert('QR Code Authentication', 'Choose how you want to authenticate with QR code:', [
@@ -225,7 +227,12 @@ const Settings = ({ onClose }: Props): JSX.Element => {
               <Ionicons name="log-out" size={24} color="#EF4444" />
               <Text style={styles.signOutText}>Sign Out</Text>
             </TouchableOpacity>
+            <TouchableOpacity style={[styles.signOutButton, { marginTop: 12, backgroundColor: 'transparent' }]} onPress={() => setShowDeleteAccount(true)}>
+              <Ionicons name="trash-outline" size={24} color="#EF4444" />
+              <Text style={styles.signOutText}>Hapus Akun</Text>
+            </TouchableOpacity>
           </View>
+          <DeleteAccountModal visible={showDeleteAccount} onClose={() => setShowDeleteAccount(false)} />
 
         </View>
       </ScrollView>

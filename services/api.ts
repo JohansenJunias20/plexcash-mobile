@@ -32,6 +32,7 @@ const debugLog = (message: string, data: any = null) => {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { getTokenAuth, setTokenAuth, clearTokenAuth } from './token';
+import { emitAccountPendingDeletion } from './accountDeletionEvents';
 
 // Optional imports with fallbacks
 let Device: any = null;
@@ -739,6 +740,20 @@ class ApiService {
       });
 
       console.log(`🌐 [AUTH-REQ] Response status for ${endpoint}: ${response.status}`);
+
+      // Toko sedang dalam masa tenggang penghapusan akun: jangan coba refresh token / logout otomatis,
+      // tampilkan dialog pembatalan (PendingDeletionGate).
+      if (response.status === 403 && !endpoint.startsWith('/api/account/deletion')) {
+        try {
+          const peek = await response.clone().json();
+          if (peek?.code === 'ACCOUNT_PENDING_DELETION') {
+            emitAccountPendingDeletion({ purge_at: peek.purge_at, is_owner: !!peek.is_owner, reason: peek.reason || '' });
+            return peek;
+          }
+        } catch {
+          /* bukan JSON: lanjutkan alur 403 biasa */
+        }
+      }
 
       // Task 4: Handle 401 and 403 errors with token refresh and retry
       if (response.status === 401 || (response.status === 403 && retryCount === 0)) {
