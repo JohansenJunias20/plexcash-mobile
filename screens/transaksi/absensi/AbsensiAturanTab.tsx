@@ -28,7 +28,7 @@ interface Tertunda { total: number; capped: boolean; items: PesananItem[]; jam_b
 
 /**
  * Tab "Aturan": absen pulang tidak bisa dilakukan selama masih ada pesanan yang belum dicetak resi / belum scan out.
- * Pengaturan tersimpan per toko (sama dengan website > Karyawan > Jadwal & Gaji > Aturan Pulang). Bawaan: nonaktif.
+ * Pengaturan tersimpan per toko (sama dengan website > Karyawan > Jadwal & Gaji > Aturan Pulang; di mobile: Karyawan > edit karyawan > tab Aturan Pulang). Bawaan: nonaktif.
  */
 export default function AbsensiAturanTab() {
   const { begin, isCurrent } = useRequestGuard();

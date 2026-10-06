@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ApiService from '../../../services/api';
 import KaryawanWajahPanel from './KaryawanWajahPanel';
+import AbsensiAturanTab from '../../transaksi/absensi/AbsensiAturanTab';
 import type { AppStackParamList } from '../../../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'KaryawanEdit'>;
@@ -30,7 +31,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
   const id = route.params?.id;
   const isNew = !id;
 
-  const [activeTab, setActiveTab] = useState<'karyawan' | 'gaji' | 'penalty' | 'jadwal' | 'pin' | 'wajah'>('karyawan');
+  const [activeTab, setActiveTab] = useState<'karyawan' | 'gaji' | 'penalty' | 'jadwal' | 'aturan' | 'pin' | 'wajah'>('karyawan');
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
@@ -388,6 +389,20 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
             </TouchableOpacity>
 
             <TouchableOpacity
+              style={[styles.tabItem, activeTab === 'aturan' && styles.tabItemActive]}
+              onPress={() => setActiveTab('aturan')}
+            >
+              <Ionicons
+                name="exit-outline"
+                size={16}
+                color={activeTab === 'aturan' ? '#f59e0b' : '#6b7280'}
+              />
+              <Text style={[styles.tabText, activeTab === 'aturan' && styles.tabTextActive]}>
+                Aturan Pulang
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
               style={[styles.tabItem, activeTab === 'pin' && styles.tabItemActive]}
               onPress={() => setActiveTab('pin')}
             >
@@ -422,6 +437,9 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
         behavior={Platform.select({ ios: 'padding', android: undefined })}
         style={{ flex: 1 }}
       >
+        {!isNew && activeTab === 'aturan' ? (
+          <AbsensiAturanTab />
+        ) : (
         <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {/* TAB 1: Karyawan Basic Data */}
           {(isNew || activeTab === 'karyawan') && (
@@ -719,6 +737,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
           {/* TAB: Foto Wajah (absensi selfie) */}
           {!isNew && activeTab === 'wajah' && <KaryawanWajahPanel karyawanId={Number(id)} nama={nama} />}
         </ScrollView>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
