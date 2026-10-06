@@ -72,6 +72,7 @@ interface AccessPermissions {
       search?: boolean;
       tambah?: boolean;
       pelunasan?: boolean;
+      piutang?: boolean;
     };
     stokopname?: boolean;
     integration?: boolean;

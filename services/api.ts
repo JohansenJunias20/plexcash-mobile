@@ -1822,6 +1822,292 @@ class ApiService {
     }
   }
 
+  // =====================================================
+  // PIUTANG (ACCOUNTS RECEIVABLE) ENDPOINTS
+  // =====================================================
+
+  /**
+   * Get customers with outstanding receivables (filtered by sale date range)
+   */
+  static async getPiutangCustomers(dateStart: string, dateEnd: string): Promise<{
+    status: boolean;
+    data?: Array<{
+      id_customer: number;
+      nama_cust: string | null;
+      total_piutang: number | string;
+      total_sisa_piutang: number | string;
+    }>;
+    reason?: string;
+  }> {
+    try {
+      const qs = `dateStart=${encodeURIComponent(dateStart)}&dateEnd=${encodeURIComponent(dateEnd)}`;
+      return await this.authenticatedRequest(`/get/piutang/customers?${qs}`);
+    } catch (error) {
+      console.error('Error fetching customers with piutang:', error);
+      return { status: false, reason: 'Failed to fetch customers with piutang' };
+    }
+  }
+
+  /**
+   * Get paginated and filtered sales receivables
+   */
+  static async getPiutangList(params: {
+    tipe?: 'all' | 'online' | 'offline';
+    status?: 'all' | 'lunas' | 'belum_lunas';
+    dateStart?: string;
+    dateEnd?: string;
+    page?: number;
+    pageSize?: number;
+    sortBy?: string;
+    sortOrder?: 'ASC' | 'DESC';
+    id_customer?: number;
+  }): Promise<{
+    status: boolean;
+    data?: any[];
+    pagination?: { page?: number; pageSize?: number; totalRows: number; totalPages: number };
+    reason?: string;
+  }> {
+    try {
+      const qs = this.buildPiutangQuery(params);
+      return await this.authenticatedRequest(`/get/piutang${qs}`);
+    } catch (error) {
+      console.error('Error fetching piutang list:', error);
+      return { status: false, reason: 'Failed to fetch piutang list' };
+    }
+  }
+
+  /**
+   * Get summary totals (all rows matching the filter, not just the current page)
+   */
+  static async getPiutangSummary(params: {
+    tipe?: 'all' | 'online' | 'offline';
+    status?: 'all' | 'lunas' | 'belum_lunas';
+    dateStart?: string;
+    dateEnd?: string;
+    id_customer?: number;
+  }): Promise<{
+    status: boolean;
+    data?: {
+      totalPiutangBelumLunas: number | string | null;
+      countJatuhTempo: number | string | null;
+      totalTerbayar: number | string | null;
+    };
+    reason?: string;
+  }> {
+    try {
+      const qs = this.buildPiutangQuery(params);
+      return await this.authenticatedRequest(`/get/piutang/summary${qs}`);
+    } catch (error) {
+      console.error('Error fetching piutang summary:', error);
+      return { status: false, reason: 'Failed to fetch piutang summary' };
+    }
+  }
+
+  private static buildPiutangQuery(params: Record<string, any>): string {
+    const parts: string[] = [];
+    Object.keys(params).forEach((key) => {
+      const value = params[key];
+      if (value === undefined || value === null || value === '') return;
+      parts.push(`${key}=${encodeURIComponent(String(value))}`);
+    });
+    return parts.length > 0 ? `?${parts.join('&')}` : '';
+  }
+
+  /**
+   * Get payment history for a specific sales invoice
+   */
+  static async getDetailPelunasanPiutang(penjualanId: number): Promise<{
+    status: boolean;
+    data?: Array<{
+      tanggal: string;
+      kodeBA: string | null;
+      keterangan: string | null;
+      saldo: number | string;
+    }>;
+    reason?: string;
+  }> {
+    try {
+      return await this.authenticatedRequest(`/get/detailpelunasanpiutang/join/pelunasanpiutang/${penjualanId}`);
+    } catch (error) {
+      console.error('Error fetching detail pelunasan piutang:', error);
+      return { status: false, reason: 'Failed to fetch detail pelunasan piutang' };
+    }
+  }
+
+  /**
+   * Update due date for a sales invoice (backend route is POST, unlike pembelian's PATCH)
+   */
+  static async updateJatuhTempoPenjualan(penjualanId: number, tgl_jatuh_tempo: string): Promise<{
+    status: boolean;
+    message?: string;
+    reason?: string;
+  }> {
+    try {
+      return await this.authenticatedRequest(`/update/penjualan/${penjualanId}/jatuh_tempo`, {
+        method: 'POST',
+        body: JSON.stringify({ tgl_jatuh_tempo }),
+      });
+    } catch (error) {
+      console.error('Error updating penjualan due date:', error);
+      return { status: false, reason: 'Failed to update due date' };
+    }
+  }
+
+  /**
+   * Validate selected receivables before bulk settlement ("Lunasi Terpilih")
+   */
+  static async lunasiPiutangTerpilih(id_penjualan: number[]): Promise<{
+    status: boolean;
+    total_piutang?: number;
+    message?: string;
+    reason?: string;
+  }> {
+    try {
+      return await this.authenticatedRequest('/post/piutang/lunasi-terpilih', {
+        method: 'POST',
+        body: JSON.stringify({ id_penjualan }),
+      });
+    } catch (error) {
+      console.error('Error settling selected piutang:', error);
+      return { status: false, reason: 'Failed to settle selected piutang' };
+    }
+  }
+
+  // =====================================================
+  // PELUNASAN PENJUALAN (AR SETTLEMENT) ENDPOINTS
+  // =====================================================
+
+  static async getCustomerById(id: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/customer/condition/and/id:equal:${id}`);
+    } catch (error) {
+      console.error('Error fetching customer by id:', error);
+      return { status: false, reason: 'Failed to fetch customer' };
+    }
+  }
+
+  static async getPenjualanByIds(ids: string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/penjualan/by-ids/${ids}`);
+    } catch (error) {
+      console.error('Error fetching penjualan by ids:', error);
+      return { status: false, reason: 'Failed to fetch penjualan list' };
+    }
+  }
+
+  static async getPenjualanById(id: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/penjualan/condition/and/id:equal:${id}`);
+    } catch (error) {
+      console.error('Error fetching penjualan by id:', error);
+      return { status: false, reason: 'Failed to fetch penjualan' };
+    }
+  }
+
+  static async getPenjualanByCustomer(customerId: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/penjualan/condition/and/id_customer:equal:${customerId}`);
+    } catch (error) {
+      console.error('Error fetching penjualan by customer:', error);
+      return { status: false, reason: 'Failed to fetch penjualan' };
+    }
+  }
+
+  static async getReturPenjualanById(id: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/returpenjualan/condition/and/id:equal:${id}`);
+    } catch (error) {
+      console.error('Error fetching retur penjualan by id:', error);
+      return { status: false, reason: 'Failed to fetch retur penjualan' };
+    }
+  }
+
+  static async getReturPenjualanByCustomer(customerId: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/returpenjualan/join/penjualan/${customerId}`);
+    } catch (error) {
+      console.error('Error fetching retur penjualan by customer:', error);
+      return { status: false, reason: 'Failed to fetch retur penjualan' };
+    }
+  }
+
+  static async getDPJualSisaByCustomer(customerId: number | string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/dpjual/sisa/${customerId}`);
+    } catch (error) {
+      console.error('Error fetching DP Jual sisa by customer:', error);
+      return { status: false, reason: 'Failed to fetch DP Jual sisa' };
+    }
+  }
+
+  static async getPelunasanPiutangById(id: string | number): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/pelunasanpiutang/condition/and/id:equal:${id}`);
+    } catch (error) {
+      console.error('Error fetching pelunasan piutang by id:', error);
+      return { status: false, reason: 'Failed to fetch pelunasan piutang' };
+    }
+  }
+
+  static async getDetailPelunasanPiutangById(id_pelunasan: string | number): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/detailpelunasanpiutang/condition/and/id_pelunasan:equal:${id_pelunasan}`);
+    } catch (error) {
+      console.error('Error fetching detail pelunasan piutang by id_pelunasan:', error);
+      return { status: false, reason: 'Failed to fetch detail pelunasan piutang' };
+    }
+  }
+
+  static async getPelunasanPenjualanInterval(dateStart: string, dateEnd: string): Promise<{ status: boolean; data?: any[]; reason?: string }> {
+    try {
+      return await this.authenticatedRequest(`/get/pelunasanpenjualan/interval/${dateStart}/${dateEnd}`);
+    } catch (error) {
+      console.error('Error fetching pelunasan penjualan interval:', error);
+      return { status: false, reason: 'Failed to fetch pelunasan list' };
+    }
+  }
+
+  /**
+   * Save new Pelunasan Piutang (POST /pelunasan/piutang).
+   * Payload sengaja TIDAK memakai field `penjualan[]`/`fromMobile` karena itu memicu jalur
+   * pelunasanPiutangMobile (khusus invoice marketplace) yang tidak mendukung retur/DP/jurnal.
+   */
+  static async createPelunasanPiutang(payload: any): Promise<{ status: boolean; id?: number | string; reason?: any }> {
+    try {
+      return await this.authenticatedRequest('/pelunasan/piutang', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (error) {
+      console.error('Error creating pelunasan piutang:', error);
+      return { status: false, reason: 'Failed to save pelunasan' };
+    }
+  }
+
+  static async updatePelunasanPiutang(payload: any): Promise<{ status: boolean; reason?: any }> {
+    try {
+      return await this.authenticatedRequest('/pelunasan/piutang', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    } catch (error) {
+      console.error('Error updating pelunasan piutang:', error);
+      return { status: false, reason: 'Failed to update pelunasan' };
+    }
+  }
+
+  static async deletePelunasanPiutang(id: string): Promise<{ status: boolean; reason?: any }> {
+    try {
+      return await this.authenticatedRequest('/pelunasanpenjualan', {
+        method: 'DELETE',
+        body: JSON.stringify({ id }),
+      });
+    } catch (error) {
+      console.error('Error deleting pelunasan piutang:', error);
+      return { status: false, reason: 'Failed to delete pelunasan' };
+    }
+  }
+
   /**
    * Update FCM push notification token for this device
    */

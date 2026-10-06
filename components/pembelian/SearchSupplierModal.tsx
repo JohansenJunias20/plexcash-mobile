@@ -28,6 +28,9 @@ interface SearchSupplierModalProps {
   onClose: () => void;
   onSelect: (supplier: SupplierItem) => void;
   title?: string;
+  // Dipakai ulang untuk Customer (Pelunasan Penjualan): ganti endpoint & label, default tetap supplier.
+  endpoint?: string;
+  entityLabel?: string;
 }
 
 const SearchSupplierModal: React.FC<SearchSupplierModalProps> = ({
@@ -35,6 +38,8 @@ const SearchSupplierModal: React.FC<SearchSupplierModalProps> = ({
   onClose,
   onSelect,
   title = 'Cari Supplier',
+  endpoint = '/get/supplier',
+  entityLabel = 'supplier',
 }) => {
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<SupplierItem[]>([]);
@@ -60,7 +65,7 @@ const SearchSupplierModal: React.FC<SearchSupplierModalProps> = ({
         return;
       }
 
-      const url = `${API_BASE_URL}/get/supplier`;
+      const url = `${API_BASE_URL}${endpoint}`;
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -202,8 +207,8 @@ const SearchSupplierModal: React.FC<SearchSupplierModalProps> = ({
                 <Ionicons name="people-outline" size={48} color="#D1D5DB" />
                 <Text style={styles.emptyText}>
                   {query.trim() === ''
-                    ? 'Tidak ada supplier'
-                    : 'Tidak ada supplier ditemukan'}
+                    ? `Tidak ada ${entityLabel}`
+                    : `Tidak ada ${entityLabel} ditemukan`}
                 </Text>
               </View>
             ) : (

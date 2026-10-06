@@ -30,12 +30,22 @@ interface SearchPelunasanModalProps {
   visible: boolean;
   onClose: () => void;
   onSelect: (item: PelunasanEksisItem) => void;
+  // Dipakai ulang untuk Pelunasan Penjualan: default tetap Pelunasan Pembelian.
+  title?: string;
+  entityLabel?: string;
+  fetchInterval?: (start: string, end: string) => Promise<{ status: boolean; data?: any[] }>;
 }
+
+const fetchPelunasanPembelian = (start: string, end: string) =>
+  ApiService.getPelunasanPembelianInterval(start, end);
 
 export default function SearchPelunasanModal({
   visible,
   onClose,
   onSelect,
+  title = 'Cari Pelunasan Pembelian',
+  entityLabel = 'Supplier',
+  fetchInterval = fetchPelunasanPembelian,
 }: SearchPelunasanModalProps) {
   const [step, setStep] = useState<'interval' | 'list'>('interval');
   const [items, setItems] = useState<PelunasanEksisItem[]>([]);
@@ -58,7 +68,7 @@ export default function SearchPelunasanModal({
   const fetchData = useCallback(async (start: string, end: string) => {
     try {
       setLoading(true);
-      const res = await ApiService.getPelunasanPembelianInterval(start, end);
+      const res = await fetchInterval(start, end);
       if (res.status && Array.isArray(res.data)) {
         setItems(res.data);
       } else {
@@ -71,7 +81,7 @@ export default function SearchPelunasanModal({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchInterval]);
 
   const handleIntervalConfirm = (start: string, end: string) => {
     setDateStart(start);
@@ -115,7 +125,7 @@ export default function SearchPelunasanModal({
                   <TouchableOpacity onPress={() => setStep('interval')} style={styles.backBtn}>
                     <Ionicons name="arrow-back" size={20} color="#111827" />
                   </TouchableOpacity>
-                  <Text style={styles.title}>Cari Pelunasan Pembelian</Text>
+                  <Text style={styles.title}>{title}</Text>
                 </View>
                 <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
                   <Ionicons name="close" size={24} color="#6B7280" />
@@ -136,7 +146,7 @@ export default function SearchPelunasanModal({
                 <Ionicons name="search-outline" size={18} color="#9CA3AF" style={{ marginRight: 8 }} />
                 <TextInput
                   style={styles.searchInput}
-                  placeholder="Cari ID, Supplier, Keterangan..."
+                  placeholder={`Cari ID, ${entityLabel}, Keterangan...`}
                   placeholderTextColor="#9CA3AF"
                   value={search}
                   onChangeText={setSearch}
@@ -165,7 +175,7 @@ export default function SearchPelunasanModal({
                   keyExtractor={(item) => item.id.toString()}
                   contentContainerStyle={{ paddingBottom: 16 }}
                   renderItem={({ item }) => {
-                    const supplierName = item.nama_supplier || item.nama || 'Supplier #';
+                    const supplierName = item.nama_supplier || item.nama || `${entityLabel} #`;
                     return (
                       <TouchableOpacity style={styles.itemCard} onPress={() => onSelect(item)}>
                         <View style={styles.itemHeader}>

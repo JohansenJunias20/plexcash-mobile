@@ -342,11 +342,11 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
         <CollapsibleSection title="Penjualan" icon="cash-outline">
           {checkAccess(a?.transaksi?.penjualan?.tambah) && <DrawerItem label="Tambah" icon="add-circle" onPress={() => navigation.navigate('PenjualanTambah')} active={currentRoute === 'PenjualanTambah'} nested />}
           {checkAccess(a?.transaksi?.penjualan?.search) && <DrawerItem label="Search" icon="search" onPress={() => navigation.navigate('PenjualanSearch')} active={currentRoute === 'PenjualanSearch'} nested />}
-          {SHOW_UNFINISHED_MENUS && checkAccess(a?.transaksi?.penjualan?.pelunasan) && <DrawerItem label="Pelunasan" icon="cash" onPress={() => navigation.navigate('PenjualanPelunasan')} active={currentRoute === 'PenjualanPelunasan'} nested />}
+          {checkAccess(a?.transaksi?.penjualan?.pelunasan) && <DrawerItem label="Pelunasan" icon="cash" onPress={() => navigation.navigate('PenjualanPelunasan')} active={currentRoute === 'PenjualanPelunasan'} nested />}
           {checkAccess(a?.transaksi?.penjualan?.retur) && <DrawerItem label="Retur" icon="return-down-back" onPress={() => navigation.navigate('PenjualanRetur')} active={currentRoute === 'PenjualanRetur'} nested />}
           {checkAccess(a?.transaksi?.penjualan?.pos_kasir) && <DrawerItem label="POS Kasir" icon="print" onPress={() => navigation.navigate('POSKasir')} active={currentRoute === 'POSKasir'} nested />}
           {SHOW_UNFINISHED_MENUS && checkAccess(a?.transaksi?.penjualan?.dpjual) && <DrawerItem label="DP Jual" icon="card" onPress={() => Alert.alert('Segera Hadir', 'Fitur DP Penjualan sedang dalam pengembangan.')} active={false} nested badge="Soon" />}
-          {SHOW_UNFINISHED_MENUS && checkAccess(a?.transaksi?.penjualan?.piutang) && <DrawerItem label="Piutang" icon="wallet" onPress={() => Alert.alert('Segera Hadir', 'Fitur Piutang Penjualan sedang dalam pengembangan.')} active={false} nested badge="Soon" />}
+          {checkAccess(a?.transaksi?.penjualan?.piutang) && <DrawerItem label="Piutang" icon="wallet" onPress={() => navigation.navigate('PenjualanPiutang')} active={currentRoute === 'PenjualanPiutang'} nested />}
         </CollapsibleSection>
       )}
 

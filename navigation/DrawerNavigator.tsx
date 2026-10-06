@@ -62,6 +62,7 @@ import PenjualanTambahScreen from '../screens/transaksi/penjualan/PenjualanTamba
 import PenjualanSearchScreen from '../screens/transaksi/penjualan/PenjualanSearchScreen';
 import PenjualanRincianScreen from '../screens/transaksi/penjualan/PenjualanRincianScreen';
 import PenjualanPelunasanScreen from '../screens/transaksi/penjualan/PenjualanPelunasanScreen';
+import PenjualanPiutangScreen from '../screens/transaksi/penjualan/PenjualanPiutangScreen';
 import PenjualanReturScreen from '../screens/transaksi/penjualan/PenjualanReturScreen';
 
 // TRANSAKSI Section - Jurnal
@@ -429,6 +430,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="PenjualanTambah" component={PenjualanTambahScreen} />
       <Drawer.Screen name="PenjualanSearch" component={PenjualanStackScreen} />
       <Drawer.Screen name="PenjualanPelunasan" component={PenjualanPelunasanScreen} />
+      <Drawer.Screen name="PenjualanPiutang" component={PenjualanPiutangScreen} />
       <Drawer.Screen name="PenjualanRetur" component={PenjualanReturScreen} />
 
       {/* TRANSAKSI Section - Jurnal */}
