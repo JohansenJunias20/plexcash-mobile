@@ -1835,17 +1835,17 @@ export default function ReturOnlineScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Bagan Akun search modal: nested di modal detail agar tampil di iOS */}
+          <BaganAkunSearchModal
+            open={showBaganAkunModal}
+            onClose={() => setShowBaganAkunModal(false)}
+            onSelect={(acc) => setBaganAkunPembayaran({ kodeBA: Number(acc.kodeba), keterangan: acc.nama })}
+            parent="11"
+            title="Pilih Bagan Akun Pembayaran"
+          />
         </View>
       </Modal>
-
-      {/* 9. Bagan Akun search modal */}
-      <BaganAkunSearchModal
-        open={showBaganAkunModal}
-        onClose={() => setShowBaganAkunModal(false)}
-        onSelect={(acc) => setBaganAkunPembayaran({ kodeBA: Number(acc.kodeba), keterangan: acc.nama })}
-        parent="11"
-        title="Pilih Bagan Akun Pembayaran"
-      />
     </SafeAreaView>
   );
 }

@@ -551,6 +551,152 @@ export default function DiskonScreen({ navigation }: any) {
     }
   };
 
+  // Modal Cek Massal & Laporan: dirender di dua tempat (layar utama / nested di modal detail) karena iOS tidak menampilkan modal saudara dari dalam modal lain
+  const renderBulkCheckModals = () => (
+    <>
+      {/* Modal Cek Massal (Bulk Check / Auto-Selection) */}
+      <Modal visible={bulkCheckOpen} transparent animationType="fade" onRequestClose={() => setBulkCheckOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: 'white', borderRadius: 16, width: '100%', maxHeight: '85%', padding: 20 }}>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#0f172a' }}>Cek Massal (Seleksi Otomatis)</Text>
+                <TouchableOpacity onPress={() => setBulkCheckOpen(false)}>
+                  <Ionicons name="close-circle" size={28} color="#94a3b8" />
+                </TouchableOpacity>
+              </View>
+              <Text style={{ fontSize: 13, color: '#64748b', marginBottom: 12 }}>
+                Centang otomatis {bulkCheckTarget === 'main' ? 'promo' : 'barang'} yang memenuhi aturan perbandingan harga di bawah ini.
+              </Text>
+
+              <Text style={styles.bulkCheckLabel}>Template Cepat:</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+                {[
+                  { label: 'Margin < 30% dari HPP', preset: 'margin_30_hpp' },
+                  { label: 'Margin < 40% dari HPP', preset: 'margin_40_hpp' },
+                  { label: 'Margin < 80% dari HPP', preset: 'margin_80_hpp' },
+                  { label: 'Margin < 90% dari HPP', preset: 'margin_90_hpp' },
+                  { label: 'Promo < HPP (Rugi)', preset: 'promo_lt_hpp' },
+                  { label: 'Diskon > 50% dari HJ-2', preset: 'disc_gt_50_hj2' },
+                ].map(t => (
+                  <TouchableOpacity key={t.preset} style={styles.bulkCheckPresetChip} onPress={() => handleSelectCheckPreset(t.preset)}>
+                    <Text style={styles.bulkCheckPresetChipText}>{t.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.bulkCheckLabel}>Harga Utama (Parameter 1)</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
+                  <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceA === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceA(v)}>
+                    <Text style={[styles.filterChipText, bulkCheckPriceA === v && styles.filterChipTextActive]}>
+                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.bulkCheckLabel}>Harga Pembanding (Parameter 2)</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
+                  <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceB === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceB(v)}>
+                    <Text style={[styles.filterChipText, bulkCheckPriceB === v && styles.filterChipTextActive]}>
+                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.bulkCheckLabel}>Hubungan (Operator)</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {([
+                  { v: 'lt', label: '< Kurang dari' },
+                  { v: 'lte', label: '≤ Kurang/sama' },
+                  { v: 'gt', label: '> Lebih dari' },
+                  { v: 'gte', label: '≥ Lebih/sama' },
+                  { v: 'eq', label: '= Sama dengan' },
+                ] as const).map(o => (
+                  <TouchableOpacity key={o.v} style={[styles.filterChip, bulkCheckOperator === o.v && styles.filterChipActive]} onPress={() => setBulkCheckOperator(o.v)}>
+                    <Text style={[styles.filterChipText, bulkCheckOperator === o.v && styles.filterChipTextActive]}>{o.label}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <Text style={styles.bulkCheckLabel}>Persentase Selisih (%)</Text>
+              <TextInput
+                style={styles.analisisSearchInput}
+                keyboardType="numeric"
+                value={bulkCheckVal}
+                onChangeText={setBulkCheckVal}
+                placeholder="30"
+              />
+
+              <View style={{ backgroundColor: '#eff6ff', borderRadius: 8, padding: 10, marginTop: 12, marginBottom: 4 }}>
+                <Text style={{ fontSize: 12, color: '#1e3a8a' }}>
+                  Aturan: {bulkCheckPriceA === 'current_promo' ? 'Harga Promo' : bulkCheckPriceA === 'hj2' ? 'HJ-2' : 'HPP'}
+                  {' '}{bulkCheckOperator === 'lt' ? '<' : bulkCheckOperator === 'lte' ? '≤' : bulkCheckOperator === 'gt' ? '>' : bulkCheckOperator === 'gte' ? '≥' : '='}{' '}
+                  {bulkCheckPriceB === 'current_promo' ? 'Harga Promo' : bulkCheckPriceB === 'hj2' ? 'HJ-2' : 'HPP'}
+                  {' '}{(parseFloat(bulkCheckVal || '0') >= 0 ? '+' : '')}{bulkCheckVal || '0'}%
+                </Text>
+              </View>
+
+              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+                <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setBulkCheckOpen(false)}>
+                  <Text style={{ color: '#374151', fontWeight: '600' }}>Batal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.selectionPromoBtn, (bulkCheckPriceA === bulkCheckPriceB || !bulkCheckVal || isNaN(parseFloat(bulkCheckVal))) && { opacity: 0.5 }]}
+                  disabled={bulkCheckPriceA === bulkCheckPriceB || !bulkCheckVal || isNaN(parseFloat(bulkCheckVal))}
+                  onPress={handleApplyBulkCheck}
+                >
+                  <Text style={styles.selectionPromoText}>Terapkan Cek</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Laporan Cek Massal */}
+      <Modal visible={checkReportOpen} transparent animationType="fade" onRequestClose={() => setCheckReportOpen(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+          <View style={{ backgroundColor: 'white', borderRadius: 16, width: '100%', maxHeight: '80%', padding: 20 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#0f172a' }}>Laporan Cek Massal</Text>
+              <TouchableOpacity onPress={() => setCheckReportOpen(false)}>
+                <Ionicons name="close-circle" size={28} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+            <FlatList
+              data={[
+                ...checkReportMatched.map((m: any) => ({ ...m, matched: true })),
+                ...checkReportUnmatched.map((m: any) => ({ ...m, matched: false })),
+              ]}
+              keyExtractor={(_, i) => i.toString()}
+              ListHeaderComponent={
+                <Text style={{ fontSize: 13, color: '#374151', marginBottom: 10 }}>
+                  {checkReportMatched.length} melanggar aturan &middot; {checkReportUnmatched.length} sesuai aturan
+                </Text>
+              }
+              renderItem={({ item }: any) => (
+                <View style={{
+                  padding: 10, borderRadius: 8, marginBottom: 8,
+                  backgroundColor: item.matched ? '#fff5f5' : '#f0fdf4',
+                  borderWidth: 1, borderColor: item.matched ? '#fee2e2' : '#dcfce7'
+                }}>
+                  <Text style={{ fontSize: 13, color: item.matched ? '#b91c1c' : '#15803d', fontWeight: '600' }}>
+                    {item.matched ? '❌ ' : '✅ '}{item.label}
+                  </Text>
+                </View>
+              )}
+              ListEmptyComponent={<Text style={styles.emptyText}>Tidak ada data.</Text>}
+            />
+          </View>
+        </View>
+      </Modal>
+    </>
+  );
+
   // Rendering Tabs
   const renderShopTabs = (currentValue: any, onSelect: (val: any) => void, useName: boolean = false, allowAll: boolean = true) => {
     const data = allowAll ? [{ id: 0, name: 'Semua Toko' }, ...shops] : shops;
@@ -1238,6 +1384,8 @@ export default function DiskonScreen({ navigation }: any) {
               }
             />
           )}
+          {/* Modal anak harus nested di dalam modal induk agar tampil di iOS */}
+          {renderBulkCheckModals()}
         </SafeAreaView>
       </Modal>
 
@@ -1307,146 +1455,8 @@ export default function DiskonScreen({ navigation }: any) {
         </View>
       </Modal>
 
-      {/* Modal Cek Massal (Bulk Check / Auto-Selection) */}
-      <Modal visible={bulkCheckOpen} transparent animationType="fade" onRequestClose={() => setBulkCheckOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
-          <View style={{ backgroundColor: 'white', borderRadius: 16, width: '100%', maxHeight: '85%', padding: 20 }}>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#0f172a' }}>Cek Massal (Seleksi Otomatis)</Text>
-                <TouchableOpacity onPress={() => setBulkCheckOpen(false)}>
-                  <Ionicons name="close-circle" size={28} color="#94a3b8" />
-                </TouchableOpacity>
-              </View>
-              <Text style={{ fontSize: 13, color: '#64748b', marginBottom: 12 }}>
-                Centang otomatis {bulkCheckTarget === 'main' ? 'promo' : 'barang'} yang memenuhi aturan perbandingan harga di bawah ini.
-              </Text>
-
-              <Text style={styles.bulkCheckLabel}>Template Cepat:</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                {[
-                  { label: 'Margin < 30% dari HPP', preset: 'margin_30_hpp' },
-                  { label: 'Margin < 40% dari HPP', preset: 'margin_40_hpp' },
-                  { label: 'Margin < 80% dari HPP', preset: 'margin_80_hpp' },
-                  { label: 'Margin < 90% dari HPP', preset: 'margin_90_hpp' },
-                  { label: 'Promo < HPP (Rugi)', preset: 'promo_lt_hpp' },
-                  { label: 'Diskon > 50% dari HJ-2', preset: 'disc_gt_50_hj2' },
-                ].map(t => (
-                  <TouchableOpacity key={t.preset} style={styles.bulkCheckPresetChip} onPress={() => handleSelectCheckPreset(t.preset)}>
-                    <Text style={styles.bulkCheckPresetChipText}>{t.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.bulkCheckLabel}>Harga Utama (Parameter 1)</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
-                  <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceA === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceA(v)}>
-                    <Text style={[styles.filterChipText, bulkCheckPriceA === v && styles.filterChipTextActive]}>
-                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.bulkCheckLabel}>Harga Pembanding (Parameter 2)</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
-                  <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceB === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceB(v)}>
-                    <Text style={[styles.filterChipText, bulkCheckPriceB === v && styles.filterChipTextActive]}>
-                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.bulkCheckLabel}>Hubungan (Operator)</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-                {([
-                  { v: 'lt', label: '< Kurang dari' },
-                  { v: 'lte', label: '≤ Kurang/sama' },
-                  { v: 'gt', label: '> Lebih dari' },
-                  { v: 'gte', label: '≥ Lebih/sama' },
-                  { v: 'eq', label: '= Sama dengan' },
-                ] as const).map(o => (
-                  <TouchableOpacity key={o.v} style={[styles.filterChip, bulkCheckOperator === o.v && styles.filterChipActive]} onPress={() => setBulkCheckOperator(o.v)}>
-                    <Text style={[styles.filterChipText, bulkCheckOperator === o.v && styles.filterChipTextActive]}>{o.label}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              <Text style={styles.bulkCheckLabel}>Persentase Selisih (%)</Text>
-              <TextInput
-                style={styles.analisisSearchInput}
-                keyboardType="numeric"
-                value={bulkCheckVal}
-                onChangeText={setBulkCheckVal}
-                placeholder="30"
-              />
-
-              <View style={{ backgroundColor: '#eff6ff', borderRadius: 8, padding: 10, marginTop: 12, marginBottom: 4 }}>
-                <Text style={{ fontSize: 12, color: '#1e3a8a' }}>
-                  Aturan: {bulkCheckPriceA === 'current_promo' ? 'Harga Promo' : bulkCheckPriceA === 'hj2' ? 'HJ-2' : 'HPP'}
-                  {' '}{bulkCheckOperator === 'lt' ? '<' : bulkCheckOperator === 'lte' ? '≤' : bulkCheckOperator === 'gt' ? '>' : bulkCheckOperator === 'gte' ? '≥' : '='}{' '}
-                  {bulkCheckPriceB === 'current_promo' ? 'Harga Promo' : bulkCheckPriceB === 'hj2' ? 'HJ-2' : 'HPP'}
-                  {' '}{(parseFloat(bulkCheckVal || '0') >= 0 ? '+' : '')}{bulkCheckVal || '0'}%
-                </Text>
-              </View>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-                <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setBulkCheckOpen(false)}>
-                  <Text style={{ color: '#374151', fontWeight: '600' }}>Batal</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.selectionPromoBtn, (bulkCheckPriceA === bulkCheckPriceB || !bulkCheckVal || isNaN(parseFloat(bulkCheckVal))) && { opacity: 0.5 }]}
-                  disabled={bulkCheckPriceA === bulkCheckPriceB || !bulkCheckVal || isNaN(parseFloat(bulkCheckVal))}
-                  onPress={handleApplyBulkCheck}
-                >
-                  <Text style={styles.selectionPromoText}>Terapkan Cek</Text>
-                </TouchableOpacity>
-              </View>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal Laporan Cek Massal */}
-      <Modal visible={checkReportOpen} transparent animationType="fade" onRequestClose={() => setCheckReportOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
-          <View style={{ backgroundColor: 'white', borderRadius: 16, width: '100%', maxHeight: '80%', padding: 20 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#0f172a' }}>Laporan Cek Massal</Text>
-              <TouchableOpacity onPress={() => setCheckReportOpen(false)}>
-                <Ionicons name="close-circle" size={28} color="#94a3b8" />
-              </TouchableOpacity>
-            </View>
-            <FlatList
-              data={[
-                ...checkReportMatched.map((m: any) => ({ ...m, matched: true })),
-                ...checkReportUnmatched.map((m: any) => ({ ...m, matched: false })),
-              ]}
-              keyExtractor={(_, i) => i.toString()}
-              ListHeaderComponent={
-                <Text style={{ fontSize: 13, color: '#374151', marginBottom: 10 }}>
-                  {checkReportMatched.length} melanggar aturan &middot; {checkReportUnmatched.length} sesuai aturan
-                </Text>
-              }
-              renderItem={({ item }: any) => (
-                <View style={{
-                  padding: 10, borderRadius: 8, marginBottom: 8,
-                  backgroundColor: item.matched ? '#fff5f5' : '#f0fdf4',
-                  borderWidth: 1, borderColor: item.matched ? '#fee2e2' : '#dcfce7'
-                }}>
-                  <Text style={{ fontSize: 13, color: item.matched ? '#b91c1c' : '#15803d', fontWeight: '600' }}>
-                    {item.matched ? '❌ ' : '✅ '}{item.label}
-                  </Text>
-                </View>
-              )}
-              ListEmptyComponent={<Text style={styles.emptyText}>Tidak ada data.</Text>}
-            />
-          </View>
-        </View>
-      </Modal>
+      {/* Cek Massal dari layar utama; saat modal detail terbuka, dirender nested di dalamnya (iOS) */}
+      {!detailModalVisible && renderBulkCheckModals()}
 
       {/* Modal Add Promo */}
       <Modal

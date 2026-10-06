@@ -1012,28 +1012,26 @@ export default function PreOrderScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Modal anak harus nested di dalam modal induk agar tampil di iOS */}
+          <SearchSupplierModal
+            visible={showSupplierModal}
+            onClose={() => setShowSupplierModal(false)}
+            onSelect={handleSelectSupplier}
+          />
+          <SearchBarangModal
+            visible={showBarangModal}
+            onClose={() => setShowBarangModal(false)}
+            onSelect={handleSelectBarang}
+            multiSelect={true}
+            excludeIds={currentPreOrder.items.map(item => item.id_masterbarang)}
+            onAddNewItem={() => {
+              setShowBarangModal(false);
+              (navigation as any).navigate('BarangEdit', { returnTo: 'PreOrderMain' });
+            }}
+          />
         </View>
       </Modal>
-
-      {/* Supplier Modal */}
-      <SearchSupplierModal
-        visible={showSupplierModal}
-        onClose={() => setShowSupplierModal(false)}
-        onSelect={handleSelectSupplier}
-      />
-
-      {/* Barang Modal */}
-      <SearchBarangModal
-        visible={showBarangModal}
-        onClose={() => setShowBarangModal(false)}
-        onSelect={handleSelectBarang}
-        multiSelect={true}
-        excludeIds={currentPreOrder.items.map(item => item.id_masterbarang)}
-        onAddNewItem={() => {
-          setShowBarangModal(false);
-          (navigation as any).navigate('BarangEdit', { returnTo: 'PreOrderMain' });
-        }}
-      />
 
       {/* Filter Pre Order Modal */}
       <Modal
@@ -1240,16 +1238,16 @@ export default function PreOrderScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Modal anak harus nested di dalam modal induk agar tampil di iOS */}
+          <SearchSupplierModal
+            visible={showFilterSupplierModal}
+            onClose={() => setShowFilterSupplierModal(false)}
+            onSelect={handleSelectFilterSupplier}
+            title="Pilih Supplier untuk Filter"
+          />
         </View>
       </Modal>
-
-      {/* Supplier Modal for Filter */}
-      <SearchSupplierModal
-        visible={showFilterSupplierModal}
-        onClose={() => setShowFilterSupplierModal(false)}
-        onSelect={handleSelectFilterSupplier}
-        title="Pilih Supplier untuk Filter"
-      />
     </SafeAreaView>
   );
 }

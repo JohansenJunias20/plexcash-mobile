@@ -854,6 +854,40 @@ export default function PenarikanScreen() {
   const activeEcom = ecommerceList.find((el) => el.id === idEcommerce);
   const isTokopediaManual = activeEcom?.platform === 'TOKOPEDIA' && !syncSaldoHistory;
 
+  // Pemilih Bagan Akun. Untuk dialog Auto Jurnal harus dirender nested di dalam modal dialog
+  // (iOS tidak menampilkan modal saudara yang dibuka dari dalam modal lain).
+  const renderBaganAkunSearchModal = (forAutoDialog: boolean) => {
+    const isAutoTarget =
+      showBaganAkunModal === 'auto_pembayaran' || showBaganAkunModal === 'auto_piutang';
+    return (
+      <BaganAkunSearchModal
+        open={showBaganAkunModal !== '' && isAutoTarget === forAutoDialog}
+        onClose={() => setShowBaganAkunModal('')}
+        onSelect={(item) => {
+          if (showBaganAkunModal === 'pembayaran') {
+            setBaganAkunPembayaran(item);
+          } else if (showBaganAkunModal === 'piutang') {
+            setBaganAkunPiutang(item);
+          } else if (showBaganAkunModal === 'auto_pembayaran') {
+            setAutoJournalPembayaran(item);
+          } else if (showBaganAkunModal === 'auto_piutang') {
+            setAutoJournalPiutang(item);
+          }
+        }}
+        parent={
+          showBaganAkunModal === 'pembayaran' || showBaganAkunModal === 'auto_pembayaran'
+            ? '111'
+            : '11'
+        }
+        title={
+          showBaganAkunModal === 'pembayaran' || showBaganAkunModal === 'auto_pembayaran'
+            ? 'Cari Bagan Akun Kas/Bank'
+            : 'Cari Bagan Akun Piutang'
+        }
+      />
+    );
+  };
+
   return (
     <SafeAreaView style={[styles.container, { paddingTop: insets.top }]} edges={['bottom', 'left', 'right']}>
       {/* Header Bar */}
@@ -1474,32 +1508,7 @@ export default function PenarikanScreen() {
         )}
       </View>
 
-      {/* Reusable Chart of Accounts Search Selector */}
-      <BaganAkunSearchModal
-        open={showBaganAkunModal !== ''}
-        onClose={() => setShowBaganAkunModal('')}
-        onSelect={(item) => {
-          if (showBaganAkunModal === 'pembayaran') {
-            setBaganAkunPembayaran(item);
-          } else if (showBaganAkunModal === 'piutang') {
-            setBaganAkunPiutang(item);
-          } else if (showBaganAkunModal === 'auto_pembayaran') {
-            setAutoJournalPembayaran(item);
-          } else if (showBaganAkunModal === 'auto_piutang') {
-            setAutoJournalPiutang(item);
-          }
-        }}
-        parent={
-          showBaganAkunModal === 'pembayaran' || showBaganAkunModal === 'auto_pembayaran'
-            ? '111'
-            : '11'
-        }
-        title={
-          showBaganAkunModal === 'pembayaran' || showBaganAkunModal === 'auto_pembayaran'
-            ? 'Cari Bagan Akun Kas/Bank'
-            : 'Cari Bagan Akun Piutang'
-        }
-      />
+      {renderBaganAkunSearchModal(false)}
 
       {/* Auto Journal Configuration Dialog Modal */}
       <Modal
@@ -1576,6 +1585,9 @@ export default function PenarikanScreen() {
               </TouchableOpacity>
             </View>
           </View>
+
+          {/* Nested di dalam modal dialog agar tampil di iOS */}
+          {renderBaganAkunSearchModal(true)}
         </View>
       </Modal>
 
