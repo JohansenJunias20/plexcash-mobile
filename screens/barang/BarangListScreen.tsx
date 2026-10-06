@@ -23,6 +23,7 @@ import { getTokenAuth } from '../../services/token';
 import { useAuth } from '../../context/AuthContext';
 import NewOnlineModal from '../../components/NewOnlineModal';
 import KartuStokModal from '../../components/KartuStokModal';
+import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 
 // Types aligned with web Item interface (subset used for list)
 export interface Item {
@@ -69,6 +70,7 @@ export default function BarangListScreen(): JSX.Element {
   const [showKartuStok, setShowKartuStok] = useState(false);
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
+  const [showPreOrder, setShowPreOrder] = useState(false);
 
   // Sync settings from server
   const [syncStockEnabled, setSyncStockEnabled] = useState(false);
@@ -208,6 +210,13 @@ export default function BarangListScreen(): JSX.Element {
     setKartuStokItemId(item.id);
     setKartuStokItemNama(item.nama);
     setShowKartuStok(true);
+  };
+
+  const handlePreOrder = () => {
+    if (selectedItem) {
+      setShowActionSheet(false);
+      setShowPreOrder(true);
+    }
   };
 
   const handleOnline = () => {
@@ -458,6 +467,11 @@ export default function BarangListScreen(): JSX.Element {
               <Text style={styles.actionText}>Online</Text>
             </TouchableOpacity>
 
+            <TouchableOpacity style={styles.actionItem} onPress={handlePreOrder}>
+              <Ionicons name="time-outline" size={22} color="#7c3aed" />
+              <Text style={styles.actionText}>Pre Order</Text>
+            </TouchableOpacity>
+
             {/* Sync button — only show if at least one sync setting is enabled */}
             {settingsLoaded && syncButtonLabel && (
               <TouchableOpacity style={styles.actionItem} onPress={handleSyncStock}>
@@ -623,6 +637,14 @@ export default function BarangListScreen(): JSX.Element {
         itemId={kartuStokItemId}
         itemNama={kartuStokItemNama}
         onClose={() => setShowKartuStok(false)}
+      />
+
+      {/* Pre Order Pending Modal */}
+      <PreOrderBarangModal
+        visible={showPreOrder}
+        itemId={selectedItem?.id || null}
+        itemNama={selectedItem?.nama}
+        onClose={() => setShowPreOrder(false)}
       />
     </SafeAreaView>
   );
