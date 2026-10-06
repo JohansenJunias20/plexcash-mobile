@@ -71,6 +71,8 @@ export type OrderFinance = {
   biaya_layanan: number;
   biaya_afiliasi: number;
   biaya_lainnya: number;
+  /** PPh yang dipotong marketplace (Shopee, order sejak 2 Okt 2026). Sudah termasuk di biaya_lainnya dari server. */
+  biaya_pph: number;
   voucher_seller: number;
   /** Dana sudah masuk saldo marketplace walau belum dilunaskan di menu Penarikan (info tambahan, tidak mengubah `lunas`) */
   dana_masuk?: boolean;
@@ -335,6 +337,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         biaya_layanan: Number(row.biaya_layanan || 0),
         biaya_afiliasi: Number(row.biaya_afiliasi || 0),
         biaya_lainnya: Number(row.biaya_lainnya || 0),
+        biaya_pph: Number(row.biaya_pph || 0), // server lama tidak mengirim field ini -> 0
         voucher_seller: Number(row.voucher_seller || 0),
         dana_masuk: !!row.dana_masuk,
         tgl_dana_masuk: row.tgl_dana_masuk || null,
@@ -1347,7 +1350,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                   ['Biaya Proses (Layanan)', finance.biaya_layanan],
                   ['Biaya Afiliasi', finance.biaya_afiliasi],
                   ['Voucher dari Penjual', finance.voucher_seller],
-                  ['Biaya Lainnya (Selisih Escrow)', finance.biaya_lainnya],
+                  ['PPh (Dipotong Marketplace)', finance.biaya_pph],
+                  ['Biaya Lainnya (Selisih Escrow)', finance.biaya_lainnya - finance.biaya_pph],
                 ] as [string, number][])
                   .filter(([, v]) => Math.abs(v) > 0.01)
                   .map(([label, v]) => (
