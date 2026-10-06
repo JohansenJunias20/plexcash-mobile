@@ -1,0 +1,1 @@
+Absensi: aturan absen pulang (tidak bisa pulang bila masih ada pesanan diproses yang belum dicetak, bisa minta izin ke supervisor), peringatan batas pembayaran langganan, fitur Hapus Akun, dan perbaikan unggah rekaman absen.
