@@ -2528,42 +2528,99 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
               </TouchableOpacity>
             </ScrollView>
           </View>
-        </View>
-      </Modal>
-
-      {/* Customer Modal */}
-      <Modal visible={showCustomerModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Customer</Text>
-              <TouchableOpacity onPress={() => setShowCustomerModal(false)}>
-                <Ionicons name="close" size={24} color="#6B7280" />
-              </TouchableOpacity>
+          {/* Bagan Akun (Payment Method) Modal */}
+          <Modal visible={showBaganAkunModal} transparent animationType="slide">
+            <View style={styles.modalOverlay}>
+              <View style={styles.modalContent}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Select Payment Method</Text>
+                  <TouchableOpacity onPress={() => setShowBaganAkunModal(false)}>
+                    <Ionicons name="close" size={24} color="#6B7280" />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.modalBody}>
+                  <TextInput
+                    style={styles.searchInput}
+                    placeholder="Search payment method..."
+                    placeholderTextColor="#9CA3AF"
+                    value={baganAkunSearch}
+                    onChangeText={setBaganAkunSearch}
+                    autoCapitalize="none"
+                  />
+                  <FlatList
+                    data={baganAkunList.filter(item =>
+                      item.nama.toLowerCase().includes(baganAkunSearch.toLowerCase()) ||
+                      item.kode.toLowerCase().includes(baganAkunSearch.toLowerCase())
+                    )}
+                    keyExtractor={(item) => item.kode}
+                    renderItem={({ item }) => (
+                      <TouchableOpacity
+                        style={[
+                          styles.baganAkunItem,
+                          selectedBaganAkun?.kode === item.kode && styles.baganAkunItemSelected,
+                        ]}
+                        onPress={() => {
+                          saveBaganAkunSelection(item);
+                          setShowBaganAkunModal(false);
+                          setBaganAkunSearch('');
+                        }}
+                      >
+                        <View>
+                          <Text style={styles.baganAkunItemCode}>{item.kode}</Text>
+                          <Text style={styles.baganAkunItemName}>{item.nama}</Text>
+                        </View>
+                        {selectedBaganAkun?.kode === item.kode && (
+                          <Ionicons name="checkmark-circle" size={24} color="#f59e0b" />
+                        )}
+                      </TouchableOpacity>
+                    )}
+                    ListEmptyComponent={
+                      <View style={styles.emptyBaganAkun}>
+                        <Ionicons name="wallet-outline" size={48} color="#D1D5DB" />
+                        <Text style={styles.emptyBaganAkunText}>No payment methods found</Text>
+                      </View>
+                    }
+                    contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) }}
+                  />
+                </View>
+              </View>
             </View>
-            <FlatList
-              data={customers}
-              keyExtractor={(item) => item.id.toString()}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[
-                    styles.customerItem,
-                    selectedCustomer.id === item.id && styles.customerItemSelected,
-                  ]}
-                  onPress={() => {
-                    setSelectedCustomer(item);
-                    setShowCustomerModal(false);
-                  }}
-                >
-                  <Text style={styles.customerName}>{item.nama}</Text>
-                  {selectedCustomer.id === item.id && (
-                    <Ionicons name="checkmark-circle" size={20} color="#f59e0b" />
+          </Modal>
+          {/* Customer Modal */}
+          <Modal visible={showCustomerModal} transparent animationType="slide">
+            <View style={styles.modalOverlay}>
+              <View style={styles.modalContent}>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Select Customer</Text>
+                  <TouchableOpacity onPress={() => setShowCustomerModal(false)}>
+                    <Ionicons name="close" size={24} color="#6B7280" />
+                  </TouchableOpacity>
+                </View>
+                <FlatList
+                  data={customers}
+                  keyExtractor={(item) => item.id.toString()}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      style={[
+                        styles.customerItem,
+                        selectedCustomer.id === item.id && styles.customerItemSelected,
+                      ]}
+                      onPress={() => {
+                        setSelectedCustomer(item);
+                        setShowCustomerModal(false);
+                      }}
+                    >
+                      <Text style={styles.customerName}>{item.nama}</Text>
+                      {selectedCustomer.id === item.id && (
+                        <Ionicons name="checkmark-circle" size={20} color="#f59e0b" />
+                      )}
+                    </TouchableOpacity>
                   )}
-                </TouchableOpacity>
-              )}
-              contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) }}
-            />
-          </View>
+                  contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) }}
+                />
+              </View>
+            </View>
+          </Modal>
         </View>
       </Modal>
 
@@ -3347,65 +3404,6 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
             </ScrollView>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
-
-      {/* Bagan Akun (Payment Method) Modal */}
-      <Modal visible={showBaganAkunModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Payment Method</Text>
-              <TouchableOpacity onPress={() => setShowBaganAkunModal(false)}>
-                <Ionicons name="close" size={24} color="#6B7280" />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.modalBody}>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search payment method..."
-                placeholderTextColor="#9CA3AF"
-                value={baganAkunSearch}
-                onChangeText={setBaganAkunSearch}
-                autoCapitalize="none"
-              />
-              <FlatList
-                data={baganAkunList.filter(item =>
-                  item.nama.toLowerCase().includes(baganAkunSearch.toLowerCase()) ||
-                  item.kode.toLowerCase().includes(baganAkunSearch.toLowerCase())
-                )}
-                keyExtractor={(item) => item.kode}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[
-                      styles.baganAkunItem,
-                      selectedBaganAkun?.kode === item.kode && styles.baganAkunItemSelected,
-                    ]}
-                    onPress={() => {
-                      saveBaganAkunSelection(item);
-                      setShowBaganAkunModal(false);
-                      setBaganAkunSearch('');
-                    }}
-                  >
-                    <View>
-                      <Text style={styles.baganAkunItemCode}>{item.kode}</Text>
-                      <Text style={styles.baganAkunItemName}>{item.nama}</Text>
-                    </View>
-                    {selectedBaganAkun?.kode === item.kode && (
-                      <Ionicons name="checkmark-circle" size={24} color="#f59e0b" />
-                    )}
-                  </TouchableOpacity>
-                )}
-                ListEmptyComponent={
-                  <View style={styles.emptyBaganAkun}>
-                    <Ionicons name="wallet-outline" size={48} color="#D1D5DB" />
-                    <Text style={styles.emptyBaganAkunText}>No payment methods found</Text>
-                  </View>
-                }
-                contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 20) }}
-              />
-            </View>
-          </View>
-        </View>
       </Modal>
 
       {/* Reset Confirmation Modal */}
