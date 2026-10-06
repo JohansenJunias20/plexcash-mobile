@@ -26,7 +26,7 @@
         ],
         "ITSAppUsesNonExemptEncryption": false
       },
-      "runtimeVersion": "1.0.8"
+      "runtimeVersion": "1.0.9"
     },
     "android": {
       "versionCode": 132,
@@ -58,7 +58,7 @@
         "android.permission.POST_NOTIFICATIONS"
       ],
       "googleServicesFile": "./google-services.json",
-      "runtimeVersion": "1.0.8"
+      "runtimeVersion": "1.0.9"
     },
     "plugins": [
       [
@@ -111,6 +111,6 @@
       "checkAutomatically": "ON_LOAD",
       "enabled": true
     },
-    "runtimeVersion": "1.0.8"
+    "runtimeVersion": "1.0.9"
   }
 }
