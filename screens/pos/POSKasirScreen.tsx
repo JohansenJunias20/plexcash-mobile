@@ -1420,11 +1420,8 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
 
     try {
       // Switch to appropriate printer service
-      if (printerType === 'lan') {
-        await BluetoothPrinterServiceFactory.switchLibrary('lan');
-      } else {
-        await BluetoothPrinterServiceFactory.switchLibrary(bleLibrary);
-      }
+      // ensureLibrary mempertahankan instance & koneksi BLE bila library tidak berubah
+      await BluetoothPrinterServiceFactory.ensureLibrary(printerType === 'lan' ? 'lan' : bleLibrary);
 
       const service = BluetoothPrinterServiceFactory.getInstance();
 

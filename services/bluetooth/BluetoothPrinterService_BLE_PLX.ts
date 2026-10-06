@@ -1,5 +1,5 @@
 import { Platform, Alert, PermissionsAndroid } from 'react-native';
-import { BleManager, Device } from 'react-native-ble-plx';
+import { BleManager, Device, Characteristic } from 'react-native-ble-plx';
 import { IBluetoothPrinterService, BluetoothDevice, PrintOptions, BLEPrintOptions } from './IBluetoothPrinterService';
 
 export interface ReceiptData {
@@ -41,6 +41,10 @@ export interface ReceiptData {
 class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
   private bleManager: BleManager;
   private connectedDevice: Device | null = null;
+  // Cache per koneksi: characteristic tulis & status MTU, supaya print berikutnya tidak mencari ulang
+  private printChar: Characteristic | null = null;
+  private printCharKey = '';
+  private mtuRequested = false;
 
   constructor() {
     this.bleManager = new BleManager();
@@ -288,6 +292,21 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
    * Connect to a Bluetooth printer
    */
   async connect(address: string): Promise<boolean> {
+    // Jalur cepat: printer yang sama masih tersambung dari print sebelumnya -> pakai ulang koneksi
+    if (this.connectedDevice && this.connectedDevice.id === address) {
+      try {
+        if (await this.connectedDevice.isConnected()) {
+          console.log('⚡ [BT-SERVICE] Reusing existing connection');
+          return true;
+        }
+      } catch {
+        // lanjut ke koneksi normal
+      }
+      this.printChar = null;
+      this.printCharKey = '';
+      this.mtuRequested = false;
+    }
+
     let connectionAttempt = 0;
     const maxAttempts = 2;
 
@@ -464,6 +483,9 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
         console.log('🔌 [BT-SERVICE] Disconnecting...');
         await this.bleManager.cancelDeviceConnection(this.connectedDevice.id);
         this.connectedDevice = null;
+        this.printChar = null;
+        this.printCharKey = '';
+        this.mtuRequested = false;
         console.log('✅ [BT-SERVICE] Disconnected');
       }
     } catch (error) {
@@ -700,7 +722,9 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
       console.log(`🔧 [BT-SERVICE] BLE options: forceWithResponse=${forceWithResponse}, forceWithoutResponse=${forceWithoutResponse}, scanAllUUIDs=${scanAllUUIDs}, skipMTU=${skipMTU}`);
 
       // Get services and characteristics
-      const services = await this.connectedDevice.services();
+      const services = (this.printChar && this.printCharKey === `${this.connectedDevice.id}|${scanAllUUIDs}`)
+        ? []
+        : await this.connectedDevice.services();
       console.log(`🔍 [BT-SERVICE] Found ${services.length} services`);
 
       // Common printer characteristic UUIDs (in order of priority)
@@ -718,10 +742,14 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
         '00002a05-0000-1000-8000-00805f9b34fb', // Service Changed
       ];
 
-      let printCharacteristic = null;
+      const charKey = `${this.connectedDevice.id}|${scanAllUUIDs}`;
+      let printCharacteristic: Characteristic | null =
+        this.printChar && this.printCharKey === charKey ? this.printChar : null;
 
       // Scenario 4 (scanAllUUIDs): scan every writable characteristic without filtering
-      if (scanAllUUIDs) {
+      if (printCharacteristic) {
+        console.log(`⚡ [BT-SERVICE] Using cached characteristic: ${printCharacteristic.uuid}`);
+      } else if (scanAllUUIDs) {
         console.log('🔍 [BT-SERVICE] Scenario 4 — scanning ALL writable characteristics...');
         for (const service of services) {
           const characteristics = await service.characteristics();
@@ -775,22 +803,28 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
         throw new Error('No suitable print characteristic found on printer');
       }
 
+      this.printChar = printCharacteristic;
+      this.printCharKey = charKey;
       console.log(`✍️ [BT-SERVICE] Writing to characteristic: ${printCharacteristic.uuid}`);
 
       // Scenario 5 (skipMTU): skip MTU negotiation entirely to avoid crashing older printers
-      if (!skipMTU) {
+      if (!skipMTU && Platform.OS !== 'ios' && !this.mtuRequested) {
         try {
           await this.connectedDevice.requestMTU(512);
+          this.mtuRequested = true;
           console.log(`📏 [BT-SERVICE] Requested MTU: 512 bytes`);
         } catch (mtuError) {
           console.log(`⚠️ [BT-SERVICE] Could not request MTU, using default`);
         }
-      } else {
+      } else if (skipMTU) {
         console.log(`📏 [BT-SERVICE] Scenario 5 — skipping MTU negotiation`);
       }
 
       // Use conservative chunk size to avoid BLE MTU issues
-      const chunkSize = 20; // Safe size that works with all BLE devices
+      // Ukuran chunk mengikuti MTU hasil negosiasi (payload = MTU - 3), dibatasi 20..180 byte.
+      // Jika MTU tidak diketahui, pakai 20 byte yang aman untuk semua printer.
+      const mtu = (this.connectedDevice as any).mtu;
+      const chunkSize = typeof mtu === 'number' && mtu > 23 ? Math.min(Math.max(mtu - 3, 20), 180) : 20;
       console.log(`📦 [BT-SERVICE] Using chunk size: ${chunkSize} bytes`);
 
       // Split data into chunks and send
@@ -843,6 +877,8 @@ class BluetoothPrinterService_BLE_PLX implements IBluetoothPrinterService {
       }
     } catch (error) {
       console.error('❌ [BT-SERVICE] Send data error:', error);
+      // Koneksi/cache mungkin basi (printer mati/keluar jangkauan): reset agar print berikutnya menyambung ulang
+      await this.disconnect();
       throw error;
     }
   }

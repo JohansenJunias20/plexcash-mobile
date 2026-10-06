@@ -51,6 +51,15 @@ class BluetoothPrinterServiceFactory {
   }
 
   /**
+   * Pastikan library aktif sesuai; jika sudah sama, instance (dan koneksi printer) dipertahankan
+   * supaya print berikutnya tidak perlu menyambung ulang.
+   */
+  static async ensureLibrary(library: PrinterLibraryType): Promise<void> {
+    if (this.instance && this.currentLibrary === library) return;
+    await this.switchLibrary(library);
+  }
+
+  /**
    * Get current library type
    */
   static getCurrentLibrary(): PrinterLibraryType {
