@@ -202,7 +202,8 @@ class GoogleAuthService {
         `response_type=code&` +
         `scope=${encodeURIComponent('openid profile email')}&` +
         `state=${encodeURIComponent(stateParam)}&` +
-        `access_type=offline`;
+        `access_type=offline&` +
+        `prompt=select_account`;
 
       console.log('');
       console.log('═══════════════════════════════════════════════════════════');
