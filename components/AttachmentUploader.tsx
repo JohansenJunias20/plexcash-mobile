@@ -7,9 +7,12 @@ import {
   ActivityIndicator,
   Linking,
   Alert,
+  Platform,
+  ActionSheetIOS,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 
@@ -20,6 +23,12 @@ export interface DriveFile {
   mime_type?: string;
   web_view_link?: string;
   _pending?: boolean;
+}
+
+interface PickedAsset {
+  uri: string;
+  name: string;
+  mimeType?: string;
 }
 
 interface Props {
@@ -78,86 +87,164 @@ export default function AttachmentUploader({
     onPendingFilesChange?.(pendingFiles);
   }, [pendingFiles]);
 
-  const handlePickFiles = async () => {
-    if (!isGDriveConnected) {
-      Alert.alert("Gagal", TOOLTIP_NOT_CONNECTED);
-      return;
+  // Upload satu per satu ke Google Drive tenant; tertaut langsung bila transaksi sudah ada, selain itu jadi pending.
+  const uploadAssets = async (assets: PickedAsset[]) => {
+    if (assets.length === 0) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const token = await getTokenAuth();
+
+      for (let i = 0; i < assets.length; i++) {
+        const asset = assets[i];
+        const formData = new FormData();
+
+        formData.append('file', {
+          uri: asset.uri,
+          name: asset.name,
+          type: asset.mimeType || 'application/octet-stream',
+        } as any);
+
+        try {
+          const res = await fetch(`${API_BASE_URL}/google-drive/upload`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              // Fetch in React Native will set the Content-Type to multipart/form-data with boundary automatically
+            },
+            body: formData,
+          });
+          const data = await res.json();
+
+          if (!data.status) {
+            setError(data.reason || "Upload gagal");
+            continue;
+          }
+
+          const driveFile: DriveFile = {
+            file_id: data.file_id,
+            file_name: data.file_name,
+            mime_type: data.mime_type,
+            web_view_link: data.web_view_link,
+          };
+
+          if (transactionId && transactionId !== 'BARU') {
+            // Link immediately
+            await fetch(`${API_BASE_URL}/google-drive/link-attachments`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                type: transactionType,
+                transaction_id: transactionId,
+                files: [driveFile],
+              }),
+            });
+            setLinkedFiles((prev) => [...prev, driveFile]);
+          } else {
+            setPendingFiles((prev) => [...prev, driveFile]);
+          }
+        } catch (uploadErr) {
+          console.error(uploadErr);
+          setError(String(uploadErr));
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      setError(String(err));
+    } finally {
+      setUploading(false);
     }
+  };
+
+  // File / dokumen (aplikasi Files di iOS, pemilih dokumen Android).
+  // Catatan iOS: pemilih dokumen TIDAK menampilkan Galeri Foto; foto dipilih lewat pickPhotos.
+  const pickDocuments = async () => {
     try {
       const result = await DocumentPicker.getDocumentAsync({
         multiple: true,
         type: '*/*',
         copyToCacheDirectory: true,
       });
-
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setUploading(true);
-        setError(null);
-        
-        const token = await getTokenAuth();
-
-        for (let i = 0; i < result.assets.length; i++) {
-          const asset = result.assets[i];
-          const formData = new FormData();
-          
-          formData.append('file', {
-            uri: asset.uri,
-            name: asset.name,
-            type: asset.mimeType || 'application/octet-stream',
-          } as any);
-
-          try {
-            const res = await fetch(`${API_BASE_URL}/google-drive/upload`, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                // Fetch in React Native will set the Content-Type to multipart/form-data with boundary automatically
-              },
-              body: formData,
-            });
-            const data = await res.json();
-
-            if (!data.status) {
-              setError(data.reason || "Upload gagal");
-              continue;
-            }
-
-            const driveFile: DriveFile = {
-              file_id: data.file_id,
-              file_name: data.file_name,
-              mime_type: data.mime_type,
-              web_view_link: data.web_view_link,
-            };
-
-            if (transactionId && transactionId !== 'BARU') {
-              // Link immediately
-              await fetch(`${API_BASE_URL}/google-drive/link-attachments`, {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  type: transactionType,
-                  transaction_id: transactionId,
-                  files: [driveFile],
-                }),
-              });
-              setLinkedFiles((prev) => [...prev, driveFile]);
-            } else {
-              setPendingFiles((prev) => [...prev, driveFile]);
-            }
-          } catch (uploadErr) {
-            console.error(uploadErr);
-            setError(String(uploadErr));
-          }
-        }
-        setUploading(false);
+        await uploadAssets(
+          result.assets.map((a) => ({ uri: a.uri, name: a.name, mimeType: a.mimeType }))
+        );
       }
     } catch (err) {
       console.error(err);
       setError(String(err));
-      setUploading(false);
+    }
+  };
+
+  // Nama file foto: HEIC dikonversi ke JPEG oleh image-picker (quality < 1), jadi ekstensinya disamakan.
+  const photoName = (a: ImagePicker.ImagePickerAsset, i: number) => {
+    const base = a.fileName || `foto_${Date.now()}_${i + 1}.jpg`;
+    return base.replace(/\.(heic|heif)$/i, '.jpg');
+  };
+
+  // Galeri Foto iPhone (seluruh pustaka foto lewat pemilih sistem), bisa pilih banyak sekaligus.
+  const pickPhotos = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 10,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        await uploadAssets(
+          result.assets.map((a, i) => ({ uri: a.uri, name: photoName(a, i), mimeType: a.mimeType || 'image/jpeg' }))
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError(String(err));
+    }
+  };
+
+  const takePhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Izin Ditolak', 'Izin kamera dibutuhkan untuk mengambil foto lampiran. Aktifkan di Pengaturan iPhone.');
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        await uploadAssets(
+          result.assets.map((a, i) => ({ uri: a.uri, name: photoName(a, i), mimeType: a.mimeType || 'image/jpeg' }))
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      setError(String(err));
+    }
+  };
+
+  const handlePickFiles = () => {
+    if (!isGDriveConnected) {
+      Alert.alert("Gagal", TOOLTIP_NOT_CONNECTED);
+      return;
+    }
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: 'Tambah Lampiran',
+          options: ['Foto dari Galeri', 'Ambil Foto', 'File / Dokumen', 'Batal'],
+          cancelButtonIndex: 3,
+        },
+        (index) => {
+          if (index === 0) pickPhotos();
+          else if (index === 1) takePhoto();
+          else if (index === 2) pickDocuments();
+        }
+      );
+    } else {
+      // Android: pemilih dokumen sudah menyertakan Galeri/Google Foto
+      pickDocuments();
     }
   };
 
