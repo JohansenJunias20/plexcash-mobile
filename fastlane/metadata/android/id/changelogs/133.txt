@@ -1,0 +1,1 @@
+﻿Jurnal: layar Tambah Jurnal dan lampiran bukti/nota. Penjualan: menu Piutang dan Pelunasan Penjualan. Barang: menu Pre Order. Pesanan: PPh marketplace di rincian keuangan. Karyawan: tab Aturan Pulang pindah ke edit Karyawan. Cetak Bluetooth POS lebih cepat. Login Google selalu menampilkan pilihan akun.

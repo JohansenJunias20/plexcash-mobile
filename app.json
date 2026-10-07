@@ -29,7 +29,7 @@
       "runtimeVersion": "1.0.9"
     },
     "android": {
-      "versionCode": 132,
+      "versionCode": 133,
       "adaptiveIcon": {
         "foregroundImage": "./assets/logo.png",
         "backgroundColor": "#f59e0b"
