@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import ValasHistoryView from './ValasHistoryView';
+import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
 import {
   KeyValue,
   PembelianHistory,
@@ -17,13 +18,15 @@ import {
 } from './valasShared';
 
 interface Props {
+  isGDriveConnected: boolean;
   // Naik setiap ada transaksi baru/terhapus di tab lain agar daftar dimuat ulang
   refreshKey: number;
   onChanged: () => void;
 }
 
 // Tab "Riwayat Pembelian": GET /get/valas_pembelian/:start/:end, hapus via DELETE /valas/pembelian/:id
-export default function RiwayatPembelianTab({ refreshKey, onChanged }: Props) {
+export default function RiwayatPembelianTab({ isGDriveConnected, refreshKey, onChanged }: Props) {
+  const [lampiran, setLampiran] = useState<LampiranTarget | null>(null);
   const { range, data, loading, error, applyRange, reload } = useValasHistory<PembelianHistory>('valas_pembelian');
   const deletingRef = useRef(false);
   const firstRender = useRef(true);
@@ -66,6 +69,7 @@ export default function RiwayatPembelianTab({ refreshKey, onChanged }: Props) {
     );
 
   return (
+    <>
     <ValasHistoryView<PembelianHistory>
       range={range}
       data={data}
@@ -82,9 +86,19 @@ export default function RiwayatPembelianTab({ refreshKey, onChanged }: Props) {
             <Text style={styles.rowCardTitle}>
               {item.kode_valas} - {item.nama_valas}
             </Text>
-            <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
-              <Ionicons name="trash-outline" size={20} color="#ef4444" />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+              <TouchableOpacity
+                onPress={() =>
+                  setLampiran({ type: 'valas_pembelian', id: item.id, title: `Lampiran Pembelian Valas #${item.id}` })
+                }
+                hitSlop={8}
+              >
+                <Ionicons name="attach" size={22} color="#3b82f6" />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
+                <Ionicons name="trash-outline" size={20} color="#ef4444" />
+              </TouchableOpacity>
+            </View>
           </View>
           <Text style={styles.rowCardDate}>{formatTanggalServer(item.tanggal)}</Text>
           <KeyValue label="Jumlah" value={`${item.simbol ? `${item.simbol} ` : ''}${formatNumber(num(item.jumlah))}`} />
@@ -98,5 +112,7 @@ export default function RiwayatPembelianTab({ refreshKey, onChanged }: Props) {
         </View>
       )}
     />
+    <LampiranValasModal target={lampiran} isGDriveConnected={isGDriveConnected} onClose={() => setLampiran(null)} />
+    </>
   );
 }

@@ -45,6 +45,8 @@ export default function PembelianDPBeliScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [isGDriveConnected, setIsGDriveConnected] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<DriveFile[]>([]);
+  // Naik saat form direset/tersimpan agar AttachmentUploader di-remount (daftar pending & lampiran DP sebelumnya tidak tersisa)
+  const [uploaderKey, setUploaderKey] = useState(0);
 
   // --- Modal visibility ---
   const [showSupplier, setShowSupplier] = useState(false);
@@ -95,6 +97,7 @@ export default function PembelianDPBeliScreen() {
     setDp('');
     setTerpakai(0);
     setPendingAttachments([]);
+    setUploaderKey((k) => k + 1);
   };
 
   const handleSupplierSelect = (item: SupplierItem) => {
@@ -262,7 +265,7 @@ export default function PembelianDPBeliScreen() {
           
           if (pendingAttachments.length > 0) {
             try {
-              await fetch(`${API_BASE_URL}/google-drive/link-attachments`, {
+              const linkRes = await fetch(`${API_BASE_URL}/google-drive/link-attachments`, {
                 method: 'POST',
                 headers: {
                   Authorization: `Bearer ${token}`,
@@ -274,14 +277,20 @@ export default function PembelianDPBeliScreen() {
                   files: pendingAttachments,
                 }),
               });
-              setPendingAttachments([]);
+              const linkData = await linkRes.json();
+              if (!linkData.status) {
+                Alert.alert('Perhatian', 'DP tersimpan, namun lampiran gagal ditautkan. Upload ulang lampirannya.');
+              }
             } catch (e) {
               console.error("Failed to link attachments:", e);
+              Alert.alert('Perhatian', 'DP tersimpan, namun lampiran gagal ditautkan. Upload ulang lampirannya.');
             }
+            setPendingAttachments([]);
           }
 
-          // Switch to edit mode with server-assigned id
+          // Switch to edit mode with server-assigned id; uploader di-remount agar memuat lampiran yang tertaut
           setId(result.id.toString());
+          setUploaderKey((k) => k + 1);
         } else {
           Alert.alert('Gagal', 'gagal');
           console.log({ result });
@@ -482,6 +491,7 @@ export default function PembelianDPBeliScreen() {
 
           {/* 8. Attachment Uploader */}
           <AttachmentUploader
+            key={`${id}-${uploaderKey}`}
             transactionType="dp_beli"
             transactionId={id === 'BARU' ? null : id}
             isGDriveConnected={isGDriveConnected}

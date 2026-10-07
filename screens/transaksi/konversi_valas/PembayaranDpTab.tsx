@@ -3,7 +3,9 @@ import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
+import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import ValasHistoryView from './ValasHistoryView';
+import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
 import {
   DpHistory,
   KeyValue,
@@ -25,6 +27,7 @@ import {
   getErrorMessage,
   getRequestError,
   getValasAccountCode,
+  linkValasAttachments,
   num,
   sanitizeDecimal,
   styles,
@@ -35,13 +38,14 @@ import {
 interface Props {
   valasMaster: ValasMaster[];
   stokValas: StokValas[];
+  isGDriveConnected: boolean;
   refreshKey: number;
   onChanged: () => void;
 }
 
 // Tab "Pembayaran DP": pakai stok valas untuk bayar DP supplier (POST /valas/dp_pembelian).
 // Nilai IDR = jumlah x HPP rata-rata saat ini (dihitung server).
-export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, onChanged }: Props) {
+export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnected, refreshKey, onChanged }: Props) {
   const [view, setView] = useState<'form' | 'riwayat'>('form');
 
   const savingRef = useRef(false);
@@ -55,6 +59,10 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
   const [jumlah, setJumlah] = useState('');
   const [idPembelian, setIdPembelian] = useState('');
   const [keterangan, setKeterangan] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<DriveFile[]>([]);
+  // Naik setiap transaksi tersimpan agar AttachmentUploader di-remount (daftar pending-nya kosong lagi)
+  const [uploaderKey, setUploaderKey] = useState(0);
+  const [lampiran, setLampiran] = useState<LampiranTarget | null>(null);
 
   const history = useValasHistory<DpHistory>('valas_dp_pembelian');
   const firstRender = useRef(true);
@@ -81,6 +89,8 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
     setJumlah('');
     setIdPembelian('');
     setKeterangan('');
+    setPendingFiles([]);
+    setUploaderKey((k) => k + 1);
   };
 
   const handleSubmit = async () => {
@@ -107,7 +117,12 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
         keterangan: keterangan.trim(),
       });
       if (res?.status) {
-        Alert.alert('Sukses', 'Pembayaran DP dengan valas berhasil disimpan');
+        const linked = await linkValasAttachments('valas_dp', res.id, pendingFiles);
+        Alert.alert(
+          'Sukses',
+          'Pembayaran DP dengan valas berhasil disimpan' +
+            (linked ? '' : '\n\nNamun lampiran gagal ditautkan. Buka Riwayat lalu upload ulang lampirannya.')
+        );
         reset();
         onChanged();
       } else {
@@ -231,6 +246,14 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
               </View>
             ) : null}
 
+            <AttachmentUploader
+              key={uploaderKey}
+              transactionType="valas_dp"
+              transactionId={null}
+              isGDriveConnected={isGDriveConnected}
+              onPendingFilesChange={setPendingFiles}
+            />
+
             <View style={{ height: 16 }} />
             <SubmitButton label="Simpan Pembayaran DP" loading={saving} onPress={handleSubmit} />
           </SectionCard>
@@ -263,9 +286,19 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
               <View style={styles.rowCard}>
                 <View style={styles.rowCardHeader}>
                   <Text style={styles.rowCardTitle}>{item.nama_supplier}</Text>
-                  <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
-                    <Ionicons name="trash-outline" size={20} color="#ef4444" />
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                    <TouchableOpacity
+                      onPress={() =>
+                        setLampiran({ type: 'valas_dp', id: item.id, title: `Lampiran Pembayaran DP Valas #${item.id}` })
+                      }
+                      hitSlop={8}
+                    >
+                      <Ionicons name="attach" size={22} color="#3b82f6" />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
+                      <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                    </TouchableOpacity>
+                  </View>
                 </View>
                 <Text style={styles.rowCardDate}>{formatTanggalServer(item.tanggal)}</Text>
                 <KeyValue label="Mata Uang" value={`${item.kode_valas} (${item.simbol_valas})`} />
@@ -278,6 +311,8 @@ export default function PembayaranDpTab({ valasMaster, stokValas, refreshKey, on
           />
         ) : null}
       </View>
+
+      <LampiranValasModal target={lampiran} isGDriveConnected={isGDriveConnected} onClose={() => setLampiran(null)} />
     </View>
   );
 }

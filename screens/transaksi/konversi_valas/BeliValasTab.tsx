@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Alert, TextInput, View } from 'react-native';
 import ApiService from '../../../services/api';
 import SearchBaganAkunModal from '../../../components/pembelian/SearchBaganAkunModal';
+import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import {
   ValasMaster,
   CurrencyChips,
@@ -17,6 +18,7 @@ import {
   getErrorMessage,
   getRequestError,
   getValasAccountCode,
+  linkValasAttachments,
   num,
   sanitizeDecimal,
   styles,
@@ -25,11 +27,12 @@ import {
 
 interface Props {
   valasMaster: ValasMaster[];
+  isGDriveConnected: boolean;
   onSaved: () => void;
 }
 
 // Tab "Beli Valas": POST /valas/pembelian (debit akun valas, kredit metode pembayaran akun 111.*)
-export default function BeliValasTab({ valasMaster, onSaved }: Props) {
+export default function BeliValasTab({ valasMaster, isGDriveConnected, onSaved }: Props) {
   const savingRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [idValas, setIdValas] = useState<number | null>(null);
@@ -41,6 +44,9 @@ export default function BeliValasTab({ valasMaster, onSaved }: Props) {
   const [kodeValas, setKodeValas] = useState('');
   const [keterangan, setKeterangan] = useState('');
   const [pickingAkun, setPickingAkun] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<DriveFile[]>([]);
+  // Naik setiap transaksi tersimpan agar AttachmentUploader di-remount (daftar pending-nya kosong lagi)
+  const [uploaderKey, setUploaderKey] = useState(0);
 
   const totalIDR = num(jumlah) * num(kurs);
 
@@ -53,6 +59,8 @@ export default function BeliValasTab({ valasMaster, onSaved }: Props) {
     setNamaBayar('');
     setKodeValas('');
     setKeterangan('');
+    setPendingFiles([]);
+    setUploaderKey((k) => k + 1);
   };
 
   const handleSubmit = async () => {
@@ -78,7 +86,12 @@ export default function BeliValasTab({ valasMaster, onSaved }: Props) {
         keterangan: keterangan.trim(),
       });
       if (res?.status) {
-        Alert.alert('Sukses', 'Pembelian valas berhasil disimpan');
+        const linked = await linkValasAttachments('valas_pembelian', res.id, pendingFiles);
+        Alert.alert(
+          'Sukses',
+          'Pembelian valas berhasil disimpan' +
+            (linked ? '' : '\n\nNamun lampiran gagal ditautkan. Buka Riwayat Pembelian lalu upload ulang lampirannya.')
+        );
         reset();
         onSaved();
       } else {
@@ -152,6 +165,14 @@ export default function BeliValasTab({ valasMaster, onSaved }: Props) {
           onChangeText={setKeterangan}
           placeholder="Keterangan (opsional)"
           multiline
+        />
+
+        <AttachmentUploader
+          key={uploaderKey}
+          transactionType="valas_pembelian"
+          transactionId={null}
+          isGDriveConnected={isGDriveConnected}
+          onPendingFilesChange={setPendingFiles}
         />
 
         <View style={{ height: 16 }} />

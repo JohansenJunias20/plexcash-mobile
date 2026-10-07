@@ -36,6 +36,8 @@ export default function KonversiValasScreen() {
   const [stokValas, setStokValas] = useState<StokValas[]>([]);
   const [stokLoading, setStokLoading] = useState(false);
   const [stokError, setStokError] = useState<string | null>(null);
+  // Lampiran disimpan di Google Drive tenant (sama dengan website); upload butuh Drive terhubung
+  const [isGDriveConnected, setIsGDriveConnected] = useState(false);
 
   const masterGuard = useRequestGuard();
   const stokGuard = useRequestGuard();
@@ -75,6 +77,21 @@ export default function KonversiValasScreen() {
     loadMaster();
     loadStok();
   }, [loadMaster, loadStok]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await ApiService.get('/google-drive/status');
+        if (!cancelled) setIsGDriveConnected(!!res?.connected);
+      } catch (e) {
+        console.error('[KonversiValas] cek status Google Drive gagal:', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Ada transaksi baru/terhapus: muat ulang stok dan beritahu tab riwayat agar menyegarkan daftarnya
   const handleChanged = useCallback(() => {
@@ -118,8 +135,8 @@ export default function KonversiValasScreen() {
         </ScrollView>
       </View>
 
-      {pane('beli', <BeliValasTab valasMaster={valasMaster} onSaved={handleChanged} />)}
-      {pane('riwayat', <RiwayatPembelianTab refreshKey={refreshKey} onChanged={handleChanged} />)}
+      {pane('beli', <BeliValasTab valasMaster={valasMaster} isGDriveConnected={isGDriveConnected} onSaved={handleChanged} />)}
+      {pane('riwayat', <RiwayatPembelianTab isGDriveConnected={isGDriveConnected} refreshKey={refreshKey} onChanged={handleChanged} />)}
       {pane(
         'stok',
         <StokValasTab stokValas={stokValas} loading={stokLoading} error={stokError} onRefresh={loadStok} />
@@ -129,6 +146,7 @@ export default function KonversiValasScreen() {
         <PembayaranDpTab
           valasMaster={valasMaster}
           stokValas={stokValas}
+          isGDriveConnected={isGDriveConnected}
           refreshKey={refreshKey}
           onChanged={handleChanged}
         />
@@ -138,6 +156,7 @@ export default function KonversiValasScreen() {
         <StokOpnameValasTab
           valasMaster={valasMaster}
           stokValas={stokValas}
+          isGDriveConnected={isGDriveConnected}
           refreshKey={refreshKey}
           onChanged={handleChanged}
         />

@@ -3,7 +3,9 @@ import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import SearchBaganAkunModal from '../../../components/pembelian/SearchBaganAkunModal';
+import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import ValasHistoryView from './ValasHistoryView';
+import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
 import {
   Chip,
   CurrencyChips,
@@ -26,6 +28,7 @@ import {
   getErrorMessage,
   getRequestError,
   getValasAccountCode,
+  linkValasAttachments,
   num,
   sanitizeDecimal,
   styles,
@@ -36,13 +39,14 @@ import {
 interface Props {
   valasMaster: ValasMaster[];
   stokValas: StokValas[];
+  isGDriveConnected: boolean;
   refreshKey: number;
   onChanged: () => void;
 }
 
 // Tab "Stok Opname": penyesuaian stok fisik valas (POST /valas/stok_opname).
 // Selisih (fisik - sistem) dijurnal ke akun penyesuaian agar Neraca tetap seimbang.
-export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey, onChanged }: Props) {
+export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveConnected, refreshKey, onChanged }: Props) {
   const [view, setView] = useState<'form' | 'riwayat'>('form');
 
   const savingRef = useRef(false);
@@ -57,6 +61,10 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
   const [namaAkun, setNamaAkun] = useState('');
   const [keterangan, setKeterangan] = useState('');
   const [pickingAkun, setPickingAkun] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<DriveFile[]>([]);
+  // Naik setiap transaksi tersimpan agar AttachmentUploader di-remount (daftar pending-nya kosong lagi)
+  const [uploaderKey, setUploaderKey] = useState(0);
+  const [lampiran, setLampiran] = useState<LampiranTarget | null>(null);
 
   const history = useValasHistory<OpnameHistory>('valas_stok_opname');
   const firstRender = useRef(true);
@@ -84,6 +92,8 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
     setKodeAkun('');
     setNamaAkun('');
     setKeterangan('');
+    setPendingFiles([]);
+    setUploaderKey((k) => k + 1);
   };
 
   const handlePickValas = (v: ValasMaster) => {
@@ -124,7 +134,12 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
         keterangan: keterangan.trim(),
       });
       if (res?.status) {
-        Alert.alert('Sukses', 'Stok opname valas berhasil disimpan');
+        const linked = await linkValasAttachments('valas_opname', res.id, pendingFiles);
+        Alert.alert(
+          'Sukses',
+          'Stok opname valas berhasil disimpan' +
+            (linked ? '' : '\n\nNamun lampiran gagal ditautkan. Buka Riwayat lalu upload ulang lampirannya.')
+        );
         reset();
         onChanged();
       } else {
@@ -265,6 +280,14 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
               multiline
             />
 
+            <AttachmentUploader
+              key={uploaderKey}
+              transactionType="valas_opname"
+              transactionId={null}
+              isGDriveConnected={isGDriveConnected}
+              onPendingFilesChange={setPendingFiles}
+            />
+
             <View style={{ height: 16 }} />
             <SubmitButton label="Simpan Stok Opname" loading={saving} onPress={handleSubmit} />
           </SectionCard>
@@ -308,6 +331,14 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
                         label={negatif ? formatNumber(sel) : `+${formatNumber(sel)}`}
                         color={negatif ? 'red' : 'green'}
                       />
+                      <TouchableOpacity
+                        onPress={() =>
+                          setLampiran({ type: 'valas_opname', id: item.id, title: `Lampiran Stok Opname Valas #${item.id}` })
+                        }
+                        hitSlop={8}
+                      >
+                        <Ionicons name="attach" size={22} color="#3b82f6" />
+                      </TouchableOpacity>
                       <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
                         <Ionicons name="trash-outline" size={20} color="#ef4444" />
                       </TouchableOpacity>
@@ -329,6 +360,8 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey,
           />
         ) : null}
       </View>
+
+      <LampiranValasModal target={lampiran} isGDriveConnected={isGDriveConnected} onClose={() => setLampiran(null)} />
     </View>
   );
 }

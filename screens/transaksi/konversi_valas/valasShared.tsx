@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AppDateTimePicker from '../../../components/AppDateTimePicker';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import ApiService from '../../../services/api';
+import type { DriveFile } from '../../../components/AttachmentUploader';
 
 // ===== Tipe data (sama dengan response endpoint website /get/valas_*) =====
 
@@ -128,6 +129,35 @@ export const getRequestError = (e: any, fallback: string): string => {
   if (e?.message === 'Forbidden') return 'Anda tidak memiliki izin untuk aksi ini';
   return fallback;
 };
+
+// ===== Lampiran (Google Drive tenant) =====
+
+// Tipe lampiran per jenis transaksi valas (tabel valas_*_attachments di backend, lihat GoogleDrive.ts)
+export type ValasAttachmentType = 'valas_pembelian' | 'valas_dp' | 'valas_opname';
+
+/**
+ * Tautkan lampiran yang diupload sebelum transaksi tersimpan (POST /google-drive/link-attachments).
+ * true bila tidak ada lampiran atau penautan berhasil; false bila gagal (mis. server belum mengembalikan id).
+ */
+export async function linkValasAttachments(
+  type: ValasAttachmentType,
+  id: number | undefined | null,
+  files: DriveFile[]
+): Promise<boolean> {
+  if (files.length === 0) return true;
+  if (!id) return false;
+  try {
+    const res = await ApiService.post('/google-drive/link-attachments', {
+      type,
+      transaction_id: id,
+      files,
+    });
+    return !!res?.status;
+  } catch (e) {
+    console.error('[KonversiValas] link attachments error:', e);
+    return false;
+  }
+}
 
 // ===== Hook: riwayat per periode (pembelian / DP / stok opname) =====
 
