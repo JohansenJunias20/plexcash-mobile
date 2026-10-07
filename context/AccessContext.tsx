@@ -81,6 +81,7 @@ interface AccessPermissions {
     detailbaganakun?: boolean;
     absensi?: boolean;
     bayar_gaji?: boolean;
+    konversi_valas?: boolean;
   };
   visibility?: {
     hide_harga_beli?: boolean;

@@ -360,6 +360,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       )}
 
       {checkAccess(a?.transaksi?.detailbaganakun) && <DrawerItem label="Mutasi Akun" icon="swap-horizontal" onPress={() => navigation.navigate('MutasiAkun')} active={currentRoute === 'MutasiAkun'} />}
+      {checkAccess(a?.transaksi?.konversi_valas) && <DrawerItem label="Konversi Valas" icon="globe-outline" onPress={() => navigation.navigate('KonversiValas')} active={currentRoute === 'KonversiValas'} />}
       {checkAccess(a?.transaksi?.stokopname) && <DrawerItem label="Stok Opname" icon="clipboard" onPress={() => navigation.navigate('StokOpname')} active={currentRoute === 'StokOpname'} />}
       {checkAccess(a?.transaksi?.pesanbarang) && <DrawerItem label="Pesan Barang" icon="cube" onPress={() => navigation.navigate('PesanBarang')} active={currentRoute === 'PesanBarang'} />}
       {checkAccess(a?.transaksi?.absensi ?? a?.absensi) && <DrawerItem label="Absensi" icon="finger-print-outline" onPress={() => navigation.navigate('Absensi')} active={currentRoute === 'Absensi'} />}

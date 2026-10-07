@@ -1,0 +1,334 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import ApiService from '../../../services/api';
+import SearchBaganAkunModal from '../../../components/pembelian/SearchBaganAkunModal';
+import ValasHistoryView from './ValasHistoryView';
+import {
+  Chip,
+  CurrencyChips,
+  DateTimeField,
+  FieldLabel,
+  HelperText,
+  KeyValue,
+  OpnameHistory,
+  ReadOnlyField,
+  SectionCard,
+  SegmentedToggle,
+  SelectorField,
+  StokValas,
+  SubmitButton,
+  TabScroll,
+  ValasMaster,
+  formatIDR,
+  formatNumber,
+  formatTanggalServer,
+  getErrorMessage,
+  getRequestError,
+  getValasAccountCode,
+  num,
+  sanitizeDecimal,
+  styles,
+  toServerDate,
+  useValasHistory,
+} from './valasShared';
+
+interface Props {
+  valasMaster: ValasMaster[];
+  stokValas: StokValas[];
+  refreshKey: number;
+  onChanged: () => void;
+}
+
+// Tab "Stok Opname": penyesuaian stok fisik valas (POST /valas/stok_opname).
+// Selisih (fisik - sistem) dijurnal ke akun penyesuaian agar Neraca tetap seimbang.
+export default function StokOpnameValasTab({ valasMaster, stokValas, refreshKey, onChanged }: Props) {
+  const [view, setView] = useState<'form' | 'riwayat'>('form');
+
+  const savingRef = useRef(false);
+  const deletingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [idValas, setIdValas] = useState<number | null>(null);
+  const [kodeValas, setKodeValas] = useState('');
+  const [tanggal, setTanggal] = useState<Date>(new Date());
+  const [stokFisik, setStokFisik] = useState('');
+  const [kurs, setKurs] = useState('');
+  const [kodeAkun, setKodeAkun] = useState('');
+  const [namaAkun, setNamaAkun] = useState('');
+  const [keterangan, setKeterangan] = useState('');
+  const [pickingAkun, setPickingAkun] = useState(false);
+
+  const history = useValasHistory<OpnameHistory>('valas_stok_opname');
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    history.reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
+
+  const selectedStok = stokValas.find((s) => s.id_valas === idValas);
+  const stokSistem = num(selectedStok?.stok);
+  const hasInputFisik = stokFisik !== '';
+  const selisih = hasInputFisik ? num(stokFisik) - stokSistem : 0;
+  const totalIdrAbs = Math.abs(selisih) * num(kurs);
+
+  const reset = () => {
+    setIdValas(null);
+    setKodeValas('');
+    setTanggal(new Date());
+    setStokFisik('');
+    setKurs('');
+    setKodeAkun('');
+    setNamaAkun('');
+    setKeterangan('');
+  };
+
+  const handlePickValas = (v: ValasMaster) => {
+    setIdValas(v.id);
+    setKodeValas(getValasAccountCode(v.kode));
+    // Sama dengan website: kurs terisi HPP rata-rata bila belum diisi
+    if (num(kurs) <= 0) {
+      const st = stokValas.find((s) => s.id_valas === v.id);
+      if (st) setKurs(String(num(st.hpp_rata_rata)));
+    }
+  };
+
+  const handleSubmit = async () => {
+    if (savingRef.current) return;
+
+    if (!idValas) return Alert.alert('Error', 'Pilih mata uang terlebih dahulu');
+    if (!hasInputFisik || isNaN(parseFloat(stokFisik.replace(',', '.')))) {
+      return Alert.alert('Error', 'Masukkan jumlah stok fisik yang valid');
+    }
+    if (selisih === 0) return Alert.alert('Error', 'Stok fisik dan stok sistem sama, tidak ada selisih stok');
+    if (num(kurs) <= 0) return Alert.alert('Error', 'Kurs / HPP harus lebih dari 0');
+    if (!kodeAkun) {
+      return Alert.alert('Error', 'Pilih akun jurnal penyesuaian (kerugian/modal/pendapatan) terlebih dahulu');
+    }
+    if (!kodeValas) return Alert.alert('Error', 'Akun valas tidak valid. Pilih mata uang yang didukung.');
+
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await ApiService.post('/valas/stok_opname', {
+        id_valas: idValas,
+        tanggal: toServerDate(tanggal),
+        stok_sistem: stokSistem,
+        stok_fisik: num(stokFisik),
+        kurs: num(kurs),
+        kode_baganakun: kodeAkun,
+        kode_ba_valas: kodeValas,
+        keterangan: keterangan.trim(),
+      });
+      if (res?.status) {
+        Alert.alert('Sukses', 'Stok opname valas berhasil disimpan');
+        reset();
+        onChanged();
+      } else {
+        Alert.alert('Error', getErrorMessage(res?.reason, 'Gagal menyimpan stok opname valas'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', getRequestError(e, 'Error menyimpan stok opname valas'));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  };
+
+  const doDelete = async (id: number) => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    try {
+      const res = await ApiService.delete(`/valas/stok_opname/${id}`, {});
+      if (res?.status) {
+        Alert.alert('Sukses', 'Stok opname valas berhasil dihapus');
+        onChanged();
+      } else {
+        Alert.alert('Error', getErrorMessage(res?.reason, 'Gagal menghapus stok opname valas'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', getRequestError(e, 'Error menghapus stok opname valas'));
+    } finally {
+      deletingRef.current = false;
+    }
+  };
+
+  const confirmDelete = (id: number) =>
+    Alert.alert(
+      'Konfirmasi Hapus',
+      'Apakah Anda yakin ingin menghapus transaksi stok opname valas ini? Stok valas akan dihitung ulang.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Hapus', style: 'destructive', onPress: () => doDelete(id) },
+      ]
+    );
+
+  const akunHelper =
+    selisih < 0
+      ? 'Selisih minus: pilih Akun Beban/Biaya Kerugian'
+      : selisih > 0
+      ? 'Selisih plus: pilih Akun Pendapatan/Keuntungan'
+      : 'Pilih akun dari daftar bagan akun';
+
+  return (
+    <View style={{ flex: 1 }}>
+      <SegmentedToggle
+        options={[
+          { key: 'form', label: 'Form Opname' },
+          { key: 'riwayat', label: 'Riwayat' },
+        ]}
+        value={view}
+        onChange={(k) => setView(k as 'form' | 'riwayat')}
+      />
+
+      {view === 'form' ? (
+        <TabScroll>
+          <SectionCard
+            title="Stok Opname Valas"
+            subtitle="Penyesuaian stok fisik mata uang asing. Selisih akan dijurnal ke akun kerugian, pengurangan modal, atau pendapatan agar Neraca & Neraca Saldo tetap seimbang."
+          >
+            <FieldLabel first>Mata Uang *</FieldLabel>
+            <CurrencyChips options={valasMaster} value={idValas} onChange={handlePickValas} />
+
+            <FieldLabel>Tanggal & Waktu *</FieldLabel>
+            <DateTimeField value={tanggal} onChange={setTanggal} />
+
+            <FieldLabel>Stok Sistem</FieldLabel>
+            <ReadOnlyField value={formatNumber(stokSistem)} />
+            <HelperText>Stok tercatat saat ini di sistem</HelperText>
+
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <FieldLabel>Stok Fisik Real *</FieldLabel>
+                <TextInput
+                  style={styles.input}
+                  value={stokFisik}
+                  onChangeText={(v) => setStokFisik(sanitizeDecimal(v))}
+                  placeholder="0"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <FieldLabel>Kurs / HPP (IDR) *</FieldLabel>
+                <TextInput
+                  style={styles.input}
+                  value={kurs}
+                  onChangeText={(v) => setKurs(sanitizeDecimal(v))}
+                  placeholder="0"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+            <HelperText>Stok fisik: hasil perhitungan fisik. Kurs/HPP: penilaian selisih valas.</HelperText>
+
+            {hasInputFisik && selisih !== 0 ? (
+              <View
+                style={[
+                  styles.warnBox,
+                  { backgroundColor: selisih < 0 ? '#fffbeb' : '#f0fdf4', borderWidth: 1, borderColor: selisih < 0 ? '#fcd34d' : '#86efac' },
+                ]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#111827' }}>
+                  {selisih < 0
+                    ? `Pengurangan Stok Valas: ${formatNumber(selisih)} (Total Nilai: ${formatIDR(totalIdrAbs)})`
+                    : `Penambahan Stok Valas: +${formatNumber(selisih)} (Total Nilai: ${formatIDR(totalIdrAbs)})`}
+                </Text>
+                <Text style={{ fontSize: 11, color: '#4b5563', marginTop: 4 }}>
+                  {selisih < 0
+                    ? `Jurnal: Debit Akun ${kodeAkun || '[Akun Penyesuaian]'} (Kerugian/Modal) ${formatIDR(totalIdrAbs)}, Credit Akun Valas ${kodeValas || '[Valas]'} ${formatIDR(totalIdrAbs)}.`
+                    : `Jurnal: Debit Akun Valas ${kodeValas || '[Valas]'} ${formatIDR(totalIdrAbs)}, Credit Akun ${kodeAkun || '[Akun Penyesuaian]'} ${formatIDR(totalIdrAbs)}.`}
+                </Text>
+              </View>
+            ) : null}
+
+            <FieldLabel>Akun Jurnal Penyesuaian (Kerugian / Modal / Pendapatan) *</FieldLabel>
+            <SelectorField
+              text={kodeAkun ? `${kodeAkun}${namaAkun ? ` - ${namaAkun}` : ''}` : ''}
+              placeholder="Pilih akun penyesuaian"
+              onPress={() => setPickingAkun(true)}
+            />
+            <HelperText>{akunHelper}</HelperText>
+
+            <FieldLabel>Akun Valas (Asset)</FieldLabel>
+            <ReadOnlyField value={kodeValas} />
+            <HelperText>Otomatis berdasarkan mata uang</HelperText>
+
+            <FieldLabel>Keterangan</FieldLabel>
+            <TextInput
+              style={[styles.input, styles.inputMultiline]}
+              value={keterangan}
+              onChangeText={setKeterangan}
+              placeholder="Catatan stok opname valas..."
+              multiline
+            />
+
+            <View style={{ height: 16 }} />
+            <SubmitButton label="Simpan Stok Opname" loading={saving} onPress={handleSubmit} />
+          </SectionCard>
+
+          <SearchBaganAkunModal
+            visible={pickingAkun}
+            onClose={() => setPickingAkun(false)}
+            title="Pilih Akun Penyesuaian"
+            onSelect={(item) => {
+              setKodeAkun(item.kode);
+              setNamaAkun(item.nama);
+              setPickingAkun(false);
+            }}
+          />
+        </TabScroll>
+      ) : null}
+
+      <View style={{ flex: 1, display: view === 'riwayat' ? 'flex' : 'none' }}>
+        {history.range !== null || view === 'riwayat' ? (
+          <ValasHistoryView<OpnameHistory>
+            range={history.range}
+            data={history.data}
+            loading={history.loading}
+            error={history.error}
+            onApplyRange={history.applyRange}
+            onReload={history.reload}
+            keyExtractor={(i) => String(i.id)}
+            emptyText="Tidak ada data stok opname valas"
+            footerCount={(n) => `${n} stok opname ditemukan`}
+            renderItem={(item) => {
+              const sel = num(item.jumlah);
+              const negatif = sel < 0;
+              return (
+                <View style={styles.rowCard}>
+                  <View style={styles.rowCardHeader}>
+                    <Text style={styles.rowCardTitle}>
+                      {item.kode_valas} ({item.simbol_valas})
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <Chip
+                        label={negatif ? formatNumber(sel) : `+${formatNumber(sel)}`}
+                        color={negatif ? 'red' : 'green'}
+                      />
+                      <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
+                        <Ionicons name="trash-outline" size={20} color="#ef4444" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <Text style={styles.rowCardDate}>{formatTanggalServer(item.tanggal)}</Text>
+                  <KeyValue label="Stok Sistem" value={formatNumber(num(item.stok_sistem))} />
+                  <KeyValue label="Stok Fisik" value={formatNumber(num(item.stok_fisik))} />
+                  <KeyValue label="Kurs/HPP (IDR)" value={`Rp ${formatNumber(num(item.kurs))}`} />
+                  <KeyValue label="Total IDR" value={`Rp ${formatNumber(Math.abs(num(item.total_idr)))}`} bold />
+                  <KeyValue
+                    label="Akun Lawan Jurnal"
+                    value={`${item.kode_baganakun}${item.nama_baganakun ? ` - ${item.nama_baganakun}` : ''}`}
+                  />
+                  {item.keterangan ? <KeyValue label="Keterangan" value={item.keterangan} /> : null}
+                </View>
+              );
+            }}
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+}

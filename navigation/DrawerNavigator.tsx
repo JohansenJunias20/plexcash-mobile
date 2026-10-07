@@ -46,6 +46,7 @@ import KaryawanEditScreen from '../screens/master/karyawan/KaryawanEditScreen';
 // TRANSAKSI Section - Absensi & Bayar Gaji
 import AbsensiScreen from '../screens/transaksi/absensi/AbsensiScreen';
 import BayarGajiScreen from '../screens/transaksi/bayar_gaji/BayarGajiScreen';
+import KonversiValasScreen from '../screens/transaksi/konversi_valas/KonversiValasScreen';
 
 // TRANSAKSI Section - Pembelian
 import PembelianTambahScreen from '../screens/transaksi/pembelian/PembelianTambahScreen';
@@ -444,6 +445,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="PesanBarang" component={PesanBarangScreen} />
       <Drawer.Screen name="Absensi" component={AbsensiScreen} />
       <Drawer.Screen name="BayarGaji" component={BayarGajiScreen} />
+      <Drawer.Screen name="KonversiValas" component={KonversiValasScreen} />
 
       {/* ECOMMERCE Section - Using Stack Navigators */}
       <Drawer.Screen name="DiskonScreen" component={DiskonScreen} />
