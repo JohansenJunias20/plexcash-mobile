@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -23,7 +23,7 @@ export interface DriveFile {
 }
 
 interface Props {
-  transactionType: "penjualan" | "pembelian" | "ecommerce_pesanan" | "preorder" | "dp_beli";
+  transactionType: "penjualan" | "pembelian" | "ecommerce_pesanan" | "preorder" | "dp_beli" | "jurnal";
   transactionId: number | string | null;
   isGDriveConnected: boolean;
   onPendingFilesChange?: (files: DriveFile[]) => void;
@@ -43,16 +43,23 @@ export default function AttachmentUploader({
   const [linkedFiles, setLinkedFiles] = useState<DriveFile[]>([]);
   const [pendingFiles, setPendingFiles] = useState<DriveFile[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Anti respons usang: daftar lampiran transaksi sebelumnya tidak boleh menimpa transaksi yang baru dibuka
+  const fetchIdRef = useRef(0);
 
   useEffect(() => {
     if (transactionId && transactionId !== 'BARU') {
       fetchAttachments();
     }
+    return () => {
+      fetchIdRef.current += 1;
+    };
   }, [transactionId]);
 
   const fetchAttachments = async () => {
+    const fetchId = ++fetchIdRef.current;
     try {
       const token = await getTokenAuth();
+      if (fetchId !== fetchIdRef.current) return;
       const res = await fetch(
         `${API_BASE_URL}/google-drive/attachments?type=${transactionType}&id=${transactionId}`,
         {
@@ -60,6 +67,7 @@ export default function AttachmentUploader({
         }
       );
       const data = await res.json();
+      if (fetchId !== fetchIdRef.current) return;
       if (data.status) setLinkedFiles(data.data as DriveFile[]);
     } catch (e) {
       console.error("Failed to fetch attachments", e);

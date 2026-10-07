@@ -16,6 +16,8 @@ import { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import { useAuth } from '../../../context/AuthContext';
+import AttachmentUploader from '../../../components/AttachmentUploader';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 
 type RootStackParamList = {
   JurnalRincian: { id: number };
@@ -58,6 +60,8 @@ export default function JurnalRincianScreen() {
   // UI state
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [isGDriveConnected, setIsGDriveConnected] = useState(false);
+  const { begin, isCurrent } = useRequestGuard();
 
   useEffect(() => {
     if (jurnalId) {
@@ -65,10 +69,32 @@ export default function JurnalRincianScreen() {
     }
   }, [jurnalId]);
 
+  // Lampiran jurnal disimpan di Google Drive tenant (sama dengan website)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        const res = await fetch(`${API_BASE_URL}/google-drive/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const driveData = await res.json();
+        if (!cancelled) setIsGDriveConnected(!!driveData.connected);
+      } catch (e) {
+        console.error('Failed to check Google Drive status:', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const loadData = async () => {
+    const requestId = begin();
     try {
       setLoading(true);
       const token = await getTokenAuth();
+      if (!isCurrent(requestId)) return;
       if (!token) {
         Alert.alert('Error', 'Session expired. Please login again.');
         return;
@@ -80,6 +106,7 @@ export default function JurnalRincianScreen() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const jurnalData = await jurnalRes.json();
+      if (!isCurrent(requestId)) return;
 
       // Fetch jurnal details
       const detailRes = await fetch(
@@ -87,6 +114,7 @@ export default function JurnalRincianScreen() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const detailData = await detailRes.json();
+      if (!isCurrent(requestId)) return;
 
       if (jurnalData.status) {
         const jurnal = jurnalData.data[0];
@@ -111,9 +139,9 @@ export default function JurnalRincianScreen() {
       }
     } catch (error) {
       console.error('Load data error:', error);
-      Alert.alert('Error', 'Failed to load data');
+      if (isCurrent(requestId)) Alert.alert('Error', 'Failed to load data');
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) setLoading(false);
     }
   };
 
@@ -449,6 +477,16 @@ export default function JurnalRincianScreen() {
           )}
         </View>
         
+        {/* Lampiran (bukti/nota) — upload langsung tertaut ke jurnal ini */}
+        <View style={styles.card}>
+          <AttachmentUploader
+            key={data.id}
+            transactionType="jurnal"
+            transactionId={data.id || null}
+            isGDriveConnected={isGDriveConnected}
+          />
+        </View>
+
         <View style={{ height: 20 }} />
       </ScrollView>
 

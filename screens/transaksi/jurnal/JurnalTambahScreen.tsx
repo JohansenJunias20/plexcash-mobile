@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import AppDateTimePicker from '../../../components/AppDateTimePicker';
 import SearchBaganAkunModal from '../../../components/pembelian/SearchBaganAkunModal';
+import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 
 interface JurnalRow {
   key: number;
@@ -69,6 +70,30 @@ export default function JurnalTambahScreen() {
   const [rows, setRows] = useState<JurnalRow[]>([]);
   const [pickingIndex, setPickingIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+  const [isGDriveConnected, setIsGDriveConnected] = useState(false);
+  const [pendingAttachments, setPendingAttachments] = useState<DriveFile[]>([]);
+  // Naik setiap jurnal tersimpan agar AttachmentUploader di-remount (daftar lampiran pending-nya kosong lagi)
+  const [uploaderKey, setUploaderKey] = useState(0);
+
+  // Lampiran jurnal disimpan di Google Drive tenant (sama dengan website)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        const res = await fetch(`${API_BASE_URL}/google-drive/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json();
+        if (!cancelled) setIsGDriveConnected(!!data.connected);
+      } catch (e) {
+        console.error('Failed to check Google Drive status:', e);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const totalDebit = rows.reduce((a, r) => a + toNumber(r.debit), 0);
   const totalKredit = rows.reduce((a, r) => a + toNumber(r.kredit), 0);
@@ -98,6 +123,8 @@ export default function JurnalTambahScreen() {
     setTanggal(new Date());
     setKeterangan('');
     setRows([]);
+    setPendingAttachments([]);
+    setUploaderKey((k) => k + 1);
   };
 
   const handleDateChange = (event: any, selected?: Date) => {
@@ -164,7 +191,29 @@ export default function JurnalTambahScreen() {
       const data = await res.json();
 
       if (data.status) {
-        Alert.alert('Sukses', `Berhasil menambah jurnal${data.id ? ` #${data.id}` : ''}`);
+        // Tautkan lampiran yang diupload sebelum jurnal tersimpan (sama dengan website)
+        let lampiranGagal = false;
+        if (data.id && pendingAttachments.length > 0) {
+          try {
+            const linkRes = await fetch(`${API_BASE_URL}/google-drive/link-attachments`, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({ type: 'jurnal', transaction_id: data.id, files: pendingAttachments }),
+            });
+            const linkData = await linkRes.json();
+            lampiranGagal = !linkData.status;
+          } catch {
+            lampiranGagal = true;
+          }
+        }
+        Alert.alert(
+          'Sukses',
+          `Berhasil menambah jurnal${data.id ? ` #${data.id}` : ''}` +
+            (lampiranGagal ? '\n\nNamun lampiran gagal ditautkan. Buka Rincian jurnal lalu upload ulang lampirannya.' : '')
+        );
         resetForm();
       } else {
         Alert.alert('Error', getErrorMessage(data.reason, 'Gagal menyimpan jurnal'));
@@ -285,6 +334,16 @@ export default function JurnalTambahScreen() {
                 Selisih {formatRp(Math.abs(totalDebit - totalKredit))} — debit dan kredit harus sama.
               </Text>
             )}
+          </View>
+
+          <View style={styles.card}>
+            <AttachmentUploader
+              key={uploaderKey}
+              transactionType="jurnal"
+              transactionId={null}
+              isGDriveConnected={isGDriveConnected}
+              onPendingFilesChange={setPendingAttachments}
+            />
           </View>
 
           <TouchableOpacity style={[styles.submitBtn, saving && styles.submitBtnDisabled]} onPress={handleSimpan} disabled={saving}>
