@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 // import * as Application from 'expo-application';
 import ApiService from '../services/api';
 import { API_BASE_URL } from '../services/api';
+import { SCAN_DETAIL_SETTING_KEY } from '../hooks/useScanDetailSetting';
 // import { useAppUpdate } from '../hooks/useAppUpdate';
 // import UpdateModal from '../components/UpdateModal';
 
@@ -81,6 +82,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const [censoredSkus, setCensoredSkus] = useState<string[]>([]);
   const [inputSku, setInputSku] = useState('');
   const [shippingLabelSort, setShippingLabelSort] = useState<'NO_SORT' | 'SKU' | 'SKU_QTY_GROUP'>('NO_SORT');
+  const [tampilDetailScan, setTampilDetailScan] = useState(false);
 
   // Marketplace Settings
   const [marketplacePricingEnabled, setMarketplacePricingEnabled] = useState(false);
@@ -134,6 +136,8 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         setPenerbitanPenjualan(settings.find((s: any) => s.setting === 'penerbitan_penjualan')?.value || null);
         setPengirimanGagal(settings.find((s: any) => s.setting === 'pengirimangagal_mode')?.value || 'OTOMATIS');
         setShippingLabelSort(settings.find((s: any) => s.setting === 'shipping_label_sort_method')?.value || 'NO_SORT');
+        const tampilDetailScanValue = settings.find((s: any) => s.setting === SCAN_DETAIL_SETTING_KEY)?.value;
+        setTampilDetailScan(tampilDetailScanValue === '1' || tampilDetailScanValue === 'true');
 
         // Load Auto Accept
         setAutoAcceptEnabled(settings.find((s: any) => s.setting === 'auto_accept_enabled')?.value === 'true');
@@ -262,6 +266,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       settingsData.penerbitan_penjualan = penerbitanPenjualan;
       settingsData.pengirimangagal_mode = pengirimanGagal;
       settingsData.shipping_label_sort_method = shippingLabelSort;
+      settingsData[SCAN_DETAIL_SETTING_KEY] = tampilDetailScan ? '1' : '0';
       settingsData.auto_accept_enabled = autoAcceptEnabled ? 'true' : 'false';
       settingsData.description_template = descriptionTemplate;
       settingsData.shipping_censor_skus = JSON.stringify(censoredSkus);
@@ -590,6 +595,24 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           <Ionicons name="sync" size={20} color="#fff" />
           <Text style={styles.syncButtonText}>Sync Price Now</Text>
         </TouchableOpacity>
+      </View>
+
+      {/* Detail Barang Scan Out & Packing */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Scan Out & Packing</Text>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.settingLabel}>Tampilkan Detail Barang</Text>
+            <Text style={styles.settingHint}>
+              Setelah scan, tampilkan gambar, nama, varian, SKU, dan qty barang dalam ukuran besar agar tidak salah packing
+            </Text>
+          </View>
+          <Switch
+            value={tampilDetailScan}
+            onValueChange={setTampilDetailScan}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
       </View>
 
       {/* Shipping Label Sort */}

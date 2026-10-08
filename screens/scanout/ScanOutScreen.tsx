@@ -9,6 +9,8 @@ import { useNavigation, DrawerActions, useIsFocused } from '@react-navigation/na
 import ApiService from '../../services/api';
 import { Audio } from 'expo-av';
 import DateTimePicker from '../../components/AppDateTimePicker';
+import ScanItemDetailPanel, { ScanDetail } from '../../components/ScanItemDetailPanel';
+import { useScanDetailSetting } from '../../hooks/useScanDetailSetting';
 
 interface ScannedOrder {
   orderNumber: string;
@@ -28,6 +30,9 @@ export default function ScanOutScreen(): JSX.Element {
   const [pendingScans, setPendingScans] = useState<Set<string>>(new Set()); // Track pending backend requests
   const [manualInput, setManualInput] = useState('');
   const [isCameraActive, setIsCameraActive] = useState(true);
+  // Detail barang (gambar, nama, varian, SKU, qty) paket yang baru di-scan; hanya tampil bila setting aktif.
+  const scanDetailEnabled = useScanDetailSetting();
+  const [scanDetail, setScanDetail] = useState<ScanDetail | null>(null);
   const inputRef = useRef<TextInput>(null);
   const isCooldownRef = useRef(false);
   const isProcessingRef = useRef(false);
@@ -266,6 +271,7 @@ export default function ScanOutScreen(): JSX.Element {
     isProcessingRef.current = true;
     isCooldownRef.current = true;
     setCurrentScan(data);
+    setScanDetail(null); // jangan biarkan detail paket sebelumnya tampil untuk scan yang baru/gagal
 
     // Filter out order numbers (no pesanan), only accept resi (tracking numbers)
     if (isOrderNumber(data)) {
@@ -328,6 +334,7 @@ export default function ScanOutScreen(): JSX.Element {
         };
 
         setScannedOrders(prev => [newOrder, ...prev]);
+        setScanDetail(response.details || null);
 
         // NO ALERT for success - only visual feedback (green card) and haptic
         // Berikan cooldown 1.5 detik agar operator sempat memindahkan kamera ke paket berikutnya
@@ -823,6 +830,9 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
 
           {/* Scanned Orders List */}
           <View style={styles.listContainer}>
+            {scanDetailEnabled && scanDetail ? (
+              <ScanItemDetailPanel detail={scanDetail} onClose={() => setScanDetail(null)} />
+            ) : (<>
             <View style={styles.listHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Ionicons name="list" size={20} color="#111827" />
@@ -851,6 +861,7 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
                 contentContainerStyle={styles.listContent}
               />
             )}
+            </>)}
           </View>
 
           {/* Status Indicator */}

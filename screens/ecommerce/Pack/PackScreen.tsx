@@ -13,6 +13,8 @@ import ApiService, { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import { Audio } from 'expo-av';
 import * as Speech from 'expo-speech';
+import ScanItemDetailPanel, { ScanDetail } from '../../../components/ScanItemDetailPanel';
+import { useScanDetailSetting } from '../../../hooks/useScanDetailSetting';
 
 interface ScannedOrder {
   orderNumber: string;
@@ -55,6 +57,9 @@ export default function PackScreen(): React.JSX.Element {
   const [pendingScans, setPendingScans] = useState<Set<string>>(new Set()); // Track pending backend requests
   const [manualInput, setManualInput] = useState('');
   const [isCameraActive, setIsCameraActive] = useState(true);
+  // Detail barang (gambar, nama, varian, SKU, qty) paket yang baru di-pack; hanya tampil bila setting aktif.
+  const scanDetailEnabled = useScanDetailSetting();
+  const [scanDetail, setScanDetail] = useState<ScanDetail | null>(null);
   const inputRef = useRef<TextInput>(null);
   const isCooldownRef = useRef(false);
   const device = useCameraDevice('back');
@@ -339,6 +344,7 @@ export default function PackScreen(): React.JSX.Element {
     setScanning(false);
     setProcessing(true);
     setCurrentScan(data);
+    setScanDetail(null); // jangan biarkan detail paket sebelumnya tampil untuk scan yang baru/gagal
 
     // Filter out order numbers (no pesanan), only accept resi (tracking numbers)
     if (isOrderNumber(data)) {
@@ -399,6 +405,7 @@ export default function PackScreen(): React.JSX.Element {
         };
 
         setScannedOrders(prev => [newOrder, ...prev]);
+        setScanDetail(response.details || null);
         setCurrentScan(null);
         setProcessing(false);
         setTimeout(() => { setScanning(true); isCooldownRef.current = false; }, 1000);
@@ -782,6 +789,9 @@ export default function PackScreen(): React.JSX.Element {
 
           {/* Scanned Orders List */}
           <View style={styles.listContainer}>
+            {scanDetailEnabled && scanDetail ? (
+              <ScanItemDetailPanel detail={scanDetail} title="Pack Berhasil" onClose={() => setScanDetail(null)} />
+            ) : (<>
             <View style={styles.listHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Ionicons name="cube-outline" size={20} color="#111827" />
@@ -810,6 +820,7 @@ export default function PackScreen(): React.JSX.Element {
                 contentContainerStyle={styles.listContent}
               />
             )}
+            </>)}
           </View>
 
           {/* Status Indicator */}
