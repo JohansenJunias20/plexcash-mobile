@@ -259,11 +259,11 @@ export default function PenarikanScreen() {
     );
     setTotalOmset(sumOmset);
 
-    // 2. Total Bayar: sum of (bayar) of checked transactions with valid id_database + sum of amount of checked other fees without id_database (unprocessed)
+    // 2. Total Bayar: sum of (bayar) of checked transactions with valid id_database + sum of amount of checked other fees (belum maupun telah dibuat)
     const sumBayarTx = selectedTxData.reduce((acc, tx) => acc + (tx.bayar || 0), 0);
 
     const selectedBiayaData = biayaLainnya.filter(
-      (b) => selectedBiaya.has(b.deposit_id) && !b.id_database
+      (b) => selectedBiaya.has(b.deposit_id)
     );
     const sumBayarBiaya = selectedBiayaData.reduce((acc, b) => acc + (b.amount || 0), 0);
 
@@ -841,13 +841,13 @@ export default function PenarikanScreen() {
   // Filters logic based on active tab
   const filteredTransactions = transactions.filter((tx) => {
     if (activeTab === 'belum_dibuat') return !tx.id_database_withdraw;
-    if (activeTab === 'telah_dibuat') return tx.id_database_withdraw !== 0;
+    if (activeTab === 'telah_dibuat') return !!tx.id_database_withdraw;
     return true;
   });
 
   const filteredBiaya = biayaLainnya.filter((b) => {
     if (activeTab === 'belum_dibuat') return !b.id_database;
-    if (activeTab === 'telah_dibuat') return b.id_database !== 0;
+    if (activeTab === 'telah_dibuat') return !!b.id_database;
     return true;
   });
 
