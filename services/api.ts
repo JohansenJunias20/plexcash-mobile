@@ -409,17 +409,28 @@ class ApiService {
         deviceId: deviceId
       });
 
-      const response = await fetch(`${API_BASE_URL}/auth/validate-device`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          authToken: authToken,
-          refreshToken: refreshToken,
-          deviceId: deviceId
-        })
-      });
+      // Dipanggil saat startup dan ditunggu sebelum layar loading hilang. Tanpa timeout, saat offline
+      // (mode pesawat / sinyal buruk) fetch bisa menggantung lama dan app tertahan di splash/loading.
+      // Abort -> masuk catch -> sesi tetap dipertahankan dari penyimpanan lokal.
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE_URL}/auth/validate-device`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            authToken: authToken,
+            refreshToken: refreshToken,
+            deviceId: deviceId
+          }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       console.log('📡 [VALIDATE] Response status:', response.status);
       console.log('📡 [VALIDATE] Response statusText:', response.statusText);
