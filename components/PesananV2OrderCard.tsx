@@ -25,6 +25,7 @@ const getStatusColor = (status: string) => {
         case 'SAMPAI TUJUAN': return '#10B981';
         case 'SELESAI': return '#059669';
         case 'PEMBATALAN': case 'DIBATALKAN': return '#EF4444';
+        case 'PENGIRIMAN GAGAL': return '#DC2626';
         case 'DIRETUR': case 'TELAH DIRETUR': return '#F97316';
         default: return '#6B7280';
     }
