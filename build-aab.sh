@@ -177,6 +177,14 @@ rm -rf "$ANDROID_DIR/app/.cxx" || true
 print_info "Cleaning build directory..."
 ./gradlew clean || true
 
+# WAJIB hapus app.manifest embedded expo-updates yang di-generate gradle. `gradlew clean || true` bisa
+# gagal diam-diam (file terkunci di Windows) sehingga app.manifest lama (id & commitTime basi, pernah
+# tertahan sejak 27 Sep) dipakai ulang di semua AAB berikutnya. Akibatnya device yang sudah punya update
+# dengan id yang sama tapi runtimeVersion lama (1.0.8) tidak menemukan update yang bisa dijalankan
+# ("No launchable update was found") lalu crash <1 detik saat start. Hapus agar id/commitTime dibuat ulang.
+print_info "Removing generated expo-updates manifest..."
+rm -rf "$ANDROID_DIR/app/build/generated/assets" "$ANDROID_DIR/app/build/intermediates/assets" || true
+
 # Remove old AAB file
 if [ -f "$AAB_FILE" ]; then
     print_info "Removing old AAB file..."
