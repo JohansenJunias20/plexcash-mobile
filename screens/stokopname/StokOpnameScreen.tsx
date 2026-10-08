@@ -255,6 +255,15 @@ const StokOpnameScreen = ({ navigation }: any) => {
       return;
     }
 
+    // Keterangan WAJIB diisi per barang (keputusan user, 8 Okt 2026): agar stok opname berikutnya
+    // tahu alasan stok opname sebelumnya (tidak lupa). Jangan jadikan opsional tanpa konfirmasi user.
+    // Aturan yang sama ada di web (StokOpname.tsx) dan backend (Controllers/Transaksi/StokOpname.ts).
+    const tanpaKeterangan = items.filter(item => !String(item.keterangan ?? '').trim());
+    if (tanpaKeterangan.length > 0) {
+      Alert.alert('Error', 'Keterangan wajib diisi untuk setiap barang (alasan stok opname).');
+      return;
+    }
+
     // Only validate qty for non-REPLACE modes
     // In REPLACE mode, qty can be 0 (to set stock to 0)
     if (stockMode !== 'REPLACE') {
@@ -583,12 +592,12 @@ const StokOpnameScreen = ({ navigation }: any) => {
                 </View>
 
                 <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>Keterangan</Text>
+                  <Text style={styles.inputLabel}>Keterangan *</Text>
                   <TextInput
                     style={styles.input}
                     value={item.keterangan}
                     onChangeText={(value) => handleUpdateItem(index, 'keterangan', value)}
-                    placeholder="Catatan (opsional)"
+                    placeholder="Alasan opname (wajib)"
                   />
                 </View>
               </View>
