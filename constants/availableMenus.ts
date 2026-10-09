@@ -23,6 +23,7 @@ export const AVAILABLE_MENUS: MenuItem[] = [
   { id: 'POSKasir', label: 'POS Kasir', subtitle: 'Point of Sale', icon: 'cash-outline', route: 'POSKasir', category: 'POS', accessKey: 'transaksi.penjualan.pos_kasir' },
 
   // MASTER
+  { id: 'Dashboard', label: 'Dashboard', subtitle: 'Widget & Monitoring', icon: 'speedometer-outline', route: 'Dashboard', category: 'MASTER', accessKey: 'master.dashboard' },
   { id: 'BarangList', label: 'Barang', subtitle: 'Kelola Items', icon: 'cube-outline', route: 'BarangList', category: 'MASTER', accessKey: 'master.barang' },
   { id: 'SupplierList', label: 'Supplier', subtitle: 'Kelola Supplier', icon: 'briefcase-outline', route: 'SupplierList', category: 'MASTER', accessKey: 'master.supplier' },
   { id: 'CustomerList', label: 'Customer', subtitle: 'Kelola Customer', icon: 'people-outline', route: 'CustomerList', category: 'MASTER', accessKey: 'master.customer' },

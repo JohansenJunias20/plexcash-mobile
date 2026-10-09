@@ -1,12 +1,433 @@
-import React from 'react';
-import PlaceholderScreen from '../../../components/PlaceholderScreen';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation, DrawerActions } from '@react-navigation/native';
+import moment from 'moment';
+import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import DashboardWidgetManager from '../../../components/DashboardWidgetManager';
+import {
+  BUILTIN_IDS,
+  CatalogItem,
+  LayoutItem,
+  WidgetData,
+  configKey,
+  fetchDashboardLayout,
+  fetchWidgetData,
+  saveDashboardLayout,
+} from '../../../services/dashboardWidgets';
 
-export default function DashboardScreen() {
+type IconName = keyof typeof Ionicons.glyphMap;
+
+// Warna & ikon tiap widget monitoring (selaras dengan versi web)
+const ACCENT: Record<string, { color: string; icon: IconName }> = {
+  batal_sudah_cetak: { color: '#EF4444', icon: 'warning-outline' },
+  scanout_tidak_dikirim: { color: '#F97316', icon: 'car-outline' },
+  belum_dikemas: { color: '#CA8A04', icon: 'cube-outline' },
+  laba_minus: { color: '#DC2626', icon: 'trending-down-outline' },
+  laba_tipis: { color: '#D97706', icon: 'cash-outline' },
+  retur_sampai_seller: { color: '#0284C7', icon: 'return-down-back-outline' },
+  retur_refund_menunggu: { color: '#7C3AED', icon: 'card-outline' },
+  cetak_berulang: { color: '#0D9488', icon: 'print-outline' },
+};
+
+// Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
+const BUILTIN: Record<string, { stat: string; title: string; subtitle: string; icon: IconName; color: string; route?: string; pick: (d: any) => string }> = {
+  pesanan_online: { stat: 'pesanan', title: 'Pesanan Online', subtitle: 'Pesanan masuk hari ini', icon: 'cart-outline', color: '#4F46E5', route: 'PesananV2', pick: (d) => Number(d.totalPenjualanHariIni || 0).toLocaleString('id-ID') },
+  scanout_progress: { stat: 'scanout', title: 'Scanout Progress', subtitle: 'Pesanan discan vs dicetak hari ini', icon: 'scan-outline', color: '#059669', route: 'ScanOut', pick: (d) => `${d.scanoutProgress?.scanned ?? 0}/${d.scanoutProgress?.total ?? 0}` },
+  belum_bind: { stat: 'bind', title: 'Belum Bind', subtitle: 'Item perlu di-bind ke master barang', icon: 'link-outline', color: '#D97706', route: 'ImportBarang', pick: (d) => Number(d.belumBind || 0).toLocaleString('id-ID') },
+  belum_upload: { stat: 'upload', title: 'Belum Upload', subtitle: 'Barang menunggu upload ke marketplace', icon: 'cloud-upload-outline', color: '#2563EB', route: 'UploadScreen', pick: (d) => Number(d.belumUpload || 0).toLocaleString('id-ID') },
+};
+
+// ─── Kartu widget bawaan (angka tunggal) ─────────────────────────────────────────────────────────────
+function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; refreshKey: number; onPress?: () => void }) {
+  const def = BUILTIN[widgetId];
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const [value, setValue] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const id = begin();
+    setLoading(true);
+    setError(null);
+    setValue(null);
+    try {
+      const today = moment().format('YYYY-MM-DD');
+      const res = await ApiService.authenticatedRequest(`/get/dashboard/stats?stat=${def.stat}&start=${today}&end=${today}`);
+      if (!isCurrent(id)) return;
+      if (res?.status) setValue(def.pick(res.data));
+      else setError(res?.reason || res?.message || 'Gagal memuat');
+    } catch (e: any) {
+      if (!isCurrent(id)) return;
+      setError(e?.message || 'Gagal memuat');
+    } finally {
+      if (isCurrent(id)) setLoading(false);
+    }
+  }, [def, begin, isCurrent]);
+
+  useEffect(() => {
+    load();
+    return () => invalidate();
+  }, [load, refreshKey, invalidate]);
+
   return (
-    <PlaceholderScreen
-      title="Dashboard"
-      subtitle="dashboard"
-      icon="document-outline"
-    />
+    <TouchableOpacity activeOpacity={0.85} onPress={onPress} disabled={!onPress} style={[styles.card, { borderLeftColor: def.color }]}>
+      <View style={styles.cardHead}>
+        <View style={[styles.iconWrap, { backgroundColor: def.color + '18' }]}>
+          <Ionicons name={def.icon} size={20} color={def.color} />
+        </View>
+        <Text style={styles.cardTitle}>{def.title}</Text>
+        {onPress ? <Ionicons name="chevron-forward" size={18} color="#9CA3AF" /> : null}
+      </View>
+      {loading ? (
+        <ActivityIndicator style={{ alignSelf: 'flex-start', marginTop: 10 }} color={def.color} />
+      ) : error ? (
+        <Text style={styles.errText}>{error}</Text>
+      ) : (
+        <Text style={[styles.bigNumber, { color: def.color }]}>{value}</Text>
+      )}
+      <Text style={styles.subText}>{def.subtitle}</Text>
+    </TouchableOpacity>
   );
 }
+
+// ─── Kartu peringatan toko (token mendekati kedaluwarsa) ─────────────────────────────────────────────
+function daysLeft(date?: string | null): number | null {
+  if (!date) return null;
+  const t = new Date(date).getTime();
+  if (isNaN(t)) return null;
+  return Math.ceil((t - Date.now()) / (1000 * 3600 * 24));
+}
+
+function StoreAlertCard({ refreshKey }: { refreshKey: number }) {
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const [rows, setRows] = useState<{ name: string; platform: string; level: 'error' | 'warning'; text: string }[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const id = begin();
+    setLoading(true);
+    setError(null);
+    setRows(null);
+    try {
+      const res = await ApiService.authenticatedRequest('/get/dashboard/stats?stat=expired');
+      if (!isCurrent(id)) return;
+      if (!res?.status) {
+        setError(res?.reason || res?.message || 'Gagal memuat');
+        return;
+      }
+      const list: any[] = res.data?.tokoExpired || [];
+      const out: { name: string; platform: string; level: 'error' | 'warning'; text: string }[] = [];
+      for (const t of list) {
+        const main = daysLeft(t.expired_date);
+        const chat = t.has_chat ? daysLeft(t.chat_expired_date) : null;
+        const ads = t.has_ads ? daysLeft(t.ads_expired_date) : null;
+        if (t.status === 'EXPIRED' || t.status === 'REMOVED') {
+          out.push({ name: t.name, platform: t.platform, level: 'error', text: t.status === 'REMOVED' ? 'Terputus (Removed)' : 'Terputus (Expired)' });
+        } else if (!t.authenticate_time) {
+          out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Belum terkoneksi' });
+        } else if (main !== null && main <= 0) {
+          out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Expired' });
+        } else if (main !== null && main <= 30) {
+          out.push({ name: t.name, platform: t.platform, level: 'warning', text: `Segera kadaluarsa (sisa ${main} hari)` });
+        } else if (chat !== null && chat <= 30) {
+          out.push({ name: t.name, platform: t.platform, level: chat <= 0 ? 'error' : 'warning', text: chat <= 0 ? 'Chat: Expired' : `Chat: sisa ${chat} hari` });
+        } else if (ads !== null && ads <= 30) {
+          out.push({ name: t.name, platform: t.platform, level: ads <= 0 ? 'error' : 'warning', text: ads <= 0 ? 'Ads: Expired' : `Ads: sisa ${ads} hari` });
+        }
+      }
+      out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
+      setRows(out);
+      setTotal(list.length);
+    } catch (e: any) {
+      if (!isCurrent(id)) return;
+      setError(e?.message || 'Gagal memuat');
+    } finally {
+      if (isCurrent(id)) setLoading(false);
+    }
+  }, [begin, isCurrent]);
+
+  useEffect(() => {
+    load();
+    return () => invalidate();
+  }, [load, refreshKey, invalidate]);
+
+  const hasError = !!rows?.some((r) => r.level === 'error');
+  const color = rows && rows.length > 0 ? (hasError ? '#DC2626' : '#D97706') : '#059669';
+
+  return (
+    <View style={[styles.card, { borderLeftColor: color }]}>
+      <View style={styles.cardHead}>
+        <View style={[styles.iconWrap, { backgroundColor: color + '18' }]}>
+          <Ionicons name="storefront-outline" size={20} color={color} />
+        </View>
+        <Text style={styles.cardTitle}>Peringatan Toko</Text>
+      </View>
+      {loading ? (
+        <ActivityIndicator style={{ alignSelf: 'flex-start', marginTop: 10 }} color={color} />
+      ) : error ? (
+        <Text style={styles.errText}>{error}</Text>
+      ) : rows && rows.length === 0 ? (
+        <Text style={styles.subText}>Semua {total} toko aman.</Text>
+      ) : (
+        <View style={{ marginTop: 8 }}>
+          {(rows || []).map((r, i) => (
+            <View key={`${r.name}-${i}`} style={styles.alertRow}>
+              <View style={[styles.dot, { backgroundColor: r.level === 'error' ? '#EF4444' : '#F59E0B' }]} />
+              <Text style={styles.alertText} numberOfLines={2}>
+                <Text style={{ fontWeight: '700' }}>{r.name}</Text> ({r.platform}) · {r.text}
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+// ─── Kartu widget monitoring ─────────────────────────────────────────────────────────────────────────
+function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem; config: Record<string, any>; refreshKey: number; onOpen: (bucket: string, label: string) => void }) {
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const [data, setData] = useState<WidgetData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const cfgKey = configKey(config);
+  const accent = ACCENT[def.id] || { color: '#4F46E5', icon: 'alert-circle-outline' as IconName };
+
+  const load = useCallback(async () => {
+    const id = begin(); // permintaan terbaru; respons lama diabaikan
+    setLoading(true);
+    setError(null);
+    setData(null); // jangan tampilkan angka konfigurasi sebelumnya
+    try {
+      const d = await fetchWidgetData(def.id, JSON.parse(cfgKey));
+      if (!isCurrent(id)) return;
+      setData(d);
+    } catch (e: any) {
+      if (!isCurrent(id)) return;
+      setError(e?.message || 'Gagal memuat');
+    } finally {
+      if (isCurrent(id)) setLoading(false);
+    }
+  }, [def.id, cfgKey, begin, isCurrent]);
+
+  useEffect(() => {
+    load();
+    return () => invalidate();
+  }, [load, refreshKey, invalidate]);
+
+  const total = data?.total ?? 0;
+  const notes: string[] = [];
+  if (data?.info) notes.push(data.info);
+  if ((data?.meta?.estimasi || 0) > 0) notes.push(`${data!.meta!.estimasi} pesanan dihitung dengan estimasi potongan`);
+  if ((data?.meta?.tanpa_estimasi || 0) > 0) notes.push(`${data!.meta!.tanpa_estimasi} pesanan dilewati (belum ada dasar potongan)`);
+
+  return (
+    <View style={[styles.card, { borderLeftColor: accent.color }]}>
+      <View style={styles.cardHead}>
+        <View style={[styles.iconWrap, { backgroundColor: accent.color + '18' }]}>
+          <Ionicons name={accent.icon} size={20} color={accent.color} />
+        </View>
+        <Text style={styles.cardTitle} numberOfLines={2}>{def.title}</Text>
+        <TouchableOpacity onPress={load} disabled={loading} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <Ionicons name="refresh" size={18} color={loading ? '#D1D5DB' : '#6B7280'} />
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator style={{ alignSelf: 'flex-start', marginTop: 10 }} color={accent.color} />
+      ) : error ? (
+        <Text style={styles.errText}>{error}</Text>
+      ) : (
+        <>
+          <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')}>
+            <Text style={[styles.bigNumber, { color: total > 0 ? accent.color : '#9CA3AF' }]}>{total.toLocaleString('id-ID')}</Text>
+          </TouchableOpacity>
+          <View style={styles.chips}>
+            {(data?.buckets || []).map((b) => {
+              const active = !b.pending && (b.count || 0) > 0;
+              return (
+                <TouchableOpacity
+                  key={b.key}
+                  disabled={!active}
+                  onPress={() => onOpen(b.key, b.label)}
+                  style={[styles.chip, { backgroundColor: active ? accent.color + '18' : '#F3F4F6' }]}
+                >
+                  <Text style={[styles.chipText, { color: active ? accent.color : '#6B7280' }]}>
+                    {b.pending ? `${b.label}: ${b.note || 'menunggu'}` : `${b.label}: ${(b.count || 0).toLocaleString('id-ID')}`}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {notes.length > 0 && <Text style={styles.noteText}>{notes.join(' · ')}</Text>}
+        </>
+      )}
+    </View>
+  );
+}
+
+// ─── Layar Dashboard ─────────────────────────────────────────────────────────────────────────────────
+export default function DashboardScreen() {
+  const navigation = useNavigation<any>();
+  const [layout, setLayout] = useState<LayoutItem[]>([]);
+  const [catalog, setCatalog] = useState<CatalogItem[]>([]);
+  const [persisted, setPersisted] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [managerOpen, setManagerOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const { begin, isCurrent } = useRequestGuard();
+
+  const loadLayout = useCallback(async () => {
+    const id = begin();
+    try {
+      const r = await fetchDashboardLayout();
+      if (!isCurrent(id)) return;
+      setLayout(r.layout);
+      setCatalog(r.catalog);
+      setPersisted(r.persisted);
+      setError(null);
+    } catch (e: any) {
+      if (!isCurrent(id)) return;
+      // Gagal memuat: pakai susunan bawaan supaya layar tetap berfungsi
+      setLayout((prev) => (prev.length > 0 ? prev : BUILTIN_IDS.map((wid) => ({ id: wid, config: {} }))));
+      setError(e?.message || 'Gagal memuat susunan widget');
+    } finally {
+      if (isCurrent(id)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [begin, isCurrent]);
+
+  useEffect(() => {
+    loadLayout();
+  }, [loadLayout]);
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    setRefreshKey((k) => k + 1);
+    loadLayout();
+  };
+
+  const visible = useMemo(
+    () =>
+      layout.filter((l) => {
+        const def = catalog.find((c) => c.id === l.id);
+        return def ? def.platforms.includes('mobile') : BUILTIN_IDS.includes(l.id);
+      }),
+    [layout, catalog]
+  );
+
+  const onSave = async (items: LayoutItem[]) => {
+    const r = await saveDashboardLayout(items);
+    if (r.ok && r.layout) {
+      setLayout(r.layout);
+      setManagerOpen(false);
+    }
+    return { ok: r.ok, reason: r.reason };
+  };
+
+  const openDetail = (def: CatalogItem, config: Record<string, any>, bucket: string, bucketLabel: string) => {
+    navigation.navigate('WidgetDetail', { widgetId: def.id, title: def.title, kind: def.kind, bucket, bucketLabel, config });
+  };
+
+  const renderWidget = (item: LayoutItem) => {
+    if (BUILTIN[item.id]) {
+      const route = BUILTIN[item.id].route;
+      return <BuiltinStatCard key={item.id} widgetId={item.id} refreshKey={refreshKey} onPress={route ? () => navigation.navigate(route) : undefined} />;
+    }
+    if (item.id === 'peringatan_toko') return <StoreAlertCard key={item.id} refreshKey={refreshKey} />;
+    const def = catalog.find((c) => c.id === item.id);
+    if (!def || def.kind === 'kartu') return null;
+    return <MonitoringCard key={item.id} def={def} config={item.config} refreshKey={refreshKey} onOpen={(b, l) => openDetail(def, item.config, b, l)} />;
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <View style={styles.header}>
+        <TouchableOpacity style={styles.hamburger} onPress={() => navigation.dispatch(DrawerActions.openDrawer())}>
+          <Ionicons name="menu" size={28} color="#D97706" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Dashboard</Text>
+        <TouchableOpacity onPress={() => setManagerOpen(true)} disabled={catalog.length === 0} style={styles.headerBtn}>
+          <Ionicons name="options-outline" size={22} color={catalog.length === 0 ? '#D1D5DB' : '#D97706'} />
+          <Text style={[styles.headerBtnText, catalog.length === 0 && { color: '#D1D5DB' }]}>Atur</Text>
+        </TouchableOpacity>
+      </View>
+
+      {loading ? (
+        <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={styles.content}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#D97706']} />}
+        >
+          {error && (
+            <View style={styles.warn}>
+              <Text style={styles.warnText}>Susunan widget tidak bisa dimuat ({error}). Menampilkan susunan bawaan.</Text>
+              <TouchableOpacity onPress={() => { setLoading(true); loadLayout(); }}><Text style={styles.warnLink}>Coba lagi</Text></TouchableOpacity>
+            </View>
+          )}
+          {visible.length === 0 ? (
+            <View style={styles.emptyBox}>
+              <Text style={styles.emptyTitle}>Belum ada widget terpasang</Text>
+              <Text style={styles.emptySub}>Pasang widget yang kamu butuhkan.</Text>
+              <TouchableOpacity style={styles.emptyBtn} onPress={() => setManagerOpen(true)}><Text style={styles.emptyBtnText}>Atur Widget</Text></TouchableOpacity>
+            </View>
+          ) : (
+            visible.map(renderWidget)
+          )}
+        </ScrollView>
+      )}
+
+      <DashboardWidgetManager
+        visible={managerOpen}
+        catalog={catalog}
+        layout={layout}
+        persisted={persisted}
+        onClose={() => setManagerOpen(false)}
+        onSave={onSave}
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F9FAFB' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  hamburger: { marginRight: 12 },
+  headerTitle: { flex: 1, fontSize: 18, fontWeight: '700', color: '#1F2937' },
+  headerBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  headerBtnText: { color: '#D97706', fontWeight: '700', fontSize: 14 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  content: { padding: 16, paddingBottom: 40, gap: 12 },
+  card: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, borderLeftWidth: 5, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  iconWrap: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { flex: 1, fontSize: 14, fontWeight: '800', color: '#111827' },
+  bigNumber: { fontSize: 34, fontWeight: '900', marginTop: 8 },
+  subText: { fontSize: 12, color: '#6B7280', marginTop: 4 },
+  errText: { color: '#DC2626', fontSize: 13, marginTop: 10 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  chip: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
+  chipText: { fontSize: 12, fontWeight: '700' },
+  noteText: { fontSize: 11, color: '#9CA3AF', marginTop: 8 },
+  alertRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 6 },
+  dot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
+  alertText: { flex: 1, fontSize: 12, color: '#374151' },
+  warn: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A', borderWidth: 1, borderRadius: 10, padding: 12 },
+  warnText: { color: '#92400E', fontSize: 12 },
+  warnLink: { color: '#B45309', fontWeight: '700', marginTop: 6 },
+  emptyBox: { alignItems: 'center', padding: 32, backgroundColor: '#FFF', borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: '#D1D5DB' },
+  emptyTitle: { fontSize: 16, fontWeight: '800', color: '#374151' },
+  emptySub: { fontSize: 13, color: '#6B7280', marginTop: 4 },
+  emptyBtn: { marginTop: 14, backgroundColor: '#D97706', paddingHorizontal: 18, paddingVertical: 10, borderRadius: 10 },
+  emptyBtnText: { color: '#FFF', fontWeight: '700' },
+});

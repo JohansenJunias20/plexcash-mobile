@@ -302,6 +302,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
 
       {/* MASTER Section - only if user has any master access */}
       {hasAnyTrue(a?.master) && <SectionHeader title="MASTER" />}
+      {checkAccess(a?.master?.dashboard) && <DrawerItem label="Dashboard" icon="speedometer" onPress={() => navigation.navigate('Dashboard')} active={currentRoute === 'Dashboard'} badge="NEW" />}
       {checkAccess(a?.master?.barang) && <DrawerItem label="Barang" icon="cube" onPress={() => navigation.navigate('BarangList')} active={currentRoute === 'BarangList'} />}
       {checkAccess(a?.master?.supplier) && <DrawerItem label="Supplier" icon="briefcase" onPress={() => navigation.navigate('SupplierList')} active={currentRoute === 'SupplierList'} />}
       {checkAccess(a?.master?.customer) && <DrawerItem label="Customer" icon="people" onPress={() => navigation.navigate('CustomerList')} active={currentRoute === 'CustomerList'} />}

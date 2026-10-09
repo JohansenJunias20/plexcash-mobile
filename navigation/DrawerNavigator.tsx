@@ -16,6 +16,8 @@ import NewOnlineScreen from '../screens/barang/NewOnlineScreen';
 import POSKasirScreen from '../screens/pos/POSKasirScreen';
 import OrdersListScreen from '../screens/orders/OrdersListScreen';
 import PesananV2Screen from '../screens/ecommerce/PesananV2Screen';
+import DashboardScreen from '../screens/master/Dashboard/DashboardScreen';
+import WidgetDetailScreen from '../screens/master/Dashboard/WidgetDetailScreen';
 import OrderDetailScreen from '../screens/orders/OrderDetailScreen';
 import LabelPreviewScreenBase from '../screens/orders/LabelPreviewScreen';
 import ScanOutScreen from '../screens/scanout/ScanOutScreen';
@@ -130,6 +132,7 @@ const UserStack = createNativeStackNavigator();
 const BundlingStack = createNativeStackNavigator();
 const OrdersStack = createNativeStackNavigator();
 const PesananV2Stack = createNativeStackNavigator();
+const DashboardStack = createNativeStackNavigator();
 const EcommerceChatStack = createNativeStackNavigator();
 const NaikkanProdukStack = createNativeStackNavigator();
 const ProsesOtomatisStack = createNativeStackNavigator();
@@ -240,6 +243,21 @@ const OrdersStackScreen = () => (
     <OrdersStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
     <OrdersStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
   </OrdersStack.Navigator>
+);
+
+// Dashboard widget: daftar detail memakai kartu & halaman rincian pesanan yang sama dengan Pesanan V2
+const DashboardStackScreen = () => (
+  <DashboardStack.Navigator
+    screenOptions={{
+      headerShown: false,
+    }}
+  >
+    <DashboardStack.Screen name="DashboardMain" component={DashboardScreen} />
+    <DashboardStack.Screen name="WidgetDetail" component={WidgetDetailScreen} />
+    <DashboardStack.Screen name="OrderDetail" component={OrderDetailScreen} />
+    <DashboardStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
+    <DashboardStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
+  </DashboardStack.Navigator>
 );
 
 const PesananV2StackScreen = () => (
@@ -398,6 +416,7 @@ const DrawerNavigatorContent = () => {
     >
       {/* Home */}
       <Drawer.Screen name="Main" component={MainScreen} />
+      <Drawer.Screen name="Dashboard" component={DashboardStackScreen} />
 
       {/* AI Assist */}
       <Drawer.Screen name="AIAssist" component={AIAssistScreen} />

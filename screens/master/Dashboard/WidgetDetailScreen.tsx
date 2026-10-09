@@ -1,0 +1,244 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import moment from 'moment';
+import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
+
+const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.round(Number(n || 0))).toLocaleString('id-ID')}`;
+const fmt = (s: any) => (s ? moment(String(s).replace(' ', 'T')).format('DD MMM HH:mm') : '-');
+
+// Sama dengan layar Pesanan V2: samakan flag cetak/scan dari berbagai format respons
+function normalizeOrderFlags(rd: any) {
+  const isScanned = (!!rd.scanned && rd.scanned !== '0' && String(rd.scanned).toLowerCase() !== 'false') || !!rd.scan_timestamp;
+  const isPrinted = (!!rd.print && rd.print !== '0' && String(rd.print).toLowerCase() !== 'false') || !!rd.print_timestamp;
+  const isPacked = (!!rd.packed && rd.packed !== '0' && String(rd.packed).toLowerCase() !== 'false') || !!rd.pack_timestamp;
+  return { ...rd, print: isPrinted, scanned: isScanned, packed: isPacked };
+}
+
+function buildVariasiMap(items?: any[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const it of items || []) {
+    const v = [it?.nama_variasi, it?.nama_variasi2].filter(Boolean).join(' / ');
+    if (!v) continue;
+    if (it.sku) map[`sku:${it.sku}`] = v;
+    if (it.id_online) map[`id:${it.id_online}`] = v;
+  }
+  return map;
+}
+
+/** Ringkasan khusus widget (laba, jumlah cetak, waktu scan, dll) yang ditampilkan di atas kartu pesanan. */
+function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
+  let color = '#6B7280';
+  let text = '';
+  if (widgetId === 'laba_minus' || widgetId === 'laba_tipis') {
+    color = row.laba < 0 ? '#DC2626' : '#D97706';
+    text = `Laba ${rupiah(row.laba)}${row.estimasi ? ' (est.)' : ''} · Dana ${rupiah(row.bayar)} · HPP ${rupiah(row.hpp)}${row.hpp_lengkap ? '' : ' *'}`;
+  } else if (widgetId === 'batal_sudah_cetak' || widgetId === 'cetak_berulang') {
+    color = widgetId === 'batal_sudah_cetak' ? '#DC2626' : '#0D9488';
+    text = `Dicetak ${row.print_count}x · terakhir ${fmt(row.last_print)}`;
+  } else if (widgetId === 'scanout_tidak_dikirim') {
+    color = '#EA580C';
+    text = `Scanout ${fmt(row.scan_time)} · status masih ${row.status}`;
+  } else if (widgetId === 'belum_dikemas') {
+    color = '#A16207';
+    text = `Harus dikemas ${moment(row.due_date).format('DD MMM')} · ${row.printed ? `sudah dicetak (${row.print_count}x)` : 'belum dicetak'}${row.kilat ? ' · Kilat' : ''}`;
+  }
+  if (!text) return null;
+  return (
+    <View style={[styles.strip, { backgroundColor: color + '14', borderColor: color + '55' }]}>
+      <Text style={[styles.stripText, { color }]}>{text}</Text>
+      {row.estimasi ? <Text style={styles.stripNote}>Estimasi potongan marketplace {row.fee_pct}% (dana belum cair)</Text> : null}
+    </View>
+  );
+}
+
+function ReturCard({ row }: { row: any }) {
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={styles.returId}>{row.id_online}</Text>
+        {row.platform ? <Text style={styles.returPlat}>{row.platform}</Text> : null}
+      </View>
+      <Text style={styles.returLine}>{row.shop_name || '-'}</Text>
+      <Text style={styles.returLine}>No. Retur: {row.id_retur || '-'}</Text>
+      <Text style={styles.returLine}>{row.solution}</Text>
+      <Text style={styles.returLine}>Status marketplace: {row.status || '-'}</Text>
+      <Text style={styles.returLine}>Update retur: {fmt(row.update_time)}</Text>
+      {row.no_resi ? <Text style={styles.returLine}>Resi: {row.no_resi}{row.nama_kurir ? ` (${row.nama_kurir})` : ''}</Text> : null}
+    </View>
+  );
+}
+
+export default function WidgetDetailScreen() {
+  const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const { widgetId, title, kind, bucket, bucketLabel, config } = route.params || {};
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+
+  const [rows, setRows] = useState<any[]>([]);
+  const [orders, setOrders] = useState<Record<string, any>>({});
+  const [total, setTotal] = useState(0);
+  const [truncated, setTruncated] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const id = begin();
+    setError(null);
+    try {
+      const detail = await fetchWidgetDetail(widgetId, bucket, config || {});
+      if (!isCurrent(id)) return;
+      setRows(detail.rows);
+      setTotal(detail.total);
+      setTruncated(detail.truncated);
+      setOrders({});
+      if (detail.kind === 'order' && detail.id_onlines.length > 0) {
+        // Data lengkap pesanan (format sama dengan Pesanan V2) supaya kartu & halaman rincian identik
+        try {
+          const full = await fetchOrdersByIds(detail.id_onlines);
+          if (!isCurrent(id)) return;
+          const map: Record<string, any> = {};
+          for (const o of full) map[o.id_online] = normalizeOrderFlags(o);
+          setOrders(map);
+        } catch {
+          /* tanpa data lengkap, daftar tetap tampil dengan kartu ringkas */
+        }
+      }
+    } catch (e: any) {
+      if (!isCurrent(id)) return;
+      setError(e?.message || 'Gagal memuat detail');
+    } finally {
+      if (isCurrent(id)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [widgetId, bucket, config, begin, isCurrent]);
+
+  useEffect(() => {
+    load();
+    return () => invalidate();
+  }, [load, invalidate]);
+
+  const openOrder = (item: any) => {
+    navigation.navigate('OrderDetail', {
+      id: item.isBookingOrder ? item.order_sn || item.booking_sn || item.id_online : item.id_online,
+      id_ecommerce: item.ecommerce_id,
+      scan_timestamp: item.scan_timestamp,
+      print: item.print,
+      print_timestamp: item.print_timestamp,
+      scanned: item.scanned,
+      packed: item.packed,
+      pack_timestamp: item.pack_timestamp,
+      booking_sn: item.isBookingOrder ? item.booking_sn : undefined,
+      buyer_username: item.buyer_username,
+      buyer_id: item.buyer_id,
+      platform: item.platform,
+      ecommerce_name: item.ecommerce_name,
+      shop_id: item.shop_id || item.id_toko,
+      order_status: item.status,
+      has_penjualan: item.has_penjualan,
+      has_retur: item.has_retur || item.retur,
+      source: 'pesanan_v2',
+      payment_method: item.payment_method,
+      variasi_map: buildVariasiMap(item.items),
+      kilat_order_data: item.isBookingOrder
+        ? {
+            buyer_username: item.buyer_username,
+            buyer_city: item.buyer_city,
+            nama_kurir: item.nama_kurir,
+            no_resi: item.no_resi,
+            tanggal_order: item.tanggal_order,
+            total_harga: item.total_harga,
+            ecommerce_name: item.ecommerce_name,
+            platform: item.platform,
+            status: item.status,
+            items: (item.items || []).map((it: any) => ({ sku: it.sku || '-', nama: it.nama || it.name || '-', qty: it.qty || 1, harga_jual: it.harga_jual || it.price || 0 })),
+          }
+        : undefined,
+    });
+  };
+
+  const subtitle = useMemo(
+    () => `${bucket === 'all' ? 'Semua tanggal' : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
+    [bucket, bucketLabel, loading, total]
+  );
+
+  const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'retur') return <ReturCard row={item} />;
+    const full = orders[item.id_online];
+    return (
+      <View style={{ marginBottom: 12 }}>
+        <ExtraStrip widgetId={widgetId} row={item} />
+        {full ? (
+          <PesananV2OrderCard order={full} isSelected={false} onToggleSelect={() => {}} onPress={() => openOrder(full)} />
+        ) : (
+          <View style={styles.fallback}>
+            <Text style={styles.fallbackId}>{item.id_online}</Text>
+            <Text style={styles.fallbackLine}>{item.shop_name} · {item.platform}</Text>
+            <Text style={styles.fallbackLine}>{fmt(item.tanggal_order)} · {item.status}</Text>
+            {item.no_resi ? <Text style={styles.fallbackLine}>Resi: {item.no_resi}</Text> : null}
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={{ marginRight: 12 }}>
+          <Ionicons name="arrow-back" size={26} color="#D97706" />
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.headerTitle} numberOfLines={1}>{title}</Text>
+          <Text style={styles.headerSub}>{subtitle}</Text>
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
+      ) : error ? (
+        <View style={styles.center}>
+          <Text style={{ color: '#DC2626', marginBottom: 12 }}>{error}</Text>
+          <TouchableOpacity onPress={() => { setLoading(true); load(); }}><Text style={{ color: '#B45309', fontWeight: '700' }}>Coba lagi</Text></TouchableOpacity>
+        </View>
+      ) : (
+        <FlatList
+          data={rows}
+          keyExtractor={(it, i) => `${it.id_online}-${it.id_retur || ''}-${i}`}
+          renderItem={renderItem}
+          contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
+          ListEmptyComponent={<Text style={styles.empty}>Tidak ada data.</Text>}
+          ListFooterComponent={truncated ? <Text style={styles.empty}>Hanya {rows.length} data pertama dari {total} yang ditampilkan.</Text> : null}
+        />
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#F9FAFB' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: '#1F2937' },
+  headerSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  empty: { textAlign: 'center', color: '#9CA3AF', marginTop: 24, fontSize: 13 },
+  strip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, marginBottom: 6 },
+  stripText: { fontSize: 12, fontWeight: '700' },
+  stripNote: { fontSize: 11, color: '#92400E', marginTop: 2 },
+  fallback: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB' },
+  fallbackId: { fontWeight: '700', color: '#111827' },
+  fallbackLine: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  returCard: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB', marginBottom: 12 },
+  returHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  returId: { fontWeight: '800', color: '#111827' },
+  returPlat: { fontSize: 11, color: '#6B7280', backgroundColor: '#F3F4F6', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
+  returLine: { fontSize: 12, color: '#4B5563', marginTop: 3 },
+});
