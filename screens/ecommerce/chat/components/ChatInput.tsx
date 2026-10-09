@@ -22,6 +22,7 @@ import { expandShortcuts } from '../../../../services/ecommerce/chatTemplateServ
 const ChatInput: React.FC<IChatInputProps> = ({
   onSendText,
   onSendImage,
+  onSendVideo,
   onSendMultipleImages,
   onToggleOrderList,
   onToggleProductList,
@@ -281,14 +282,51 @@ const ChatInput: React.FC<IChatInputProps> = ({
   };
 
   /**
+   * Pilih video dari galeri lalu kirim (maks 1 video, durasi dibatasi 60 detik)
+   */
+  const handlePickVideo = async () => {
+    if (sending || disabled || !onSendVideo) return;
+
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Izin diperlukan', 'Izinkan akses ke galeri untuk memilih video');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+        allowsMultipleSelection: false,
+        videoMaxDuration: 60,
+        // Kompres saat diekspor agar ukuran file di bawah batas marketplace
+        videoExportPreset: ImagePicker.VideoExportPreset.MediumQuality,
+      });
+
+      if (!result.canceled && result.assets && result.assets[0]) {
+        setSending(true);
+        await onSendVideo(result.assets[0].uri);
+      }
+    } catch (error: any) {
+      console.error('Error sending video:', error);
+      Alert.alert('Gagal kirim video', error.message || 'Video gagal dikirim');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /**
    * Show image picker options
    */
   const handleImageOptions = () => {
-    Alert.alert('Send Image', 'Choose an option', [
+    const buttons: any[] = [
       { text: 'Take Photo', onPress: handleTakePhoto },
       { text: 'Choose from Gallery', onPress: handlePickImage },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    ];
+    if (onSendVideo) {
+      buttons.push({ text: 'Kirim Video dari Galeri', onPress: handlePickVideo });
+    }
+    buttons.push({ text: 'Cancel', style: 'cancel' });
+    Alert.alert(onSendVideo ? 'Kirim Foto / Video' : 'Send Image', 'Choose an option', buttons);
   };
 
   return (

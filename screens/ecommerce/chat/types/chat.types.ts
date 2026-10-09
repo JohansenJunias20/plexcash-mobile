@@ -82,6 +82,8 @@ export interface ISendChatResponse {
   status: boolean;
   data?: any;
   reason?: string;
+  videoUrl?: string; // Hanya untuk pengiriman video
+  localOnly?: boolean; // true = video hanya tersimpan di server, tidak diteruskan ke marketplace
 }
 
 // ============================================
@@ -196,6 +198,7 @@ export interface IChatMessageProps {
 export interface IChatInputProps {
   onSendText: (text: string) => void;
   onSendImage: (imageUri: string) => void;
+  onSendVideo?: (videoUri: string) => Promise<void> | void; // Optional: kirim video dari galeri
   onSendMultipleImages?: (imageUris: string[]) => void; // Optional: for multiple image selection
   onToggleOrderList?: () => void; // Optional: toggle order list panel
   onToggleProductList?: () => void; // Optional: toggle product list panel
@@ -247,6 +250,7 @@ export interface IUseChatMessagesReturn {
   error: string | null;
   sendMessage: (text: string) => Promise<void>;
   sendImage: (imageUri: string) => Promise<void>;
+  sendVideo: (videoUri: string) => Promise<{ localOnly: boolean }>;
   sendProduct: (productId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }

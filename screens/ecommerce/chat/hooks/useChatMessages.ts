@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import * as ImagePicker from 'expo-image-picker';
+import { File } from 'expo-file-system';
 import ApiService from '../../../../services/api';
 import {
   IChatDetail,
@@ -7,6 +8,9 @@ import {
   ISendChatResponse,
   IUseChatMessagesReturn,
 } from '../types/chat.types';
+
+// Batas ukuran video chat (Shopee media space menolak video > 30 MB)
+const MAX_VIDEO_BYTES = 30 * 1024 * 1024;
 
 /**
  * Custom hook for managing chat messages
@@ -298,6 +302,48 @@ export const useChatMessages = (
   );
 
   /**
+   * Send video message.
+   * Video dikirim sebagai base64 ke endpoint yang sama dengan website; server yang mengunggah ke marketplace.
+   * Shopee tidak mengizinkan pesan video penjual, jadi yang tampil ke pembeli: thumbnail + teks (sama seperti website).
+   */
+  const sendVideo = useCallback(
+    async (videoUri: string): Promise<{ localOnly: boolean }> => {
+      if (!buyerId) {
+        throw new Error('ID pembeli tidak ditemukan, video tidak bisa dikirim dari percakapan ini');
+      }
+
+      const file = new File(videoUri);
+      const size = file.size || 0;
+      if (size > MAX_VIDEO_BYTES) {
+        const mb = (size / (1024 * 1024)).toFixed(1);
+        throw new Error(`Ukuran video ${mb} MB melebihi batas 30 MB. Pilih video yang lebih pendek.`);
+      }
+
+      const content = `data:video/mp4;base64,${file.base64()}`;
+
+      const data: ISendChatResponse = await ApiService.authenticatedRequest(
+        `/ecommerce/chat/reply?id_ecommerce=${idEcommerce}&msg_id=${msgId}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content, type: 'video', to: buyerId }),
+        }
+      );
+
+      if (!data.status) {
+        const reason: any = data.reason;
+        const errorMsg =
+          typeof reason === 'string' ? reason : reason ? JSON.stringify(reason) : 'Gagal mengirim video';
+        throw new Error(errorMsg);
+      }
+
+      await fetchMessages();
+      return { localOnly: !!data.localOnly };
+    },
+    [msgId, idEcommerce, buyerId, fetchMessages]
+  );
+
+  /**
    * Send product message
    * @param productId - The product ID to send
    */
@@ -381,6 +427,7 @@ export const useChatMessages = (
     error,
     sendMessage,
     sendImage,
+    sendVideo,
     sendProduct,
     refresh,
   };

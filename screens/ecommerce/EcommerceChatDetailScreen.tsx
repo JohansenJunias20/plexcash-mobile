@@ -72,7 +72,7 @@ export default function EcommerceChatDetailScreen() {
   }, [idEcommerce, resolvedShopName]);
 
   // Use custom hooks - pass buyer.id for Shopee send message
-  const { messages, loading, error, sendMessage, sendImage, sendProduct, refresh } =
+  const { messages, loading, error, sendMessage, sendImage, sendVideo, sendProduct, refresh } =
     useChatMessages(msgId, idEcommerce, buyer?.id ? String(buyer.id) : undefined);
 
   // Template list state & hook
@@ -192,6 +192,25 @@ export default function EcommerceChatDetailScreen() {
   const handleSendImage = async (imageUri: string) => {
     await sendImage(imageUri);
     // Auto-scroll to bottom after sending
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+  };
+
+  // Handle send video
+  const handleSendVideo = async (videoUri: string) => {
+    const { localOnly } = await sendVideo(videoUri);
+    if (localOnly) {
+      Alert.alert(
+        'Video tersimpan',
+        'Marketplace ini belum mendukung pengiriman video lewat chat, jadi video hanya tersimpan di server dan belum diterima pembeli.'
+      );
+    } else {
+      Alert.alert(
+        'Video terkirim',
+        'Video tersimpan sebagai bukti. Karena aturan Shopee, pembeli menerima thumbnail video dan pesan keterangan (bukan file video).'
+      );
+    }
     setTimeout(() => {
       flatListRef.current?.scrollToEnd({ animated: true });
     }, 100);
@@ -572,6 +591,7 @@ export default function EcommerceChatDetailScreen() {
         <ChatInput
           onSendText={handleSendText}
           onSendImage={handleSendImage}
+          onSendVideo={handleSendVideo}
           onToggleOrderList={handleToggleOrderList}
           onToggleProductList={handleToggleProductList}
           onToggleTemplateList={handleToggleTemplateList}
