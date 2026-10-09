@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, Switch, TextInput, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, StyleSheet, Modal, Platform, StatusBar, TouchableOpacity, ScrollView, Switch, TextInput, ActivityIndicator } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CatalogItem, LayoutItem, defaultConfigFor } from '../services/dashboardWidgets';
 
@@ -59,9 +59,14 @@ export default function DashboardWidgetManager({ visible, catalog, layout, persi
     if (!r.ok) setErr(r.reason || 'Gagal menyimpan');
   };
 
+  // SafeAreaView native sering memberi inset 0 di dalam <Modal> iOS, sehingga header (tombol Simpan) tertimpa status bar & tak bisa diketuk.
+  // Pakai inset dari provider root + fallback minimum supaya header selalu berada di bawah status bar.
+  const insets = useSafeAreaInsets();
+  const topInset = Math.max(insets.top, Platform.OS === 'ios' ? 47 : StatusBar.currentHeight || 0);
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={saving ? undefined : onClose}>
-      <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
+      <View style={[styles.container, { paddingTop: topInset, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} disabled={saving} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Ionicons name="close" size={26} color="#4B5563" />
@@ -169,7 +174,7 @@ export default function DashboardWidgetManager({ visible, catalog, layout, persi
             </View>
           ))}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }
