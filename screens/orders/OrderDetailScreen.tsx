@@ -27,7 +27,7 @@ export type OrderDetail = {
   status?: string;
   total_price?: string | number;
   ekspedisi?: string;
-  items?: { sku: string; name: string; qty: number; price?: number; id_online?: string; id_parent?: string; image_url?: string }[];
+  items?: { sku: string; name: string; qty: number; price?: number; id_online?: string; id_parent?: string; image_url?: string; variasi?: string }[];
   orderType?: string;
   booking_sn_ref?: string;
   booking_sn?: string;
@@ -139,7 +139,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     has_retur,
     source,
     payment_method,
+    variasi_map,
   } = route.params;
+
+  // Nama varian: dari daftar Pesanan V2 (per SKU / id_online); kosong bila detail dibuka dari layar lain
+  const getVariasi = (it: { sku?: string; id_online?: string }) =>
+    (it.sku && variasi_map?.[`sku:${it.sku}`]) || (it.id_online && variasi_map?.[`id:${it.id_online}`]) || undefined;
 
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [access, setAccess] = useState<{ actions?: { create?: boolean } } | undefined>();
@@ -1476,6 +1481,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                     <Text style={styles.itemDetailLabel}>Quantity:</Text>
                     <Text style={styles.itemQtyBadge}>×{it.qty}</Text>
                   </View>
+                  {!!getVariasi(it) && (
+                    <View style={styles.itemDetailRow}>
+                      <Text style={styles.itemDetailLabel}>Varian:</Text>
+                      <Text style={styles.itemDetailValue}>{getVariasi(it)}</Text>
+                    </View>
+                  )}
                   {!!getRakName(it) && (
                     <View style={styles.itemDetailRow}>
                       <Text style={styles.itemDetailLabel}>Rak:</Text>

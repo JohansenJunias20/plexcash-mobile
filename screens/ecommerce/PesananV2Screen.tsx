@@ -59,6 +59,18 @@ function normalizeOrderFlags(rd: any) {
     };
 }
 
+// Peta SKU / id_online → "Variasi 1 / Variasi 2" dari item pesanan di daftar Pesanan V2
+function buildVariasiMap(items?: any[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const it of items || []) {
+    const v = [it?.nama_variasi, it?.nama_variasi2].filter(Boolean).join(' / ');
+    if (!v) continue;
+    if (it.sku) map[`sku:${it.sku}`] = v;
+    if (it.id_online) map[`id:${it.id_online}`] = v;
+  }
+  return map;
+}
+
 function deduplicateOrders(list: any[]) {
   const seen = new Set<string>();
   return list.filter(item => {
@@ -97,7 +109,9 @@ export default function PesananV2Screen() {
   const [dateType, setDateType] = useState<'tanggal_order' | 'waktu_proses' | 'tanggal_cetak' | 'tanggal_batal'>('tanggal_order');
   const [filterCetak, setFilterCetak] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const [filterScan, setFilterScan] = useState<'semua' | 'sudah' | 'belum'>('semua');
-  
+  // Sub-filter tab Dikirim: Perjalanan / Sampai Tujuan (backend hanya memakainya di tab DIKIRIM)
+  const [filterPengiriman, setFilterPengiriman] = useState<'semua' | 'perjalanan' | 'sampai'>('semua');
+
   const [dateStart, setDateStart] = useState(moment().subtract(3, 'months').startOf('day').format('YYYY-MM-DDTHH:mm'));
   const [dateEnd, setDateEnd] = useState(moment().endOf('day').format('YYYY-MM-DDTHH:mm'));
   const [orderTypeFilter, setOrderTypeFilter] = useState<'semua' | 'standard' | 'kilat'>('semua');
@@ -209,6 +223,7 @@ export default function PesananV2Screen() {
         platform: effectivePlatform,
         filter_cetak: params?.filter_cetak ?? filterCetak,
         filter_scan: params?.filter_scan ?? filterScan,
+        filter_pengiriman: params?.filter_pengiriman ?? filterPengiriman,
         filter_resep: String(effectiveFilterResep),
     });
 
@@ -271,7 +286,7 @@ export default function PesananV2Screen() {
                 // hanya tampil di tab SIAP DIKIRIM, bukan didobel-tampilkan di PESANAN BARU.
                 if (effectiveStatus === 'PESANAN BARU' && s === 'PESANAN BARU') return true;
                 if (effectiveStatus === 'SIAP DIKIRIM' && s === 'DIPROSES') return true;
-                if (effectiveStatus === 'DIKIRIM' && s === 'PERJALANAN') return true;
+                if (effectiveStatus === 'DIKIRIM' && s === 'PERJALANAN') return (params?.filter_pengiriman ?? filterPengiriman) !== 'sampai';
                 if (effectiveStatus === 'SELESAI' && s === 'SELESAI') return true;
                 if (effectiveStatus === 'DIBATALKAN' && s === 'DIBATALKAN') return true;
                 if (effectiveStatus === 'PEMBATALAN' && s === 'PEMBATALAN') return true;
@@ -399,7 +414,7 @@ export default function PesananV2Screen() {
             setRefreshing(false);
         }
     }
-  }, [currentTab, pagination.page, pagination.per_page, searchTags, searchType, sortMethod, dateType, dateStart, dateEnd, filterCetak, filterScan, selectedEcommerces, hasPenjualan, kurirFilters, platformFilter, filterResep, orderTypeFilter, ecommerceList]);
+  }, [currentTab, pagination.page, pagination.per_page, searchTags, searchType, sortMethod, dateType, dateStart, dateEnd, filterCetak, filterScan, filterPengiriman, selectedEcommerces, hasPenjualan, kurirFilters, platformFilter, filterResep, orderTypeFilter, ecommerceList]);
 
   // Live Sync (matches Web's behavior for syncing Instant/Kilat orders from Marketplace)
   const syncLiveOrders = useCallback(async () => {
@@ -567,6 +582,7 @@ export default function PesananV2Screen() {
           platform: platformFilter,
           filter_cetak: filterCetak,
           filter_scan: filterScan,
+          filter_pengiriman: filterPengiriman,
           filter_resep: String(filterResep),
           skip_counts: 'true',
         });
@@ -1456,6 +1472,8 @@ export default function PesananV2Screen() {
                               has_retur: item.has_retur || item.retur,
                               source: 'pesanan_v2',
                               payment_method: item.payment_method,
+                              // Nama varian per SKU/id_online dari daftar (endpoint detail tidak mengirim varian)
+                              variasi_map: buildVariasiMap(item.items),
                               // Pass cached kilat data so detail screen shows items & shipping without extra API call
                               kilat_order_data: item.isBookingOrder ? {
                                 buyer_username: item.buyer_username,
@@ -1489,8 +1507,8 @@ export default function PesananV2Screen() {
       <PesananV2FilterModal
           visible={filterOpen}
           onClose={() => setFilterOpen(false)}
-          state={{ searchType, sortMethod, dateType, dateStart, dateEnd, orderTypeFilter, hasPenjualan, kurirFilters, platformFilter, filterCetak, filterScan, filterResep, selectedEcommerces }}
-          setters={{ setSearchType, setSortMethod, setDateType, setDateStart, setDateEnd, setOrderTypeFilter, setHasPenjualan, setKurirFilters, setPlatformFilter, setFilterCetak, setFilterScan, setFilterResep, setSelectedEcommerces }}
+          state={{ searchType, sortMethod, dateType, dateStart, dateEnd, orderTypeFilter, hasPenjualan, kurirFilters, platformFilter, filterCetak, filterScan, filterPengiriman, currentTab, filterResep, selectedEcommerces }}
+          setters={{ setSearchType, setSortMethod, setDateType, setDateStart, setDateEnd, setOrderTypeFilter, setHasPenjualan, setKurirFilters, setPlatformFilter, setFilterCetak, setFilterScan, setFilterPengiriman, setFilterResep, setSelectedEcommerces }}
           onApply={() => { setFilterOpen(false); fetchOrders({ page: 1 }); }}
           filterCounts={filterCounts}
           ecommerceList={ecommerceList}

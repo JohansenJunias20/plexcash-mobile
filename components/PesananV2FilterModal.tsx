@@ -13,8 +13,8 @@ interface Props {
 }
 
 export default function PesananV2FilterModal({ visible, onClose, state, setters, onApply, filterCounts, ecommerceList }: Props) {
-    const { searchType, sortMethod, dateType, orderTypeFilter, hasPenjualan, platformFilter, filterCetak, filterScan, filterResep, selectedEcommerces, kurirFilters } = state;
-    const { setSearchType, setSortMethod, setDateType, setOrderTypeFilter, setHasPenjualan, setPlatformFilter, setFilterCetak, setFilterScan, setFilterResep, setSelectedEcommerces, setKurirFilters } = setters;
+    const { searchType, sortMethod, dateType, orderTypeFilter, hasPenjualan, platformFilter, filterCetak, filterScan, filterResep, selectedEcommerces, kurirFilters, filterPengiriman, currentTab } = state;
+    const { setSearchType, setSortMethod, setDateType, setOrderTypeFilter, setHasPenjualan, setPlatformFilter, setFilterCetak, setFilterScan, setFilterResep, setSelectedEcommerces, setKurirFilters, setFilterPengiriman } = setters;
 
 
     const OptionChip = ({ label, selected, onPress }: { label: string, selected: boolean, onPress: () => void }) => (
@@ -59,6 +59,18 @@ export default function PesananV2FilterModal({ visible, onClose, state, setters,
                             <OptionChip label="Standard" selected={orderTypeFilter === 'standard'} onPress={() => setOrderTypeFilter('standard')} />
                             <OptionChip label="Pengiriman Kilat" selected={orderTypeFilter === 'kilat'} onPress={() => setOrderTypeFilter('kilat')} />
                         </View>
+
+                        {/* Status Pengiriman — sub-filter tab Dikirim (sama seperti web) */}
+                        {currentTab === 'DIKIRIM' && (
+                            <>
+                                <Text style={styles.sectionTitle}>Status Pengiriman</Text>
+                                <View style={styles.rowWrap}>
+                                    <OptionChip label="Semua" selected={filterPengiriman === 'semua'} onPress={() => setFilterPengiriman('semua')} />
+                                    <OptionChip label={`Perjalanan (${filterCounts.pengiriman?.perjalanan || 0})`} selected={filterPengiriman === 'perjalanan'} onPress={() => setFilterPengiriman('perjalanan')} />
+                                    <OptionChip label={`Sampai Tujuan (${filterCounts.pengiriman?.sampai || 0})`} selected={filterPengiriman === 'sampai'} onPress={() => setFilterPengiriman('sampai')} />
+                                </View>
+                            </>
+                        )}
 
                         {/* Status Penjualan */}
                         <Text style={styles.sectionTitle}>Status Penjualan (Dibuat)</Text>
@@ -150,6 +162,7 @@ export default function PesananV2FilterModal({ visible, onClose, state, setters,
                             setHasPenjualan('semua');
                             setFilterCetak('semua');
                             setFilterScan('semua');
+                            setFilterPengiriman?.('semua');
                             setFilterResep(false);
                             setSelectedEcommerces([]);
                             setKurirFilters([]);
