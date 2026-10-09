@@ -402,12 +402,13 @@ export default function ReturOnlineScreen() {
         setSelectedRowIds(new Set());
         fetchReturnsData();
       } else {
-        const reasons = res?.reason || [];
+        const reasons: any[] = Array.isArray(res?.reason) ? res.reason : [];
+        const reasonText = (r: any) => (typeof r === 'string' ? r : r?.message || JSON.stringify(r));
         setData2((prev) =>
           prev.map((item) => {
-            const fail = reasons.find((f: any) => f.id === item.id);
+            const fail = reasons.find((f: any) => String(f.id) === String(item.id) || String(f.id) === String(item.id_online));
             if (fail) {
-              return { ...item, error_reason: fail.reason };
+              return { ...item, error_reason: reasonText(fail.reason) };
             }
             if (selectedRows.some((sr) => sr.id === item.id)) {
               return { ...item, approved: true };
@@ -415,7 +416,26 @@ export default function ReturOnlineScreen() {
             return item;
           })
         );
-        Alert.alert('Proses Selesai', 'Beberapa item gagal diproses.');
+        if (reasons.length === 0) {
+          Alert.alert('Gagal', typeof res?.reason === 'string' && res.reason ? res.reason : 'Terjadi kesalahan saat menyetujui pengiriman gagal');
+        } else {
+          // Rincikan per pesanan agar user tahu persis mana yang gagal & kenapa
+          const detail = reasons
+            .map((f: any) => {
+              const row = selectedRows.find((sr) => String(sr.id) === String(f.id) || String(sr.id_online) === String(f.id));
+              const text = reasonText(f.reason);
+              const hint = text.toLowerCase().includes('penjualan belum dibuat')
+                ? ' (pesanan belum tercatat sebagai Penjualan di PlexSeller)'
+                : '';
+              return `• ${row?.id_online || f.id}: ${text}${hint}`;
+            })
+            .join('\n');
+          const okCount = Math.max(0, selectedRows.length - reasons.length);
+          Alert.alert(
+            'Proses Selesai',
+            `Berhasil: ${okCount} pesanan\nGagal: ${reasons.length} pesanan\n\n${detail}`
+          );
+        }
       }
     } catch (e) {
       Alert.alert('Error', 'Terjadi kesalahan saat menyetujui pengiriman gagal');
