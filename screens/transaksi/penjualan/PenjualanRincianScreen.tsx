@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation, RouteProp, NavigationProp, DrawerActions } from '@react-navigation/native';
 import { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
+import { useAuth } from '../../../context/AuthContext';
+import { useAccess } from '../../../context/AccessContext';
 // Note: Using pembelian modals temporarily - will need penjualan-specific modals later
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
@@ -89,6 +91,11 @@ export default function PenjualanRincianScreen() {
   const route = useRoute<PenjualanRincianRouteProp>();
   const navigation = useNavigation<PenjualanRincianNavigationProp>();
   const penjualanId = route.params?.id;
+  const { user } = useAuth();
+  const { access, role } = useAccess();
+  const isAdminRole =
+    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((user as any)?.email) || role === 'admin';
+  const canRetur = isAdminRole || !!(access as any)?.transaksi?.penjualan?.retur;
 
   // Handle back button - navigate back to PenjualanSearch screen
   const handleBack = () => {
@@ -865,6 +872,17 @@ export default function PenjualanRincianScreen() {
           )}
         </TouchableOpacity>
 
+        {/* Retur Penjualan: hanya penjualan offline (tanpa ID Online); pesanan online diretur lewat Retur Online */}
+        {!data.online_id && canRetur && (
+          <TouchableOpacity
+            style={[styles.actionButton, styles.actionButtonRetur]}
+            onPress={() => (navigation as any).navigate('PenjualanRetur', { id_penjualan: data.id })}
+          >
+            <Ionicons name="return-down-back-outline" size={20} color="#fff" />
+            <Text style={styles.actionButtonText}>Retur</Text>
+          </TouchableOpacity>
+        )}
+
         {/* Back Button */}
         <TouchableOpacity
           style={styles.backButtonBottom}
@@ -1256,6 +1274,10 @@ const styles = StyleSheet.create({
   },
   actionButtonPrimary: {
     backgroundColor: '#10b981',
+  },
+  actionButtonRetur: {
+    backgroundColor: '#f59e0b',
+    marginLeft: 8,
   },
   actionButtonText: {
     fontSize: 15,

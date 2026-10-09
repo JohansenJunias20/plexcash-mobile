@@ -12,7 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, DrawerActions } from '@react-navigation/native';
+import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import moment from 'moment';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import { API_BASE_URL } from '../../../services/api';
@@ -83,6 +84,57 @@ export default function PenjualanReturScreen() {
 
   // Submitting state
   const [submitting, setSubmitting] = useState(false);
+
+  // Dibuka dari tombol "Retur" di Rincian Penjualan (offline): langsung ke pilih barang retur penjualan tsb
+  const route = useRoute<any>();
+  const presetPenjualanId: number | undefined = route.params?.id_penjualan;
+  const presetGuard = useRequestGuard();
+  useEffect(() => {
+    if (!presetPenjualanId) return;
+    const requestId = presetGuard.begin();
+    (async () => {
+      try {
+        setShowIntervalPicker(false);
+        setLoadingDetail(true);
+        const token = await getTokenAuth();
+        if (!token) return;
+        const headers = { 'Content-Type': 'application/json', 'Cookie': `authorization=${token}` };
+        const res = await fetch(
+          `${API_BASE_URL}/get/penjualan/condition/and/id:equal:${presetPenjualanId}`,
+          { headers, credentials: 'include' }
+        );
+        const json = await res.json();
+        if (!presetGuard.isCurrent(requestId)) return;
+        const row = json?.data?.[0];
+        if (!json?.status || !row) {
+          Alert.alert('Error', 'Penjualan tidak ditemukan');
+          return;
+        }
+        const custRes = await fetch(
+          `${API_BASE_URL}/get/customer/condition/and/id:equal:${row.id_customer}`,
+          { headers, credentials: 'include' }
+        );
+        const custJson = await custRes.json();
+        if (!presetGuard.isCurrent(requestId)) return;
+        loadDetailPenjualan({
+          id: row.id,
+          tanggal: row.tanggal?.replace(' ', 'T') || '',
+          id_customer: row.id_customer,
+          customer: custJson?.data?.[0]?.nama || 'TUNAI',
+          keterangan: row.keterangan || '',
+          total: row.total || '0',
+          bayar: row.bayar || '0',
+        });
+      } catch (error) {
+        if (!presetGuard.isCurrent(requestId)) return;
+        console.error('Error loading preset penjualan:', error);
+        Alert.alert('Error', 'Gagal memuat data penjualan');
+      } finally {
+        if (presetGuard.isCurrent(requestId)) setLoadingDetail(false);
+      }
+    })();
+    return () => presetGuard.invalidate();
+  }, [presetPenjualanId]);
 
   // Check if user requires PIN for retur penjualan
   useEffect(() => {
@@ -465,6 +517,11 @@ export default function PenjualanReturScreen() {
   const handleBack = () => {
     if (step === 'confirm') {
       setStep('select');
+    } else if (step === 'select' && presetPenjualanId) {
+      // datang dari Rincian Penjualan: kembali ke sana, bukan ke daftar pencarian kosong
+      (navigation as any).setParams({ id_penjualan: undefined });
+      // PenjualanRincian hidup di dalam stack "PenjualanSearch", jadi harus lewat nested navigate
+      (navigation as any).navigate('PenjualanSearch', { screen: 'PenjualanRincian', params: { id: presetPenjualanId } });
     } else if (step === 'select') {
       setStep('search');
       setSelectedPenjualan(null);
