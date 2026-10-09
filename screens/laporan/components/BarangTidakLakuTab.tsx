@@ -49,7 +49,10 @@ export default function BarangTidakLakuTab() {
 
   const renderItem = ({ item, index }: { item: any; index: number }) => {
     const isNeverSold = !item.terakhir_terjual || moment(item.terakhir_terjual).year() === 1970;
-    
+    // Markup = (Harga Jual - HPP) / HPP x 100; kosong bila HPP belum ada
+    const hppNum = Number(item.hpp) || 0;
+    const markup = hppNum > 0 ? ((Number(item.hargajual) || 0) - hppNum) / hppNum * 100 : null;
+
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
@@ -74,6 +77,12 @@ export default function BarangTidakLakuTab() {
           <View style={styles.row}>
             <Text style={styles.label}>HPP</Text>
             <Text style={styles.value}>{currency(item.hpp)}</Text>
+          </View>
+          <View style={styles.row}>
+            <Text style={styles.label}>Markup</Text>
+            <Text style={[styles.value, markup != null && markup < 0 && { color: '#dc2626' }]}>
+              {markup == null ? '-' : `${markup.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`}
+            </Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Tgl Order Terakhir</Text>
