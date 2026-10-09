@@ -992,6 +992,9 @@ export default function ReturOnlineScreen() {
               </View>
             </View>
             <Text style={styles.resiText}>Resi: {item.nomor_resi || '-'}</Text>
+            {!!(item.ekspedisi || item.nama_kurir) && (
+              <Text style={styles.resiText}>Kurir: {item.ekspedisi || item.nama_kurir}</Text>
+            )}
 
             {Tipe === 'komplain' && item.reason && (
               <View style={styles.badgeRow}>
@@ -1602,6 +1605,10 @@ export default function ReturOnlineScreen() {
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Nomor Resi</Text>
                     <Text style={styles.detailMetaVal}>{selectedRowForDetail?.nomor_resi || '-'}</Text>
+                  </View>
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Kurir</Text>
+                    <Text style={styles.detailMetaVal}>{selectedRowForDetail?.ekspedisi || selectedRowForDetail?.nama_kurir || '-'}</Text>
                   </View>
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>ID Penjualan (Sales ID)</Text>
