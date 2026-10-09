@@ -71,7 +71,7 @@ export type OrderFinance = {
   biaya_layanan: number;
   biaya_afiliasi: number;
   biaya_lainnya: number;
-  /** PPh yang dipotong marketplace (Shopee, order sejak 2 Okt 2026). Sudah termasuk di biaya_lainnya dari server. */
+  /** PPh yang dipotong marketplace . Sudah termasuk di biaya_lainnya dari server. */
   biaya_pph: number;
   voucher_seller: number;
   /** Dana sudah masuk saldo marketplace walau belum dilunaskan di menu Penarikan (info tambahan, tidak mengubah `lunas`) */
