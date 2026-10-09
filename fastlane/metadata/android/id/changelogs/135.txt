@@ -1,0 +1,1 @@
+Perbaikan: aplikasi langsung tertutup saat dibuka setelah diperbarui dari versi sebelumnya. Termasuk pembaruan sebelumnya: detail barang setelah scan, keterangan wajib stok opname, jurnal, piutang/pelunasan penjualan, pre order barang, PPh pesanan.
