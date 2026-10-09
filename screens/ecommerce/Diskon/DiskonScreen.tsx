@@ -507,12 +507,12 @@ export default function DiskonScreen({ navigation }: any) {
             }
             if (hasMatch) {
               nextSelected.add(livePromoKey(res.promo));
-              matched.push({ label });
+              matched.push({ label, promo: res.promo });
             } else {
-              unmatched.push({ label });
+              unmatched.push({ label, promo: res.promo });
             }
           } else {
-            unmatched.push({ label: `${label} (Gagal memuat detail)` });
+            unmatched.push({ label: `${label} (Gagal memuat detail)`, promo: res.promo });
           }
         }
 
@@ -552,6 +552,8 @@ export default function DiskonScreen({ navigation }: any) {
   };
 
   // Modal Cek Massal & Laporan: dirender di dua tempat (layar utama / nested di modal detail) karena iOS tidak menampilkan modal saudara dari dalam modal lain
+  const hasPromoReport = checkReportMatched.some((m: any) => m.promo) || checkReportUnmatched.some((m: any) => m.promo);
+
   const renderBulkCheckModals = () => (
     <>
       {/* Modal Cek Massal (Bulk Check / Auto-Selection) */}
@@ -676,18 +678,30 @@ export default function DiskonScreen({ navigation }: any) {
               ListHeaderComponent={
                 <Text style={{ fontSize: 13, color: '#374151', marginBottom: 10 }}>
                   {checkReportMatched.length} melanggar aturan &middot; {checkReportUnmatched.length} sesuai aturan
+                  {hasPromoReport ? '\nKetuk promo untuk melihat detailnya.' : ''}
                 </Text>
               }
               renderItem={({ item }: any) => (
-                <View style={{
-                  padding: 10, borderRadius: 8, marginBottom: 8,
-                  backgroundColor: item.matched ? '#fff5f5' : '#f0fdf4',
-                  borderWidth: 1, borderColor: item.matched ? '#fee2e2' : '#dcfce7'
-                }}>
-                  <Text style={{ fontSize: 13, color: item.matched ? '#b91c1c' : '#15803d', fontWeight: '600' }}>
+                <TouchableOpacity
+                  activeOpacity={item.promo ? 0.6 : 1}
+                  disabled={!item.promo}
+                  onPress={() => {
+                    // Tutup laporan dulu; iOS gagal menampilkan modal baru selagi modal lain masih menutup
+                    setCheckReportOpen(false);
+                    setTimeout(() => openShopeeDetail(item.promo), 400);
+                  }}
+                  style={{
+                    padding: 10, borderRadius: 8, marginBottom: 8,
+                    flexDirection: 'row', alignItems: 'center',
+                    backgroundColor: item.matched ? '#fff5f5' : '#f0fdf4',
+                    borderWidth: 1, borderColor: item.matched ? '#fee2e2' : '#dcfce7'
+                  }}
+                >
+                  <Text style={{ flex: 1, fontSize: 13, color: item.matched ? '#b91c1c' : '#15803d', fontWeight: '600' }}>
                     {item.matched ? '❌ ' : '✅ '}{item.label}
                   </Text>
-                </View>
+                  {item.promo ? <Ionicons name="chevron-forward" size={18} color={item.matched ? '#b91c1c' : '#15803d'} /> : null}
+                </TouchableOpacity>
               )}
               ListEmptyComponent={<Text style={styles.emptyText}>Tidak ada data.</Text>}
             />
@@ -865,6 +879,11 @@ export default function DiskonScreen({ navigation }: any) {
             <TouchableOpacity style={styles.selectionClearBtn} onPress={clearAllLive}>
               <Text style={styles.selectionClearText}>Batal</Text>
             </TouchableOpacity>
+            {hasPromoReport && (
+              <TouchableOpacity style={styles.selectionClearBtn} onPress={() => setCheckReportOpen(true)}>
+                <Text style={styles.selectionClearText}>Laporan</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               style={styles.selectionPromoBtn}
               onPress={() => {
