@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,10 @@ import moment from 'moment';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import ApiService from '../../../services/api';
+import AppDateTimePicker from '../../../components/AppDateTimePicker';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+
+const PAGE_SIZE = 30;
 
 const currency = (num: number) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num);
@@ -30,17 +33,13 @@ function formatTanggal(tgl: string | null | undefined): string {
   return moment(tgl).format('DD MMM YYYY');
 }
 
-// Markup = (Harga Jual 2 - HPP) / HPP x 100; kosong bila HPP belum ada
-function hitungMarkup(item: any): number | null {
-  const hpp = Number(item?.hpp) || 0;
-  if (hpp <= 0) return null;
-  return ((Number(item?.hargajual2) || 0) - hpp) / hpp * 100;
-}
+const formatMarkup = (m: number | string | null | undefined) =>
+  m == null || m === '' ? '-' : `${Number(m).toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;
 
-const formatMarkup = (m: number | null) =>
-  m == null ? '-' : `${m.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;
-
-type SortKey = 'hari_tidak_terjual' | 'markup' | 'stok' | 'preorder_pending_qty' | 'hpp' | 'umur_barang' | 'nama';
+// Kunci sortir = kunci di server (GET /get/laporan/barang-tidak-laku?sort_by=)
+type SortKey =
+  | 'hari_tidak_terjual' | 'markup' | 'stok' | 'preorder_pending_qty' | 'hpp' | 'hargajual2'
+  | 'umur_barang' | 'terakhir_terjual' | 'nama' | 'kategori' | 'merk';
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'hari_tidak_terjual', label: 'Lama Tidak Terjual' },
@@ -48,89 +47,77 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'stok', label: 'Stok' },
   { key: 'preorder_pending_qty', label: 'Pre Order' },
   { key: 'hpp', label: 'HPP' },
+  { key: 'hargajual2', label: 'Harga Jual 2' },
   { key: 'umur_barang', label: 'Umur Barang' },
+  { key: 'terakhir_terjual', label: 'Terakhir Terjual' },
   { key: 'nama', label: 'Nama Barang' },
+  { key: 'kategori', label: 'Kategori' },
+  { key: 'merk', label: 'Merk' },
 ];
 
-const sortValue = (item: any, key: SortKey): number | string | null => {
-  switch (key) {
-    case 'markup': return hitungMarkup(item);
-    case 'umur_barang': return item.umur_barang == null ? null : Number(item.umur_barang);
-    case 'nama': return String(item.nama || '').toLowerCase();
-    default: return Number(item[key]) || 0;
-  }
-};
-
+// Nama kunci = nama parameter di server
 interface Filters {
-  q: string;
-  kategori: string;
-  merk: string;
-  stokMin: string;
-  stokMax: string;
-  markupMin: string;
-  markupMax: string;
-  preorderMin: string;
-  hariMin: string;
+  nama: string; sku: string; kategori: string; merk: string; satuan: string;
+  stok_min: string; stok_max: string;
+  hpp_min: string; hpp_max: string;
+  hj2_min: string; hj2_max: string;
+  markup_min: string; markup_max: string;
+  preorder_min: string; preorder_max: string;
+  hari_min: string; hari_max: string;
+  umur_min: string; umur_max: string;
+  terjual_dari: string; terjual_sampai: string;
+  dibeli_dari: string; dibeli_sampai: string;
+  belum_terjual: string;
 }
 
 const EMPTY_FILTERS: Filters = {
-  q: '', kategori: '', merk: '', stokMin: '', stokMax: '',
-  markupMin: '', markupMax: '', preorderMin: '', hariMin: '',
+  nama: '', sku: '', kategori: '', merk: '', satuan: '',
+  stok_min: '', stok_max: '', hpp_min: '', hpp_max: '', hj2_min: '', hj2_max: '',
+  markup_min: '', markup_max: '', preorder_min: '', preorder_max: '',
+  hari_min: '', hari_max: '', umur_min: '', umur_max: '',
+  terjual_dari: '', terjual_sampai: '', dibeli_dari: '', dibeli_sampai: '',
+  belum_terjual: '',
 };
 
-const toNum = (s: string): number | null => {
-  const t = s.trim().replace(',', '.');
-  if (t === '') return null;
-  const n = parseFloat(t);
-  return isNaN(n) ? null : n;
+const FILTER_LABELS: Record<keyof Filters, string> = {
+  nama: 'Nama', sku: 'SKU', kategori: 'Kategori', merk: 'Merk', satuan: 'Satuan',
+  stok_min: 'Stok ≥', stok_max: 'Stok ≤', hpp_min: 'HPP ≥', hpp_max: 'HPP ≤',
+  hj2_min: 'HJ2 ≥', hj2_max: 'HJ2 ≤', markup_min: 'Markup ≥ (%)', markup_max: 'Markup ≤ (%)',
+  preorder_min: 'Pre Order ≥', preorder_max: 'Pre Order ≤',
+  hari_min: 'Tidak terjual ≥ (hari)', hari_max: 'Tidak terjual ≤ (hari)',
+  umur_min: 'Umur ≥ (hari)', umur_max: 'Umur ≤ (hari)',
+  terjual_dari: 'Terjual dari', terjual_sampai: 'Terjual sampai',
+  dibeli_dari: 'Order dari', dibeli_sampai: 'Order sampai',
+  belum_terjual: 'Belum pernah terjual',
 };
 
-const includes = (hay: any, needle: string) => String(hay || '').toLowerCase().includes(needle.trim().toLowerCase());
+type DateKey = 'terjual_dari' | 'terjual_sampai' | 'dibeli_dari' | 'dibeli_sampai';
 
-// Semua filter yang diisi harus terpenuhi sekaligus (AND)
-function matchesFilters(item: any, f: Filters): boolean {
-  if (f.q.trim() && !(includes(item.nama, f.q) || includes(item.sku, f.q))) return false;
-  if (f.kategori.trim() && !includes(item.kategori, f.kategori)) return false;
-  if (f.merk.trim() && !includes(item.merk, f.merk)) return false;
-
-  const stok = Number(item.stok) || 0;
-  const stokMin = toNum(f.stokMin), stokMax = toNum(f.stokMax);
-  if (stokMin != null && stok < stokMin) return false;
-  if (stokMax != null && stok > stokMax) return false;
-
-  const mkMin = toNum(f.markupMin), mkMax = toNum(f.markupMax);
-  if (mkMin != null || mkMax != null) {
-    const m = hitungMarkup(item);
-    if (m == null) return false;
-    if (mkMin != null && m < mkMin) return false;
-    if (mkMax != null && m > mkMax) return false;
-  }
-
-  const poMin = toNum(f.preorderMin);
-  if (poMin != null && (Number(item.preorder_pending_qty) || 0) < poMin) return false;
-
-  const hariMin = toNum(f.hariMin);
-  if (hariMin != null && (Number(item.hari_tidak_terjual) || 0) < hariMin) return false;
-
-  return true;
-}
+interface Summary { total: number; belum_terjual: number; nilai_tertahan: number }
 
 function describeFilters(f: Filters): string[] {
-  const out: string[] = [];
-  if (f.q.trim()) out.push(`Cari "${f.q.trim()}"`);
-  if (f.kategori.trim()) out.push(`Kategori "${f.kategori.trim()}"`);
-  if (f.merk.trim()) out.push(`Merk "${f.merk.trim()}"`);
-  if (f.stokMin.trim() || f.stokMax.trim()) out.push(`Stok ${f.stokMin.trim() || '…'}–${f.stokMax.trim() || '…'}`);
-  if (f.markupMin.trim() || f.markupMax.trim()) out.push(`Markup ${f.markupMin.trim() || '…'}–${f.markupMax.trim() || '…'}%`);
-  if (f.preorderMin.trim()) out.push(`Pre Order ≥ ${f.preorderMin.trim()}`);
-  if (f.hariMin.trim()) out.push(`Tidak terjual ≥ ${f.hariMin.trim()} hari`);
+  return (Object.keys(f) as (keyof Filters)[])
+    .filter(k => f[k].trim() !== '')
+    .map(k => (k === 'belum_terjual' ? FILTER_LABELS[k] : `${FILTER_LABELS[k]} ${f[k].trim()}`));
+}
+
+// Hanya kirim isian yang terisi
+function filterParams(f: Filters): Record<string, string> {
+  const out: Record<string, string> = {};
+  (Object.keys(f) as (keyof Filters)[]).forEach(k => {
+    const v = f[k].trim();
+    if (v !== '') out[k] = v;
+  });
   return out;
 }
 
 export default function BarangTidakLakuTab() {
   const { begin, isCurrent } = useRequestGuard();
   const [data, setData] = useState<any[]>([]);
+  const [summary, setSummary] = useState<Summary>({ total: 0, belum_terjual: 0, nilai_tertahan: 0 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [minStok, setMinStok] = useState('1');
 
   const [sortKey, setSortKey] = useState<SortKey>('hari_tidak_terjual');
@@ -140,18 +127,41 @@ export default function BarangTidakLakuTab() {
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [datePicker, setDatePicker] = useState<DateKey | null>(null);
   const [exporting, setExporting] = useState(false);
+  const loadingMoreRef = useRef(false);
 
-  const fetchData = useCallback(async () => {
+  const queryString = (p: number, f: Filters, key: SortKey, desc: boolean, min: string, withSummary: boolean) => {
+    const params: Record<string, string> = {
+      min_stok: String(parseInt(min) || 0),
+      sort_by: key,
+      sort_dir: desc ? 'desc' : 'asc',
+      page: String(p),
+      page_size: String(PAGE_SIZE),
+      skip_summary: withSummary ? '0' : '1',
+      ...filterParams(f),
+    };
+    return Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  };
+
+  // Ganti filter/min stok = ambil ulang + hitung total; ganti urutan = halaman 1 tanpa hitung ulang total
+  const loadFirstPage = useCallback(async (
+    f: Filters, key: SortKey, desc: boolean, min: string, withSummary: boolean
+  ) => {
     const requestId = begin();
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
     setLoading(true);
     try {
-      const response = await ApiService.get(`/get/laporan/barang-tidak-laku?min_stok=${minStok}&limit=2000`);
+      const res = await ApiService.get(`/get/laporan/barang-tidak-laku?${queryString(1, f, key, desc, min, withSummary)}`);
       if (!isCurrent(requestId)) return;
-      if (response && response.status && response.data) {
-        setData(response.data);
+      if (res && res.status && Array.isArray(res.data)) {
+        setData(res.data);
+        setPage(1);
+        if (res.summary) setSummary(res.summary);
       } else {
         setData([]);
+        setSummary({ total: 0, belum_terjual: 0, nilai_tertahan: 0 });
       }
     } catch (error) {
       if (!isCurrent(requestId)) return;
@@ -159,36 +169,67 @@ export default function BarangTidakLakuTab() {
     } finally {
       if (isCurrent(requestId)) setLoading(false);
     }
-  }, [minStok, begin, isCurrent]);
+  }, [begin, isCurrent]);
+
+  const loadMore = useCallback(async () => {
+    if (loading || loadingMoreRef.current || data.length >= summary.total) return;
+    const requestId = begin();
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    const next = page + 1;
+    try {
+      const res = await ApiService.get(`/get/laporan/barang-tidak-laku?${queryString(next, filters, sortKey, sortDesc, minStok, false)}`);
+      if (!isCurrent(requestId)) return;
+      if (res && res.status && Array.isArray(res.data)) {
+        setData(prev => {
+          const seen = new Set(prev.map((r: any) => r.id));
+          return [...prev, ...res.data.filter((r: any) => !seen.has(r.id))];
+        });
+        setPage(next);
+      }
+    } catch (error) {
+      if (!isCurrent(requestId)) return;
+      console.error('Error loading more barang tidak laku:', error);
+    } finally {
+      if (isCurrent(requestId)) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }, [loading, data.length, summary.total, page, filters, sortKey, sortDesc, minStok, begin, isCurrent]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  // Filter multi-kolom lalu sortir; nilai kosong (mis. HPP belum ada) selalu di paling bawah
-  const view = useMemo(() => {
-    const filtered = data.filter(item => matchesFilters(item, filters));
-    const dir = sortDesc ? -1 : 1;
-    return filtered.slice().sort((a, b) => {
-      const va = sortValue(a, sortKey), vb = sortValue(b, sortKey);
-      if (va == null && vb == null) return 0;
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      if (typeof va === 'string' || typeof vb === 'string') return String(va).localeCompare(String(vb)) * dir;
-      return ((va as number) - (vb as number)) * dir;
-    });
-  }, [data, filters, sortKey, sortDesc]);
+    loadFirstPage(EMPTY_FILTERS, 'hari_tidak_terjual', true, '1', true);
+  }, [loadFirstPage]);
 
   const activeFilterTexts = useMemo(() => describeFilters(filters), [filters]);
   const sortLabel = SORT_OPTIONS.find(o => o.key === sortKey)?.label || '';
 
   const pickSort = (key: SortKey) => {
+    let nextKey = sortKey;
+    let nextDesc = sortDesc;
     if (key === sortKey) {
-      setSortDesc(d => !d);
+      nextDesc = !sortDesc;
     } else {
-      setSortKey(key);
-      setSortDesc(key !== 'nama'); // nama default A-Z, lainnya terbesar dulu
+      nextKey = key;
+      nextDesc = !['nama', 'kategori', 'merk'].includes(key); // teks A-Z, lainnya terbesar dulu
     }
+    setSortKey(nextKey);
+    setSortDesc(nextDesc);
+    loadFirstPage(filters, nextKey, nextDesc, minStok, false);
+  };
+
+  const applyFilters = () => {
+    setFilters(draft);
+    setFilterOpen(false);
+    setDatePicker(null);
+    loadFirstPage(draft, sortKey, sortDesc, minStok, true);
+  };
+
+  const resetFilters = () => {
+    setFilters(EMPTY_FILTERS);
+    setDraft(EMPTY_FILTERS);
+    loadFirstPage(EMPTY_FILTERS, sortKey, sortDesc, minStok, true);
   };
 
   const openFilter = () => {
@@ -197,7 +238,7 @@ export default function BarangTidakLakuTab() {
   };
 
   const exportPdf = async () => {
-    if (view.length === 0) {
+    if (summary.total === 0) {
       Alert.alert('Info', 'Tidak ada data untuk diekspor.');
       return;
     }
@@ -207,12 +248,14 @@ export default function BarangTidakLakuTab() {
         activeFilterTexts.length ? `Filter: ${activeFilterTexts.join(', ')}` : '',
         `Urut: ${sortLabel} ${sortDesc ? '↓' : '↑'}`,
       ].filter(Boolean).join('   |   ');
-      const rows = view.map(r => ({
-        nama: r.nama, sku: r.sku, kategori: r.kategori, stok: r.stok, satuan: r.satuan,
-        hpp: r.hpp, hargajual2: r.hargajual2, preorder_pending_qty: r.preorder_pending_qty,
-        terakhir_terjual: r.terakhir_terjual, hari_tidak_terjual: r.hari_tidak_terjual,
-      }));
-      const res = await ApiService.post('/post/laporan/barang-tidak-laku/pdf', { rows, subtitle });
+      // Server membuat PDF dari filter & urutan yang sama (semua hasil, bukan hanya yang sudah tampil)
+      const res = await ApiService.post('/post/laporan/barang-tidak-laku/pdf', {
+        min_stok: String(parseInt(minStok) || 0),
+        sort_by: sortKey,
+        sort_dir: sortDesc ? 'desc' : 'asc',
+        ...filterParams(filters),
+        subtitle,
+      });
       if (!res || !res.status || !res.base64) {
         Alert.alert('Gagal', res?.reason || 'Gagal membuat PDF');
         return;
@@ -235,7 +278,7 @@ export default function BarangTidakLakuTab() {
 
   const renderItem = ({ item }: { item: any }) => {
     const isNeverSold = !item.terakhir_terjual || moment(item.terakhir_terjual).year() === 1970;
-    const markup = hitungMarkup(item);
+    const markup = item.markup == null ? null : Number(item.markup);
     const preorder = Number(item.preorder_pending_qty) || 0;
 
     return (
@@ -257,11 +300,11 @@ export default function BarangTidakLakuTab() {
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>HPP</Text>
-            <Text style={styles.value}>{currency(item.hpp)}</Text>
+            <Text style={styles.value}>{currency(Number(item.hpp) || 0)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Harga Jual 2</Text>
-            <Text style={styles.value}>{currency(item.hargajual2 || 0)}</Text>
+            <Text style={styles.value}>{currency(Number(item.hargajual2) || 0)}</Text>
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Markup (HJ2 vs HPP)</Text>
@@ -300,23 +343,55 @@ export default function BarangTidakLakuTab() {
     );
   };
 
-  const totalNilai = view.reduce((sum, r) => sum + ((r.stok || 0) * (r.hpp || 0)), 0);
-  const neverSold = view.filter(r => !r.terakhir_terjual || moment(r.terakhir_terjual).year() === 1970).length;
+  const textField = (key: keyof Filters, label?: string) => (
+    <View style={{ flex: 1 }}>
+      <Text style={styles.fieldLabel}>{label || FILTER_LABELS[key]}</Text>
+      <TextInput
+        style={styles.fieldInput}
+        value={draft[key]}
+        onChangeText={(t) => setDraft(d => ({ ...d, [key]: t }))}
+        autoCapitalize="none"
+        placeholderTextColor="#9ca3af"
+      />
+    </View>
+  );
 
-  const field = (label: string, key: keyof Filters, opts?: { numeric?: boolean; placeholder?: string }) => (
+  const numField = (key: keyof Filters, label: string) => (
     <View style={{ flex: 1 }}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         style={styles.fieldInput}
         value={draft[key]}
         onChangeText={(t) => setDraft(d => ({ ...d, [key]: t }))}
-        keyboardType={opts?.numeric ? 'numbers-and-punctuation' : 'default'}
-        placeholder={opts?.placeholder}
+        keyboardType="numbers-and-punctuation"
         placeholderTextColor="#9ca3af"
-        autoCapitalize="none"
       />
     </View>
   );
+
+  const dateField = (key: DateKey, label: string) => (
+    <View style={{ flex: 1 }}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={styles.dateBox}>
+        <TouchableOpacity style={{ flex: 1 }} onPress={() => setDatePicker(key)}>
+          <Text style={[styles.dateText, !draft[key] && { color: '#9ca3af' }]}>
+            {draft[key] ? moment(draft[key]).format('DD MMM YYYY') : 'Pilih'}
+          </Text>
+        </TouchableOpacity>
+        {!!draft[key] && (
+          <TouchableOpacity onPress={() => setDraft(d => ({ ...d, [key]: '' }))} hitSlop={8}>
+            <Ionicons name="close-circle" size={16} color="#9ca3af" />
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+
+  const rangeRow = (a: [keyof Filters, string], b: [keyof Filters, string]) => (
+    <View style={styles.fieldRow}>{numField(a[0], a[1])}{numField(b[0], b[1])}</View>
+  );
+
+  const hasMore = data.length < summary.total;
 
   return (
     <View style={styles.container}>
@@ -331,7 +406,7 @@ export default function BarangTidakLakuTab() {
             onChangeText={setMinStok}
           />
         </View>
-        <TouchableOpacity style={styles.btnTampilkan} onPress={fetchData}>
+        <TouchableOpacity style={styles.btnTampilkan} onPress={() => loadFirstPage(filters, sortKey, sortDesc, minStok, true)}>
           <Ionicons name="refresh" size={18} color="white" />
           <Text style={styles.btnText}>Tampilkan</Text>
         </TouchableOpacity>
@@ -356,43 +431,49 @@ export default function BarangTidakLakuTab() {
       {activeFilterTexts.length > 0 && (
         <View style={styles.activeFilterBar}>
           <Text style={styles.activeFilterText} numberOfLines={2}>{activeFilterTexts.join(' • ')}</Text>
-          <TouchableOpacity onPress={() => setFilters(EMPTY_FILTERS)}>
+          <TouchableOpacity onPress={resetFilters}>
             <Text style={styles.resetText}>Reset</Text>
           </TouchableOpacity>
         </View>
       )}
 
-      {/* Summary */}
+      {/* Summary (seluruh hasil filter, bukan hanya yang sudah tampil) */}
       <View style={styles.summaryContainer}>
         <View style={styles.summaryBox}>
-          <Text style={styles.summaryTitle}>{view.length === data.length ? 'Total Produk' : `Tampil (dari ${data.length})`}</Text>
-          <Text style={styles.summaryValue}>{view.length}</Text>
+          <Text style={styles.summaryTitle}>Total Produk</Text>
+          <Text style={styles.summaryValue}>{summary.total}</Text>
         </View>
         <View style={[styles.summaryBox, { backgroundColor: '#fef3c7' }]}>
           <Text style={styles.summaryTitle}>Belum Pernah Terjual</Text>
-          <Text style={[styles.summaryValue, { color: '#d97706' }]}>{neverSold}</Text>
+          <Text style={[styles.summaryValue, { color: '#d97706' }]}>{summary.belum_terjual}</Text>
         </View>
         <View style={[styles.summaryBox, { backgroundColor: '#fee2e2' }]}>
           <Text style={styles.summaryTitle}>Nilai Stok Tertahan</Text>
-          <Text style={[styles.summaryValue, { color: '#dc2626' }]}>{currency(totalNilai)}</Text>
+          <Text style={[styles.summaryValue, { color: '#dc2626' }]}>{currency(summary.nilai_tertahan)}</Text>
         </View>
       </View>
 
-      {/* List */}
+      {/* List: paginasi server, halaman berikutnya dimuat saat menggulir ke bawah */}
       <FlatList
-        data={view}
+        data={data}
         keyExtractor={(item) => item.id.toString()}
         renderItem={renderItem}
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchData} />}
+        refreshControl={<RefreshControl refreshing={loading && !loadingMore} onRefresh={() => loadFirstPage(filters, sortKey, sortDesc, minStok, true)} />}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator style={{ marginVertical: 16 }} color="#3b82f6" /> :
+          data.length > 0 ? <Text style={styles.footerText}>{data.length} dari {summary.total}{hasMore ? ' — gulir untuk memuat lagi' : ''}</Text> : null
+        }
         ListEmptyComponent={
           !loading ? (
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyText}>
-                {data.length > 0 ? 'Tidak ada barang yang cocok dengan filter.' : 'Tidak ada data barang tidak laku.'}
+                {activeFilterTexts.length > 0 ? 'Tidak ada barang yang cocok dengan filter.' : 'Tidak ada data barang tidak laku.'}
               </Text>
             </View>
-          ) : null
+          ) : <ActivityIndicator style={{ marginTop: 30 }} color="#3b82f6" />
         }
       />
 
@@ -402,15 +483,17 @@ export default function BarangTidakLakuTab() {
           <View style={styles.sheet}>
             <Text style={styles.sheetTitle}>Urutkan Berdasarkan</Text>
             <Text style={styles.sheetHint}>Ketuk lagi pilihan yang sama untuk membalik urutan.</Text>
-            {SORT_OPTIONS.map(o => {
-              const active = o.key === sortKey;
-              return (
-                <TouchableOpacity key={o.key} style={[styles.sortRow, active && styles.sortRowActive]} onPress={() => pickSort(o.key)}>
-                  <Text style={[styles.sortText, active && { color: '#1d4ed8', fontWeight: 'bold' }]}>{o.label}</Text>
-                  {active && <Ionicons name={sortDesc ? 'arrow-down' : 'arrow-up'} size={18} color="#1d4ed8" />}
-                </TouchableOpacity>
-              );
-            })}
+            <ScrollView style={{ maxHeight: 420 }}>
+              {SORT_OPTIONS.map(o => {
+                const active = o.key === sortKey;
+                return (
+                  <TouchableOpacity key={o.key} style={[styles.sortRow, active && styles.sortRowActive]} onPress={() => pickSort(o.key)}>
+                    <Text style={[styles.sortText, active && { color: '#1d4ed8', fontWeight: 'bold' }]}>{o.label}</Text>
+                    {active && <Ionicons name={sortDesc ? 'arrow-down' : 'arrow-up'} size={18} color="#1d4ed8" />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
             <TouchableOpacity style={styles.sheetClose} onPress={() => setSortOpen(false)}>
               <Text style={styles.sheetCloseText}>Selesai</Text>
             </TouchableOpacity>
@@ -418,30 +501,38 @@ export default function BarangTidakLakuTab() {
         </TouchableOpacity>
       </Modal>
 
-      {/* Modal Filter (semua isian berlaku bersamaan) */}
+      {/* Modal Filter (semua isian berlaku bersamaan, diproses server) */}
       <Modal visible={filterOpen} transparent animationType="fade" onRequestClose={() => setFilterOpen(false)}>
         <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-          <View style={[styles.sheet, { maxHeight: '88%' }]}>
+          <View style={[styles.sheet, { maxHeight: '90%' }]}>
             <Text style={styles.sheetTitle}>Filter Barang</Text>
             <Text style={styles.sheetHint}>Semua isian yang diisi harus terpenuhi sekaligus.</Text>
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-              <View style={styles.fieldRow}>{field('Cari nama / SKU', 'q')}</View>
+              <View style={styles.fieldRow}>{textField('nama', 'Nama barang')}</View>
+              <View style={styles.fieldRow}>{textField('sku')}{textField('satuan')}</View>
+              <View style={styles.fieldRow}>{textField('kategori')}{textField('merk')}</View>
+              {rangeRow(['stok_min', 'Stok min'], ['stok_max', 'Stok maks'])}
+              {rangeRow(['hpp_min', 'HPP min'], ['hpp_max', 'HPP maks'])}
+              {rangeRow(['hj2_min', 'Harga Jual 2 min'], ['hj2_max', 'Harga Jual 2 maks'])}
+              {rangeRow(['markup_min', 'Markup min (%)'], ['markup_max', 'Markup maks (%)'])}
+              {rangeRow(['preorder_min', 'Pre Order min'], ['preorder_max', 'Pre Order maks'])}
+              {rangeRow(['hari_min', 'Tidak terjual ≥ (hari)'], ['hari_max', 'Tidak terjual ≤ (hari)'])}
+              {rangeRow(['umur_min', 'Umur min (hari)'], ['umur_max', 'Umur maks (hari)'])}
               <View style={styles.fieldRow}>
-                {field('Kategori', 'kategori')}
-                {field('Merk', 'merk')}
+                {dateField('terjual_dari', 'Terakhir terjual dari')}
+                {dateField('terjual_sampai', 'Terakhir terjual sampai')}
               </View>
               <View style={styles.fieldRow}>
-                {field('Stok min', 'stokMin', { numeric: true })}
-                {field('Stok maks', 'stokMax', { numeric: true })}
+                {dateField('dibeli_dari', 'Order terakhir dari')}
+                {dateField('dibeli_sampai', 'Order terakhir sampai')}
               </View>
-              <View style={styles.fieldRow}>
-                {field('Markup min (%)', 'markupMin', { numeric: true })}
-                {field('Markup maks (%)', 'markupMax', { numeric: true })}
-              </View>
-              <View style={styles.fieldRow}>
-                {field('Pre Order min', 'preorderMin', { numeric: true, placeholder: 'mis. 1' })}
-                {field('Tidak terjual ≥ (hari)', 'hariMin', { numeric: true, placeholder: 'mis. 90' })}
-              </View>
+              <TouchableOpacity
+                style={styles.checkRow}
+                onPress={() => setDraft(d => ({ ...d, belum_terjual: d.belum_terjual === '1' ? '' : '1' }))}
+              >
+                <Ionicons name={draft.belum_terjual === '1' ? 'checkbox' : 'square-outline'} size={22} color="#3b82f6" />
+                <Text style={styles.checkText}>Hanya yang belum pernah terjual</Text>
+              </TouchableOpacity>
             </ScrollView>
             <View style={styles.sheetActions}>
               <TouchableOpacity style={styles.btnGhost} onPress={() => setDraft(EMPTY_FILTERS)}>
@@ -450,11 +541,26 @@ export default function BarangTidakLakuTab() {
               <TouchableOpacity style={styles.btnGhost} onPress={() => setFilterOpen(false)}>
                 <Text style={styles.btnGhostText}>Batal</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.btnPrimary} onPress={() => { setFilters(draft); setFilterOpen(false); }}>
+              <TouchableOpacity style={styles.btnPrimary} onPress={applyFilters}>
                 <Text style={styles.btnPrimaryText}>Terapkan</Text>
               </TouchableOpacity>
             </View>
           </View>
+          {/* Picker dirender di dalam modal filter agar tampil di iOS */}
+          {datePicker && (
+            <AppDateTimePicker
+              value={draft[datePicker] ? moment(draft[datePicker]).toDate() : new Date()}
+              mode="date"
+              display="default"
+              onChange={(event: any, date?: Date) => {
+                const key = datePicker;
+                setDatePicker(null);
+                if (event?.type === 'set' && date && key) {
+                  setDraft(d => ({ ...d, [key]: moment(date).format('YYYY-MM-DD') }));
+                }
+              }}
+            />
+          )}
         </KeyboardAvoidingView>
       </Modal>
     </View>
@@ -579,6 +685,12 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 12,
+  },
+  footerText: {
+    textAlign: 'center',
+    fontSize: 11,
+    color: '#9ca3af',
+    marginVertical: 8,
   },
   card: {
     backgroundColor: 'white',
@@ -708,6 +820,30 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 14,
     color: '#111827',
+  },
+  dateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+  },
+  dateText: {
+    fontSize: 14,
+    color: '#111827',
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+    marginBottom: 6,
+  },
+  checkText: {
+    fontSize: 14,
+    color: '#374151',
   },
   sheetActions: {
     flexDirection: 'row',
