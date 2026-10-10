@@ -73,6 +73,24 @@ function ReturCard({ row }: { row: any }) {
   );
 }
 
+function ChatCard({ row }: { row: any }) {
+  const jam = row.menunggu_jam;
+  const color = (jam || 0) >= 24 ? '#DC2626' : '#D97706';
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.buyer_name}</Text>
+        <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>
+          {jam == null ? '-' : jam >= 24 ? `${Math.floor(jam / 24)} hari` : `${jam} jam`}
+        </Text>
+      </View>
+      <Text style={styles.returLine}>{row.shop_name || '-'} · {row.platform}</Text>
+      <Text style={[styles.returLine, { color: '#111827' }]} numberOfLines={3}>{row.chat || '-'}</Text>
+      <Text style={styles.returLine}>Belum dibaca: {row.unread_count} · {fmt(row.waktu)}</Text>
+    </View>
+  );
+}
+
 function BarangCard({ row }: { row: any }) {
   const color = row.margin < 0 ? '#DC2626' : '#D97706';
   return (
@@ -184,6 +202,7 @@ export default function WidgetDetailScreen() {
   );
 
   const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'chat') return <ChatCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} />;
     if (kind === 'retur') return <ReturCard row={item} />;
     const full = orders[item.id_online];
@@ -226,7 +245,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rows}
-          keyExtractor={(it, i) => `${it.id_online || it.sku || ''}-${it.id_retur || ''}-${i}`}
+          keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || ''}-${it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
