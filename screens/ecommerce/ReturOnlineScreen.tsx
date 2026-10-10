@@ -22,11 +22,11 @@ import { useNavigation } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
-import AppPicker from '../../components/AppPicker';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
 import RNPrint from 'react-native-print';
 import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 // Platform UI Styling Utilities
 const PLATFORM_BRANDS: { [key: string]: { color: string; label: string; icon: string } } = {
@@ -34,6 +34,7 @@ const PLATFORM_BRANDS: { [key: string]: { color: string; label: string; icon: st
   TOKOPEDIA: { color: '#42B549', label: 'Tokopedia', icon: 'logo-android' },
   LAZADA: { color: '#0F146D', label: 'Lazada', icon: 'logo-apple' },
   TIKTOK: { color: '#000000', label: 'TikTok', icon: 'logo-tiktok' },
+  BLIBLI: { color: '#0095DA', label: 'Blibli', icon: 'storefront-outline' },
 };
 
 const getPlatformBrand = (platform: string) => {
@@ -43,44 +44,229 @@ const getPlatformBrand = (platform: string) => {
 
 // Formatting helpers
 const formatRupiah = (value: number) => {
-  if (value === undefined || value === null) return 'Rp 0';
-  return 'Rp ' + Math.round(value).toLocaleString('id-ID');
+  if (value === undefined || value === null || isNaN(Number(value))) return 'Rp 0';
+  return 'Rp ' + Math.round(Number(value)).toLocaleString('id-ID');
 };
 
-const customReasonMessage = (reason: string) => {
-  switch (reason) {
-    case 'MISSING':
-      return 'Barang tidak lengkap';
-    case 'NOT ARRIVE':
-      return 'Barang tidak sampai';
-    case 'WRONG_ITEM':
-      return 'Barang salah';
-    case 'PRODUCT_DAMAGED':
-      return 'Barang rusak';
-    case 'UNKNOWN':
-      return 'Alasan tidak diketahui';
-    default:
-      return reason || 'Alasan tidak diketahui';
-  }
+// Sama persis dengan formatReason di website (ReturOnline.tsx)
+const formatReason = (reason: any) => {
+  const raw = typeof reason === 'object' && reason !== null ? (reason.value ?? reason) : reason;
+  if (!raw || typeof raw !== 'string') return '-';
+  const str = raw.trim().toUpperCase();
+  if (str === 'UNKNOWN') return 'Retur Pembeli';
+
+  const dict: Record<string, string> = {
+    WRONG_ITEM: 'Barang Salah/Tidak Sesuai',
+    'WRONG ITEM': 'Barang Salah/Tidak Sesuai',
+    DAMAGED_ITEM: 'Barang Rusak',
+    'DAMAGED ITEM': 'Barang Rusak',
+    DAMAGED: 'Barang Rusak',
+    PRODUCT_DAMAGED: 'Barang Rusak/Cacat',
+    'PRODUCT DAMAGED': 'Barang Rusak/Cacat',
+    NOT_AS_DESCRIBED: 'Tidak Sesuai Deskripsi',
+    'NOT AS DESCRIBED': 'Tidak Sesuai Deskripsi',
+    CHANGE_MIND: 'Berubah Pikiran',
+    'CHANGE MIND': 'Berubah Pikiran',
+    CHANGE_OF_MIND: 'Berubah Pikiran',
+    'CHANGE OF MIND': 'Berubah Pikiran',
+    SUSPICIOUS_PARCEL: 'Paket Mencurigakan',
+    'SUSPICIOUS PARCEL': 'Paket Mencurigakan',
+    NOT_RECEIVED: 'Barang Tidak Diterima',
+    'NOT RECEIVED': 'Barang Tidak Diterima',
+    'NOT ARRIVE': 'Barang Tidak Diterima',
+    NOT_ARRIVE: 'Barang Tidak Diterima',
+    NON_RECEIPT: 'Barang Tidak Diterima',
+    'NON RECEIPT': 'Barang Tidak Diterima',
+    NOT_RECEIPT: 'Barang Tidak Diterima',
+    'NOT RECEIPT': 'Barang Tidak Diterima',
+    MISSING_ITEM: 'Barang Kurang/Hilang',
+    'MISSING ITEM': 'Barang Kurang/Hilang',
+    MISSING: 'Barang Kurang/Hilang',
+  };
+
+  return dict[str] || raw;
 };
 
-const customSolutionMessage = (solution: string) => {
-  switch (solution) {
-    case 'REFUND_WITH_RETURN':
-      return 'Barang dikembalikan';
-    case 'REFUND_NO_RETURN':
-      return 'Dana dikembalikan (Barang tidak dikembalikan)';
-    case 'CLOSED':
-      return 'Complain ditutup';
-    case 'SWAP_ITEM':
-      return 'Barang ditukar';
-    case 'SEND_REMAINING':
-      return 'Kirim barang tersisa';
-    case 'UNKNOWN':
-      return 'Alasan tidak diketahui';
-    default:
-      return solution || 'Alasan tidak diketahui';
+// Sama persis dengan formatSolution di website
+const formatSolution = (solution: any) => {
+  let raw = typeof solution === 'object' && solution !== null ? (solution.value ?? solution) : solution;
+  if (raw === null || raw === undefined || raw === '') return '-';
+  if (typeof raw === 'number') {
+    if (raw === 1) return 'Pengembalian Dana (Tanpa Retur)';
+    if (raw === 0) return 'Pengembalian Barang & Dana';
+    raw = String(raw);
   }
+  if (typeof raw !== 'string') return '-';
+  const str = raw.trim().toUpperCase();
+
+  if (str === '1' || str.includes('NO_RETURN') || str.includes('WITHOUT_RETURN') || str.includes('REFUND_ONLY')) {
+    return 'Pengembalian Dana (Tanpa Retur)';
+  }
+  if (
+    str === '0' ||
+    str.includes('WITH_RETURN') ||
+    str.includes('RETURN_AND_REFUND') ||
+    str.includes('RETURN_REFUND') ||
+    (str.includes('RETURN') && str.includes('REFUND'))
+  ) {
+    return 'Pengembalian Barang & Dana';
+  }
+  if (str.includes('REPLACE') || str.includes('EXCHANGE') || str.includes('TUKAR')) {
+    return 'Tukar Barang';
+  }
+  if (str.includes('REFUND')) {
+    return 'Pengembalian Dana';
+  }
+  if (str.includes('CANCEL')) {
+    return 'Pembatalan Pesanan';
+  }
+  return raw;
+};
+
+const formatWibDate = (val: any, formatStr = 'DD MMM YYYY HH:mm') => {
+  if (!val) return '-';
+  let m: moment.Moment;
+  if (typeof val === 'number') {
+    m = val < 10000000000 ? moment.unix(val) : moment(val);
+  } else {
+    m = moment(val);
+  }
+  if (!m.isValid()) return '-';
+  return m.utcOffset(7).format(formatStr);
+};
+
+const formatStatus = (val: any) => {
+  if (val === null || val === undefined || val === '') return 'Pending';
+  const s = String(val).toUpperCase();
+  if (s === 'APPROVED' || s === '1') return 'Disetujui';
+  if (s === 'REJECTED' || s === '-1') return 'Ditolak';
+  if (s === 'PENDING' || s === '0') return 'Pending';
+  return String(val);
+};
+
+type ShopeeLiveSeverity = 'info' | 'warning' | 'success' | 'error' | 'default';
+
+// Sama persis dengan formatShopeeLiveStatusLabel di website
+const formatShopeeLiveStatusLabel = (statusRaw?: string): { label: string; severity: ShopeeLiveSeverity } => {
+  if (!statusRaw) return { label: '-', severity: 'default' };
+  const st = String(statusRaw || '').toUpperCase();
+
+  // Status order biasa tidak boleh bocor ke live status retur
+  if (st === 'DIRETUR' || st === 'TELAH DIRETUR' || st === 'PROSES' || st === 'SIAP KIRIM' || st === 'DALAM PENGIRIMAN') {
+    return { label: '-', severity: 'default' };
+  }
+  if (
+    st.includes('DELIVERED_TO_SELLER') ||
+    st.includes('DELIVERY_DONE') ||
+    st.includes('SELLER_RECEIVED') ||
+    st.includes('BUYER_RETURN_DELIVERED') ||
+    st === 'RETURNED' ||
+    st.includes('LOGISTICS_RETURNED')
+  ) {
+    return { label: '📦 Sampai di Seller', severity: 'success' };
+  }
+  if (
+    st.includes('RETURN_PENDING') ||
+    st.includes('RETURN_INITIATED') ||
+    st.includes('RETURN_STARTED') ||
+    st.includes('SHIPPED_BACK') ||
+    st.includes('PICKED_UP') ||
+    st.includes('IN_TRANSIT')
+  ) {
+    return { label: '🚚 Dalam Perjalanan Retur', severity: 'info' };
+  }
+  if (st.includes('REQUEST_CREATED') || st.includes('READY_FOR_PICKUP') || st.includes('TO_SHIP')) {
+    return { label: '⏳ Menunggu Kirim Balik', severity: 'warning' };
+  }
+  if (st === 'PENGIRIMAN GAGAL' || st === 'PENGIRIMAN_GAGAL' || st === 'CANCELLED' || st === 'DIBATALKAN') {
+    return { label: '❌ Gagal Kirim', severity: 'warning' };
+  }
+  if (st === 'ACCEPTED' || st === 'REQUESTED' || st === 'PROCESSING') {
+    return { label: '⏳ Pengajuan Retur Shopee', severity: 'info' };
+  }
+  if (st === 'CLOSED' || st === 'COMPLETED' || st === 'SELESAI') {
+    return { label: '✅ Kasus Selesai', severity: 'success' };
+  }
+  return { label: '-', severity: 'default' };
+};
+
+const SHOPEE_BADGE_COLORS: Record<ShopeeLiveSeverity, { bg: string; fg: string }> = {
+  success: { bg: '#DEF7EC', fg: '#03543F' },
+  warning: { bg: '#FEF08A', fg: '#713F12' },
+  info: { bg: '#E0F2FE', fg: '#0369A1' },
+  error: { bg: '#FEE2E2', fg: '#991B1B' },
+  default: { bg: '#F3F4F6', fg: '#374151' },
+};
+
+const getKurirRetur = (row: any): string =>
+  row?.ekspedisi ||
+  row?.shipping_carrier ||
+  row?.courier ||
+  row?.courier_name ||
+  row?.logistics_channel_name ||
+  row?.kurir ||
+  row?.nama_kurir ||
+  '-';
+
+const labelProcessedBy = (raw: any): string => {
+  if (!raw) return '-';
+  const v = String(raw).toUpperCase();
+  if (v === 'BUYER') return 'PEMBELI';
+  if (v === 'SELLER') return 'PENJUAL';
+  if (v === 'SYSTEM') return 'SISTEM';
+  if (v === 'ADMIN') return 'ADMIN';
+  return String(raw);
+};
+
+// Status approve baris retur (sama dengan logika filter di website)
+const getRowStatus = (dt: any): 'pending' | 'approved' | 'rejected' => {
+  const statusStr = (dt?.status || '').toString().toLowerCase();
+  const approvedVal = dt?.approved ?? dt?.id_database;
+  const isApproved = approvedVal === 1 || approvedVal === true || approvedVal === 'approved' || statusStr === 'approved';
+  const isRejected = approvedVal === -1 || approvedVal === 'rejected' || statusStr === 'rejected';
+  if (isApproved) return 'approved';
+  if (isRejected) return 'rejected';
+  return 'pending';
+};
+
+const getRowQty = (row: any): number => {
+  const items = row?.items;
+  if (Array.isArray(items) && items.length > 0) {
+    return items.reduce((sum: number, it: any) => sum + (Number(it.qty) || 1), 0);
+  }
+  return Number(row?.total_barang) || Number(row?.quantity) || 1;
+};
+
+const getRowTotalRetur = (row: any): number => {
+  if (Array.isArray(row?.items) && row.items.length > 0) {
+    return row.items.reduce((a: number, b: any) => a + Number(b.qty || 1) * Number(b.price || 0), 0);
+  }
+  return Number(row?.total) || 0;
+};
+
+const getRowNames = (row: any): string => {
+  const items = row?.items;
+  if (Array.isArray(items) && items.length > 0) {
+    const names = Array.from(new Set(items.map((it: any) => it.nama || it.name || it.product_name).filter(Boolean)));
+    if (names.length > 0) return names.join(', ');
+  }
+  return row?.nama_barang || '-';
+};
+
+const getRowSkus = (row: any): string => {
+  const items = row?.items;
+  if (Array.isArray(items) && items.length > 0) {
+    const skus = Array.from(new Set(items.map((it: any) => it.sku || it.item_sku).filter(Boolean)));
+    if (skus.length > 0) return skus.join(', ');
+  }
+  return row?.sku || '-';
+};
+
+const getRowNoReturn = (row: any): string => {
+  const ret = row?.id_retur || row?.id_reverse || row?.no_return || row?.return_sn;
+  const inv = row?.invoice || row?.id_online;
+  if (!ret || ret === inv) return '-';
+  return String(ret);
 };
 
 const toBool = (val: any) => {
@@ -100,9 +286,91 @@ const isValidTimestamp = (val: any) => {
   return s !== '0000-00-00 00:00:00' && s !== 'null' && s !== 'undefined' && s !== 'Invalid date';
 };
 
+const rowKey = (row: any): string => String(row?.id ?? row?.id_reverse ?? row?.id_online ?? '');
+
+const FILTER_MARKETPLACES = [
+  { value: 'SHOPEE', label: 'Shopee' },
+  { value: 'TOKOPEDIA', label: 'Tokopedia' },
+  { value: 'LAZADA', label: 'Lazada' },
+  { value: 'TIKTOK', label: 'TikTok Shop' },
+  { value: 'BLIBLI', label: 'Blibli' },
+];
+
+const FILTER_SHOPEE_STATUS = [
+  { value: 'DELIVERED_TO_SELLER', label: '📦 Sampai di Seller', match: 'Sampai di Seller' },
+  { value: 'RETURN_PENDING', label: '🚚 Dalam Perjalanan Retur', match: 'Perjalanan Retur' },
+  { value: 'PENGIRIMAN_GAGAL', label: '❌ Gagal Kirim', match: 'Gagal Kirim' },
+  { value: 'ACCEPTED', label: '⏳ Pengajuan Retur', match: 'Pengajuan Retur' },
+  { value: 'CLOSED', label: '✅ Kasus Selesai', match: 'Kasus Selesai' },
+];
+
+const FILTER_SOLUSI = [
+  { value: 'RETURN_AND_REFUND', label: '🔄 Pengembalian Barang & Dana', match: 'Pengembalian Barang & Dana' },
+  { value: 'REFUND_NO_RETURN', label: '💰 Pengembalian Dana (Tanpa Retur)', match: 'Tanpa Retur' },
+  { value: 'REPLACEMENT', label: '📦 Tukar Barang', match: 'Tukar Barang' },
+];
+
+type TriFilter = 'ALL' | 'YES' | 'NO';
+
+// Kolom Notes: input teks yang tersimpan saat selesai mengetik (sama dengan website: simpan saat blur)
+function NotesField({
+  row,
+  onSave,
+  onShowHistory,
+}: {
+  row: any;
+  onSave: (row: any, notes: string) => void;
+  onShowHistory: (row: any) => void;
+}) {
+  const [text, setText] = useState<string>(row.notes || '');
+  useEffect(() => {
+    setText(row.notes || '');
+  }, [row.notes]);
+  const hasHistory = Array.isArray(row.notes_history) && row.notes_history.length > 0;
+
+  return (
+    <View style={styles.notesRow}>
+      <TextInput
+        style={styles.notesInput}
+        placeholder="Notes..."
+        placeholderTextColor="#9ca3af"
+        value={text}
+        onChangeText={setText}
+        onEndEditing={() => {
+          if (text !== (row.notes || '')) onSave(row, text);
+        }}
+        returnKeyType="done"
+      />
+      {hasHistory && (
+        <TouchableOpacity onPress={() => onShowHistory(row)} style={styles.notesHistoryBtn}>
+          <Ionicons name="time-outline" size={18} color="#6B7280" />
+        </TouchableOpacity>
+      )}
+    </View>
+  );
+}
+
+function FilterChip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity onPress={onPress} style={[styles.chip, active && styles.chipActive]}>
+      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function FilterSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <Text style={styles.filterSectionTitle}>{title}</Text>
+      <View style={styles.chipWrap}>{children}</View>
+    </View>
+  );
+}
 
 export default function ReturOnlineScreen() {
   const navigation = useNavigation();
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const detailGuard = useRequestGuard();
 
   // Tab & state filters
   const [Tipe, setTipe] = useState<'komplain' | 'lainnya'>('komplain');
@@ -122,17 +390,30 @@ export default function ReturOnlineScreen() {
   const [dateEnd, setDateEnd] = useState<moment.Moment>(moment().endOf('day'));
   const [showDatePickerStart, setShowDatePickerStart] = useState(false);
   const [showDatePickerEnd, setShowDatePickerEnd] = useState(false);
-  const [filterScanout, setFilterScanout] = useState(false);
-  const [filterPrint, setFilterPrint] = useState(false);
-  const [filterPack, setFilterPack] = useState(false);
+
+  // Filter detail (sama dengan "FILTER DETIL" di website)
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
+  const [filterMarketplace, setFilterMarketplace] = useState<string>('ALL');
+  const [filterEkspedisi, setFilterEkspedisi] = useState<string[]>([]);
+  const [filterPrint, setFilterPrint] = useState<TriFilter>('ALL');
+  const [filterScanout, setFilterScanout] = useState<TriFilter>('ALL');
+  const [filterPack, setFilterPack] = useState<TriFilter>('ALL');
+  const [filterShopeeStatus, setFilterShopeeStatus] = useState<string>('ALL');
+  const [filterSolusi, setFilterSolusi] = useState<string>('ALL');
+  const [showFilterModal, setShowFilterModal] = useState(false);
 
   // Settings & Modes
   const [PengirimanGagalMethod, setPengirimanGagalMethod] = useState<'OTOMATIS' | 'MANUAL' | null>(null);
+  const [dbLink, setDbLink] = useState(false);
+  const [currentUserEmail, setCurrentUserEmail] = useState('');
 
   // Data List states
   const [data, setData] = useState<any[]>([]);
   const [data2, setData2] = useState<any[]>([]);
   const [fetching, setFetching] = useState(false);
+  const [currentPollId, setCurrentPollId] = useState<string | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [progressText, setProgressText] = useState('Menghubungkan ke API...');
 
   // Bagan Akun (COA) for PlexSeller Approval
   const [baganAkunPembayaran, setBaganAkunPembayaran] = useState({ kodeBA: -1, keterangan: '' });
@@ -146,8 +427,8 @@ export default function ReturOnlineScreen() {
   });
   const [showColVisibilityModal, setShowColVisibilityModal] = useState(false);
 
-  // Search filter (for manual shipping failures)
-  const [searchPengirimanGagal, setSearchPengirimanGagal] = useState('');
+  // Search (ID Order / Nomor Resi / Invoice / Toko) — dipakai untuk kedua tab, juga dikirim ke server saat CARI
+  const [searchText, setSearchText] = useState('');
 
   // Bulk actions selection
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
@@ -164,64 +445,110 @@ export default function ReturOnlineScreen() {
   const [processingBulk, setProcessingBulk] = useState(false);
   const [processingRowId, setProcessingRowId] = useState<string | null>(null);
 
+  // Modal hasil persetujuan massal (rincian pesanan yang gagal + alasannya)
+  const [approveResult, setApproveResult] = useState<{
+    open: boolean;
+    successCount: number;
+    items: { id: string; invoice: string; platform: string; reason: string; hint: string }[];
+  }>({ open: false, successCount: 0, items: [] });
+
+  // Daftar Barang (selected)
+  const [daftarBarangOpen, setDaftarBarangOpen] = useState(false);
+  const [daftarBarangGrouped, setDaftarBarangGrouped] = useState<any[]>([]);
+
+  // Riwayat notes
+  const [notesHistoryRow, setNotesHistoryRow] = useState<any>(null);
+
+  // Pelunasan & riwayat penarikan
+  const [pelunasanSummaryMap, setPelunasanSummaryMap] = useState<{
+    [key: string]: { no_order: string; total_bayar: number; total_omset: number; percentage: number; count: number };
+  }>({});
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
+  const [historyModalOrder, setHistoryModalOrder] = useState('');
+  const [historyModalLoading, setHistoryModalLoading] = useState(false);
+  const [historyModalData, setHistoryModalData] = useState<any>(null);
+  const historyRequestRef = useRef(0);
+
   // Video Unboxing States
   const [gdriveConnected, setGdriveConnected] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [videoUploaderStatus, setVideoUploaderStatus] = useState('');
-  
+
   // INITIAL MOUNT EFFECTS
   useEffect(() => {
+    let cancelled = false;
     const initSetup = async () => {
       try {
         setFetching(true);
         // Check GDrive connection
-        const gdriveRes = await ApiService.get('/google-drive/status');
-        if (gdriveRes?.status && gdriveRes?.connected) {
-          setGdriveConnected(true);
-        } else {
-          setGdriveConnected(false);
-        }
+        const gdriveRes = await ApiService.get('/google-drive/status').catch(() => null);
+        if (cancelled) return;
+        setGdriveConnected(!!(gdriveRes?.status && gdriveRes?.connected));
+
         // Fetch Ecommerce Shop List
         const shopRes = await ApiService.get('/get/ecommerce');
+        if (cancelled) return;
         if (shopRes?.status) {
           const approved = (shopRes.data || []).filter((shop: any) => shop.status === 'APPROVED');
           setEcommerceList(approved);
         }
 
+        // Email user yang login (untuk label "diproses oleh" setelah approve/tolak)
+        ApiService.get('/get/email')
+          .then((emailRes) => {
+            if (!cancelled && emailRes?.status && emailRes?.data) setCurrentUserEmail(String(emailRes.data));
+          })
+          .catch(() => {});
+
         // Fetch Payout Settings
         const settingsRes = await ApiService.get('/get/settings');
+        if (cancelled) return;
         if (settingsRes?.status) {
-          const pgMode = (settingsRes.data || []).find((s: any) => s.setting === 'pengirimangagal_mode');
+          const list = settingsRes.data || [];
+          const pgMode = list.find((s: any) => s.setting === 'pengirimangagal_mode');
           setPengirimanGagalMethod(pgMode?.value || 'OTOMATIS');
+          const dbLinkSetting = list.find((s: any) => s.setting === 'db_link');
+          setDbLink(!!(dbLinkSetting?.value && dbLinkSetting.value !== '0'));
         } else {
           setPengirimanGagalMethod('OTOMATIS');
         }
       } catch (error) {
         console.error('[ReturOnline] Setup error:', error);
-        setPengirimanGagalMethod('OTOMATIS');
+        if (!cancelled) setPengirimanGagalMethod('OTOMATIS');
       } finally {
-        setFetching(false);
+        if (!cancelled) setFetching(false);
       }
     };
 
     initSetup();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // FETCH RETURNS DATA
-  const fetchReturnsData = async () => {
+  // Komplain: /get/returonline?online=1 (+id_ecommerce, +search). Lainnya: /get/pengirimangagal atau /get/dibatalkan
+  // (endpoint yang sama dengan website). Semua hasil dijaga useRequestGuard agar respons lama tidak menimpa pilihan baru.
+  const fetchReturnsData = async (overrideSearch?: string) => {
     if (PengirimanGagalMethod === null) return;
+    const requestId = begin();
+    const search = (overrideSearch !== undefined ? overrideSearch : searchText).trim();
     try {
       setFetching(true);
       setData([]);
       setData2([]);
       setSelectedRowIds(new Set());
 
-      const startStr = dateStart.startOf('day').format('YYYY-MM-DD HH:mm:ss');
-      const endStr = dateEnd.endOf('day').format('YYYY-MM-DD HH:mm:ss');
+      const startStr = dateStart.clone().startOf('day').format('YYYY-MM-DD HH:mm:ss');
+      const endStr = dateEnd.clone().endOf('day').format('YYYY-MM-DD HH:mm:ss');
 
       if (Tipe === 'komplain') {
-        const url = `/get/returonline?online=1&start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`;
+        setCurrentPollId(null);
+        let url = `/get/returonline?online=1&start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`;
+        if (CurrentEcommerce.id > 0) url += `&id_ecommerce=${CurrentEcommerce.id}`;
+        if (search) url += `&search=${encodeURIComponent(search)}`;
         const res = await ApiService.get(url);
+        if (!isCurrent(requestId)) return;
         if (res?.status && Array.isArray(res.data)) {
           const mapped = res.data.map((rd: any) => ({
             ...rd,
@@ -230,60 +557,140 @@ export default function ReturOnlineScreen() {
             error_reason: '',
           }));
           setData(mapped);
-        } else {
-          Alert.alert('Error', res?.reason || 'Gagal memuat data komplain');
-        }
-      } else {
-        const url = `/get/returonline?tipe=lainnya&pengirimangagalMethod=${PengirimanGagalMethod}&reason=${Reason}&start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`;
-        const res = await ApiService.get(url);
-        if (res?.status && Array.isArray(res.data)) {
-          const dataLainnya = res.data;
-          if (PengirimanGagalMethod === 'MANUAL') {
-            if (Reason === 'pengiriman_gagal') {
-              const res2 = await ApiService.get(`/get/pengirimangagal?start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}`);
-              if (res2?.status && Array.isArray(res2.data)) {
-                const manualPG = res2.data;
-                const filteredGeneral = dataLainnya.filter(
-                  (df: any) => df.reason !== 'komplain' && df.reason !== 'pengiriman_gagal'
-                );
-                const mappedManual = manualPG.map((rd: any) => ({
-                  ...rd,
-                  check: false,
-                  reason: 'pengiriman_gagal',
-                  approved: rd.status === 'pending' ? 0 : rd.status === 'approved' ? 1 : -1,
-                }));
-                const final = [...filteredGeneral, ...mappedManual];
-                setData2(final.filter((df: any) => df.reason === Reason));
-              } else {
-                Alert.alert('Error', res2?.reason || 'Gagal memuat manual pengiriman gagal');
-              }
-            } else {
-              const filtered = dataLainnya.filter(
-                (df: any) => df.reason !== 'komplain' && df.reason === Reason
-              );
-              setData2(filtered.map((rd: any) => ({ ...rd, check: false })));
-            }
-          } else {
-            const filtered = dataLainnya.filter(
-              (df: any) => df.approved && df.reason !== 'komplain' && df.reason === Reason
-            );
-            setData2(filtered.map((rd: any) => ({ ...rd, check: false })));
+          if (search && mapped.length > 0 && mapped.some((m: any) => getRowStatus(m) === 'approved')) {
+            setMenuIndex('disetujui');
           }
         } else {
-          Alert.alert('Error', res?.reason || 'Gagal memuat data lainnya');
+          Alert.alert('Error', (typeof res?.reason === 'string' && res.reason) || 'Gagal memuat data komplain');
+        }
+      } else {
+        const pollId = 'retur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        setCurrentPollId(pollId);
+        const endpoint = Reason === 'pengiriman_gagal' ? '/get/pengirimangagal' : '/get/dibatalkan';
+        let url = `${endpoint}?start=${encodeURIComponent(startStr)}&end=${encodeURIComponent(endStr)}&progress_id=${pollId}`;
+        if (search) url += `&search=${encodeURIComponent(search)}`;
+        const res = await ApiService.get(url);
+        if (!isCurrent(requestId)) return;
+        if (res?.status && Array.isArray(res.data)) {
+          setData2(
+            res.data.map((rd: any) => ({
+              ...rd,
+              check: false,
+              reason: Reason,
+              approved:
+                rd.status === 'pending' ? 0 : rd.status === 'approved' || rd.approved === 1 || rd.approved === true ? 1 : -1,
+            }))
+          );
+        } else {
+          setData2([]);
+          Alert.alert('Error', (typeof res?.reason === 'string' && res.reason) || 'Gagal memuat data lainnya');
         }
       }
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       console.error('[ReturOnline] Fetch data error:', error);
       Alert.alert('Error', 'Terjadi kesalahan jaringan saat memuat data');
     } finally {
-      setFetching(false);
+      if (isCurrent(requestId)) {
+        setFetching(false);
+        setCurrentPollId(null);
+      }
     }
   };
 
+  // Pindah tab/alasan/toko: kosongkan data lama dulu lalu ambil ulang (toko hanya memicu ambil ulang di Komplain,
+  // karena server Pengiriman Gagal/Dibatalkan mengembalikan semua toko dan difilter di aplikasi).
+  const fetchShopKey = Tipe === 'komplain' ? CurrentEcommerce.id : 0;
   useEffect(() => {
+    invalidate();
+    setData([]);
+    setData2([]);
     fetchReturnsData();
-  }, [Tipe, Reason, PengirimanGagalMethod]);
+  }, [Tipe, Reason, PengirimanGagalMethod, fetchShopKey]);
+
+  // Progress sinkronisasi toko (Pengiriman Gagal / Dibatalkan)
+  useEffect(() => {
+    if (!fetching) {
+      setProgress(100);
+      setProgressText('Selesai!');
+      return;
+    }
+    setProgress(0);
+    setProgressText('Menghubungkan ke API...');
+    let subscribed = true;
+    let interval: any;
+    if (currentPollId) {
+      interval = setInterval(() => {
+        ApiService.get(`/api/progress/${currentPollId}`)
+          .then((res) => {
+            if (!subscribed || !res?.status || !res.data) return;
+            const keys = Object.keys(res.data);
+            if (keys.length === 0) return;
+            let total = 0;
+            let done = 0;
+            const messages: string[] = [];
+            keys.forEach((key) => {
+              const sp = res.data[key];
+              total += sp.current || 0;
+              if (sp.is_done) done++;
+              if (sp.message) messages.push(sp.message);
+            });
+            setProgress(Math.min(Math.round(total / keys.length), 99));
+            const unique = Array.from(new Set(messages)).filter(Boolean);
+            setProgressText(unique.length > 0 ? unique.join(' | ') : `Sinkronisasi toko... (${done}/${keys.length})`);
+          })
+          .catch(() => {});
+      }, 800);
+    } else {
+      interval = setInterval(() => {
+        setProgress((prev) => Math.min(prev + 15, 95));
+        setProgressText('Mengambil data dari database lokal...');
+      }, 200);
+    }
+    return () => {
+      subscribed = false;
+      clearInterval(interval);
+    };
+  }, [fetching, currentPollId]);
+
+  // Ringkasan pelunasan per pesanan
+  useEffect(() => {
+    const list = Tipe === 'komplain' ? data : data2;
+    if (!list || list.length === 0) return;
+    const ids = Array.from(
+      new Set(list.map((o: any) => o.id_online || o.invoice || o.no_order || o.nomor_resi).filter(Boolean))
+    );
+    if (ids.length === 0) return;
+    let cancelled = false;
+    ApiService.post('/api/returonline/pelunasan_summary', { id_onlines: ids })
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.status && res.data) setPelunasanSummaryMap((prev) => ({ ...prev, ...res.data }));
+      })
+      .catch((err) => console.error('[ReturOnline] pelunasan_summary failed:', err));
+    return () => {
+      cancelled = true;
+    };
+  }, [data, data2, Tipe]);
+
+  const openHistoryModal = (noOrder: string) => {
+    const reqId = ++historyRequestRef.current;
+    setHistoryModalOrder(noOrder);
+    setHistoryModalOpen(true);
+    setHistoryModalLoading(true);
+    setHistoryModalData(null);
+    ApiService.get(`/api/returonline/pelunasan_history/${encodeURIComponent(noOrder)}`)
+      .then((res) => {
+        if (historyRequestRef.current !== reqId) return;
+        if (res?.status && res.data) setHistoryModalData(res.data);
+        setHistoryModalLoading(false);
+      })
+      .catch((err) => {
+        if (historyRequestRef.current !== reqId) return;
+        console.error('[ReturOnline] pelunasan_history failed:', err);
+        setHistoryModalLoading(false);
+      });
+  };
 
   // DATE PICKERS CHANGE HANDLERS
   const onDateStartChange = (event: any, selectedDate?: Date) => {
@@ -323,17 +730,17 @@ export default function ReturOnlineScreen() {
   };
 
   const toggleSelectAll = (filteredRows: any[]) => {
-    if (selectedRowIds.size === filteredRows.length) {
+    if (filteredRows.length > 0 && selectedRowIds.size === filteredRows.length) {
       setSelectedRowIds(new Set());
     } else {
-      setSelectedRowIds(new Set(filteredRows.map((r) => r.id)));
+      setSelectedRowIds(new Set(filteredRows.map((r) => rowKey(r))));
     }
   };
 
   // REDIRECT TO SALES DETAILS PAGE
   const openSalesDetails = (salesId: number) => {
     if (!salesId || salesId <= 0) return;
-    
+
     if (Platform.OS === 'web') {
       const url = `https://app.plexseller.com/penjualan/search/rincian/${salesId}`;
       window.open(url, '_blank');
@@ -345,210 +752,161 @@ export default function ReturOnlineScreen() {
     }
   };
 
-  // BULK ACTIONS
-  const handleBulkApproveKomplain = async (filteredRows: any[]) => {
+  // ---------- Pembaruan baris lokal (tanpa ambil ulang, seperti website) ----------
+  const patchRows = (which: 'komplain' | 'lainnya', ids: Set<string>, patchFn: (dt: any) => any) => {
+    const setter = which === 'komplain' ? setData : setData2;
+    setter((prev) => prev.map((dt) => (ids.has(rowKey(dt)) ? { ...dt, ...patchFn(dt) } : dt)));
+  };
+
+  const approvedPatch = (dt: any) => ({
+    approved: 1,
+    status: 'approved',
+    id_database: Math.abs(Number(dt.id_database)) || 1,
+    approve_by: currentUserEmail || 'ADMIN',
+    approve_time: moment().format('YYYY-MM-DD HH:mm:ss'),
+    error_reason: '',
+  });
+
+  const rejectedPatch = (dt: any) => ({
+    approved: -1,
+    status: 'rejected',
+    id_database: -(Math.abs(Number(dt.id_database)) || 1),
+    cancel_by: currentUserEmail || 'PENJUAL',
+    approve_by: currentUserEmail || 'PENJUAL',
+    approve_time: moment().format('YYYY-MM-DD HH:mm:ss'),
+  });
+
+  const reasonToText = (reason: any): string =>
+    typeof reason === 'string' ? reason : reason?.message || JSON.stringify(reason);
+
+  // Modal rincian hasil persetujuan massal (pesanan gagal + alasannya)
+  const showApproveResult = (successCount: number, failList: { id: any; reason: any }[], selectedRows: any[]) => {
+    const items = failList.map((f) => {
+      const row = selectedRows.find((r) => String(r.id_online) === String(f.id) || String(r.id) === String(f.id));
+      const text = reasonToText(f.reason);
+      const hint = text.toLowerCase().includes('penjualan belum dibuat')
+        ? 'Pesanan ini belum tercatat sebagai Penjualan di PlexSeller (belum diproses/dikirim lewat PlexSeller). Buat penjualannya dulu, atau Tolak jika memang tidak perlu retur.'
+        : '';
+      return {
+        id: String(row?.id_online || f.id),
+        invoice: String(row?.invoice || row?.invoice_tokped || ''),
+        platform: String(row?.platform || ''),
+        reason: text,
+        hint,
+      };
+    });
+    setApproveResult({ open: true, successCount, items });
+  };
+
+  const ensureBaganAkun = (): boolean => {
     if (baganAkunPembayaran.kodeBA === -1) {
       Alert.alert('Peringatan', 'Bagan akun pembayaran harus diisi terlebih dahulu');
-      return;
+      setShowBaganAkunModal(true);
+      return false;
     }
-    const selectedRows = filteredRows.filter((r) => selectedRowIds.has(r.id));
-    if (selectedRows.length === 0) return;
+    return true;
+  };
 
+  // ---------- Komplain: setujui / tolak ----------
+  const approveKomplainRows = async (rows: any[], rowId?: string) => {
+    if (rows.length === 0) return;
+    if (!ensureBaganAkun()) return;
     try {
-      setProcessingBulk(true);
+      if (rowId) setProcessingRowId(rowId);
+      else setProcessingBulk(true);
       const res = await ApiService.post('/returonline', {
         status: 'approve',
-        data: selectedRows,
+        data: rows,
         kodeBAbayar: baganAkunPembayaran.kodeBA,
         kodeBApersediaan: '51.1',
       });
 
       if (res?.status) {
-        Alert.alert('Sukses', 'Retur online terpilih berhasil disetujui');
+        Alert.alert('Sukses', 'Retur online berhasil disetujui!');
+        patchRows('komplain', new Set(rows.map(rowKey)), approvedPatch);
         setSelectedRowIds(new Set());
-        fetchReturnsData();
       } else {
-        // Handle individual errors
-        const reasons = res?.reason || [];
-        setData((prev) =>
-          prev.map((item) => {
-            const fail = reasons.find((f: any) => f.id === item.id);
-            return fail ? { ...item, error_reason: fail.reason } : item;
-          })
-        );
-        Alert.alert('Proses Selesai', 'Beberapa retur gagal diproses. Silakan periksa detail pesan kesalahan.');
+        const failList: { id: any; reason: any }[] = Array.isArray(res?.reason) ? res.reason : [];
+        if (failList.length === 0) {
+          Alert.alert('Gagal', reasonToText(res?.reason || 'Terjadi kesalahan sistem'));
+        } else {
+          setData((prev) =>
+            prev.map((item) => {
+              const fail = failList.find((f) => String(f.id) === rowKey(item));
+              return fail ? { ...item, error_reason: reasonToText(fail.reason) } : item;
+            })
+          );
+          showApproveResult(Math.max(0, rows.length - failList.length), failList, rows);
+        }
       }
     } catch (e) {
       Alert.alert('Error', 'Terjadi kesalahan saat menyetujui retur online');
     } finally {
       setProcessingBulk(false);
-    }
-  };
-
-  const handleBulkApproveLainnya = async (filteredRows: any[]) => {
-    const selectedRows = filteredRows.filter((r) => selectedRowIds.has(r.id) && !r.approved);
-    if (selectedRows.length === 0) return;
-
-    try {
-      setProcessingBulk(true);
-      const res = await ApiService.post('/pengirimangagal', {
-        status: 'approve',
-        data: selectedRows,
-        kodeBApersediaan: '51.1',
-      });
-
-      if (res?.status) {
-        Alert.alert('Sukses', 'Pengiriman gagal terpilih berhasil disetujui');
-        setSelectedRowIds(new Set());
-        fetchReturnsData();
-      } else {
-        const reasons: any[] = Array.isArray(res?.reason) ? res.reason : [];
-        const reasonText = (r: any) => (typeof r === 'string' ? r : r?.message || JSON.stringify(r));
-        setData2((prev) =>
-          prev.map((item) => {
-            const fail = reasons.find((f: any) => String(f.id) === String(item.id) || String(f.id) === String(item.id_online));
-            if (fail) {
-              return { ...item, error_reason: reasonText(fail.reason) };
-            }
-            if (selectedRows.some((sr) => sr.id === item.id)) {
-              return { ...item, approved: true };
-            }
-            return item;
-          })
-        );
-        if (reasons.length === 0) {
-          Alert.alert('Gagal', typeof res?.reason === 'string' && res.reason ? res.reason : 'Terjadi kesalahan saat menyetujui pengiriman gagal');
-        } else {
-          // Rincikan per pesanan agar user tahu persis mana yang gagal & kenapa
-          const detail = reasons
-            .map((f: any) => {
-              const row = selectedRows.find((sr) => String(sr.id) === String(f.id) || String(sr.id_online) === String(f.id));
-              const text = reasonText(f.reason);
-              const hint = text.toLowerCase().includes('penjualan belum dibuat')
-                ? ' (pesanan belum tercatat sebagai Penjualan di PlexSeller)'
-                : '';
-              return `• ${row?.id_online || f.id}: ${text}${hint}`;
-            })
-            .join('\n');
-          const okCount = Math.max(0, selectedRows.length - reasons.length);
-          Alert.alert(
-            'Proses Selesai',
-            `Berhasil: ${okCount} pesanan\nGagal: ${reasons.length} pesanan\n\n${detail}`
-          );
-        }
-      }
-    } catch (e) {
-      Alert.alert('Error', 'Terjadi kesalahan saat menyetujui pengiriman gagal');
-    } finally {
-      setProcessingBulk(false);
-    }
-  };
-
-  // PRINT LAPORAN
-  const handlePrintLaporan = async (filteredRows: any[]) => {
-    const selectedRows = filteredRows.filter((r) => selectedRowIds.has(r.id));
-    if (selectedRows.length === 0) return;
-
-    try {
-      const htmlContent = `
-        <html>
-          <head>
-            <style>
-              body { font-family: Arial, sans-serif; padding: 20px; }
-              h2 { text-align: center; }
-              table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-              th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
-              th { background-color: #f2f2f2; }
-            </style>
-          </head>
-          <body>
-            <h2>Laporan Retur Scanout</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>No</th>
-                  <th>Order ID / Resi</th>
-                  <th>Toko</th>
-                  <th>Tgl Scan Out</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${selectedRows.map((item, index) => {
-                  const shopName = item.shop_name || ecommerceList.find(s => Number(s.id) === Number(item.id_ecommerce))?.name || getPlatformBrand(item.platform).label;
-                  const scanoutDate = item.scanout_time && isValidTimestamp(item.scanout_time) ? moment(item.scanout_time).format('DD-MM-YYYY HH:mm') : 'Sudah Scanout';
-                  const identifier = item.invoice_tokped || item.invoice || item.id_online || '-';
-                  const resi = item.nomor_resi || '-';
-                  return `
-                    <tr>
-                      <td>${index + 1}</td>
-                      <td>${identifier}<br/><small>Resi: ${resi}</small></td>
-                      <td>${shopName}</td>
-                      <td>${scanoutDate}</td>
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
-          </body>
-        </html>
-      `;
-
-      await RNPrint.print({ html: htmlContent });
-    } catch (e) {
-      Alert.alert('Error', 'Gagal membuat laporan PDF');
-    }
-  };
-
-  // INDIVIDUAL COMPLAINT APPROVALS
-  const handleIndividualApprove = async (row: any) => {
-    if (baganAkunPembayaran.kodeBA === -1) {
-      Alert.alert('Peringatan', 'Bagan akun pembayaran harus diisi terlebih dahulu');
-      return;
-    }
-
-    try {
-      setProcessingRowId(row.id);
-      const res = await ApiService.post('/returonline', {
-        status: 'approve',
-        data: [row],
-        kodeBAbayar: baganAkunPembayaran.kodeBA,
-        kodeBApersediaan: '51.1',
-      });
-
-      if (res?.status) {
-        Alert.alert('Sukses', 'Retur online berhasil disetujui');
-        fetchReturnsData();
-      } else {
-        const fail = (res?.reason || []).find((f: any) => f.id === row.id);
-        const errMsg = fail ? fail.reason : 'Terjadi kesalahan sistem';
-        Alert.alert('Gagal Menyetujui', errMsg);
-      }
-    } catch (e) {
-      Alert.alert('Error', 'Terjadi kesalahan jaringan');
-    } finally {
       setProcessingRowId(null);
     }
   };
 
-  const handleIndividualReject = async (row: any) => {
-    Alert.alert('Konfirmasi', 'Tolak tiket retur online ini?', [
+  // Tolak komplain: sama dengan website — baris yang sudah punya id database -> decline, selain itu tolak ke marketplace
+  const rejectOneKomplain = async (row: any): Promise<{ ok: boolean; reason?: string }> => {
+    if (row.id_database && row.id_database > 0) {
+      const response = await ApiService.post('/ecommerce/returonline/decline', { id: row.id_database });
+      return response?.status
+        ? { ok: true }
+        : { ok: false, reason: reasonToText(response?.reason || response?.message || 'Gagal') };
+    }
+    const resObj = await ApiService.post('/returonline/ecommerce_reject', {
+      id: String(row.id_reverse || row.id_retur || row.id_online || row.id),
+      id_ecommerce: row.id_ecommerce,
+      solution: row.solution || 'REFUND_WITH_RETURN',
+      reason: 'komplain',
+      order_id: String(row.id_online || row.invoice || row.order_id || ''),
+    });
+    return resObj?.status
+      ? { ok: true }
+      : { ok: false, reason: reasonToText(resObj?.reason || resObj?.message || 'Gagal') };
+  };
+
+  const rejectKomplainRows = (rows: any[], rowId?: string) => {
+    if (rows.length === 0) {
+      Alert.alert('Peringatan', 'Pilih minimal 1 pesanan untuk ditolak.');
+      return;
+    }
+    const message = rowId ? 'Tolak pesanan retur/komplain ini?' : `Tolak ${rows.length} pesanan retur?`;
+    Alert.alert('Konfirmasi', message, [
       { text: 'Batal', style: 'cancel' },
       {
         text: 'Ya, Tolak',
         style: 'destructive',
         onPress: async () => {
           try {
-            setProcessingRowId(row.id);
-            const res = await ApiService.post('/returonline/reject', {
-              status: 'reject',
-              data: [row.id],
-            });
-
-            Alert.alert('Selesai', 'Proses tolak retur berhasil dijalankan');
-            fetchReturnsData();
-          } catch (e) {
-            Alert.alert('Error', 'Gagal memproses penolakan');
+            if (rowId) setProcessingRowId(rowId);
+            else setProcessingBulk(true);
+            const okRows: any[] = [];
+            const failReasons: string[] = [];
+            for (const row of rows) {
+              try {
+                const r = await rejectOneKomplain(row);
+                if (r.ok) okRows.push(row);
+                else failReasons.push(`Resi ${row.nomor_resi || row.id}: ${r.reason}`);
+              } catch (err: any) {
+                failReasons.push(`Resi ${row.nomor_resi || row.id}: ${err?.message || 'Gagal'}`);
+              }
+            }
+            if (okRows.length > 0) {
+              Alert.alert(
+                'Selesai',
+                `Berhasil menolak ${okRows.length} pesanan retur!${failReasons.length > 0 ? '\n\nGagal:\n' + failReasons.join('\n') : ''}`
+              );
+              patchRows('komplain', new Set(okRows.map(rowKey)), rejectedPatch);
+              setSelectedRowIds(new Set());
+            } else {
+              Alert.alert('Gagal', 'Gagal menolak pesanan retur:\n' + failReasons.join('\n'));
+            }
+          } catch (e: any) {
+            Alert.alert('Error', e?.message || 'Gagal memproses penolakan');
           } finally {
+            setProcessingBulk(false);
             setProcessingRowId(null);
           }
         },
@@ -556,30 +914,305 @@ export default function ReturOnlineScreen() {
     ]);
   };
 
-  // CHANGE COMPLAINT SOLUTION
-  const handleSolutionChange = async (row: any, newSolution: string) => {
+  // ---------- Lainnya (Pengiriman Gagal / Dibatalkan): setujui / tolak ----------
+  const handleBulkApproveLainnya = (filteredRows: any[]) => {
+    const rows = filteredRows.filter((r) => selectedRowIds.has(rowKey(r))).filter((r) => !r.approved);
+    if (rows.length === 0) {
+      Alert.alert('Peringatan', 'Pilih minimal 1 pesanan untuk disetujui, dan belum disetujui sebelumnya');
+      return;
+    }
+    Alert.alert('Konfirmasi', `Setujui ${rows.length} pesanan?`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Ya, Setujui',
+        onPress: async () => {
+          try {
+            setProcessingBulk(true);
+            const ids = new Set(rows.map(rowKey));
+
+            if (Reason === 'dibatalkan') {
+              const filterData = rows.map((p) => ({
+                id: p.id_online,
+                platform: p.platform,
+                id_ecommerce: p.id_ecommerce,
+                invoice: p.invoice,
+                from_import: false,
+                barang: [],
+              }));
+              const endpoint = dbLink ? '/ecommerce/retur_handoko' : '/ecommerce/pembatalan';
+              const res = await ApiService.post(endpoint, filterData);
+              if (res?.status) {
+                Alert.alert('Sukses', 'Sukses buat retur dibatalkan!');
+                patchRows('lainnya', ids, approvedPatch);
+                setSelectedRowIds(new Set());
+              } else {
+                const failList: { id: any; reason: any }[] = Array.isArray(res?.reason) ? res.reason : [];
+                if (failList.length > 0) {
+                  const successCount = Array.isArray(res?.data) ? res.data.length : 0;
+                  setData2((prev) =>
+                    prev.map((dt) => {
+                      const failed = failList.find((f) => String(f.id) === String(dt.id_online) || String(f.id) === String(dt.id));
+                      if (failed) return { ...dt, error_reason: reasonToText(failed.reason) };
+                      if (Array.isArray(res?.data) && res.data.some((s: any) => s.id == dt.id_online || s.id == dt.id)) {
+                        return { ...dt, approved: 1 };
+                      }
+                      return dt;
+                    })
+                  );
+                  showApproveResult(successCount, failList, rows);
+                } else {
+                  Alert.alert('Gagal', reasonToText(res?.reason || 'Terjadi kesalahan'));
+                }
+              }
+            } else {
+              const res = await ApiService.post('/pengirimangagal', {
+                status: 'approve',
+                data: rows,
+                kodeBApersediaan: '51.1',
+              });
+              if (res?.status) {
+                Alert.alert('Sukses', 'Pengiriman gagal berhasil disetujui!');
+                patchRows('lainnya', ids, approvedPatch);
+                setSelectedRowIds(new Set());
+              } else {
+                const failList: { id: any; reason: any }[] = Array.isArray(res?.reason) ? res.reason : [];
+                if (failList.length > 0) {
+                  setData2((prev) =>
+                    prev.map((dt) => {
+                      const failed = failList.find((f) => String(f.id) === String(dt.id_online) || String(f.id) === String(dt.id));
+                      if (failed) return { ...dt, error_reason: reasonToText(failed.reason) };
+                      if (ids.has(rowKey(dt))) return { ...dt, approved: 1 };
+                      return dt;
+                    })
+                  );
+                  showApproveResult(rows.length - failList.length, failList, rows);
+                } else {
+                  Alert.alert('Gagal', reasonToText(res?.reason || 'Terjadi kesalahan'));
+                }
+              }
+            }
+          } catch (e) {
+            Alert.alert('Error', 'Terjadi kesalahan saat menyetujui pesanan');
+          } finally {
+            setProcessingBulk(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleBulkRejectLainnya = (filteredRows: any[]) => {
+    const rows = filteredRows.filter((r) => selectedRowIds.has(rowKey(r)));
+    if (rows.length === 0) {
+      Alert.alert('Peringatan', 'Pilih minimal 1 pesanan untuk ditolak.');
+      return;
+    }
+    const label = Reason === 'pengiriman_gagal' ? 'pengiriman gagal' : 'dibatalkan';
+    Alert.alert('Konfirmasi', `Tolak ${rows.length} pesanan ${label}?`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Ya, Tolak',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            setProcessingBulk(true);
+            const okRows: any[] = [];
+            const failReasons: string[] = [];
+            for (const row of rows) {
+              try {
+                const resObj = await ApiService.post('/returonline/ecommerce_reject', {
+                  id: String(row.id_retur || row.id_online || row.id),
+                  id_ecommerce: row.id_ecommerce,
+                  solution: Reason,
+                  order_id: String(row.id_online || row.invoice || ''),
+                });
+                if (resObj?.status) okRows.push(row);
+                else failReasons.push(`Order ${row.id_online}: ${reasonToText(resObj?.reason || resObj?.message || 'Gagal')}`);
+              } catch (err: any) {
+                failReasons.push(`Order ${row.id_online}: ${err?.message || 'Gagal'}`);
+              }
+            }
+            if (okRows.length > 0) {
+              Alert.alert(
+                'Selesai',
+                `Berhasil menolak ${okRows.length} pesanan ${label}!${failReasons.length > 0 ? '\n\nGagal:\n' + failReasons.join('\n') : ''}`
+              );
+              patchRows('lainnya', new Set(okRows.map(rowKey)), rejectedPatch);
+              setSelectedRowIds(new Set());
+            } else {
+              Alert.alert('Gagal', 'Gagal menolak pesanan:\n' + failReasons.join('\n'));
+            }
+          } catch (e: any) {
+            Alert.alert('Error', e?.message || 'Gagal memproses penolakan');
+          } finally {
+            setProcessingBulk(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  // ---------- Notes ----------
+  const saveNotes = async (row: any, newNotes: string) => {
     try {
-      setProcessingRowId(row.id);
-      const res = await ApiService.post('/returonline/ecommerce_reject', {
-        id: row.id_reverse,
-        id_ecommerce: row.id_ecommerce,
-        solution: newSolution,
+      const res = await ApiService.post('/api/returonline/update_notes', {
+        id_retur: row.id_reverse || row.id_retur,
+        id_online: row.id_online || row.invoice || row.order_id,
+        id_ecommerce: row.id_ecommerce || 0,
+        notes: newNotes,
+      });
+      if (res?.status && res.notes_history) {
+        patchRows(Tipe, new Set([rowKey(row)]), () => ({ notes: newNotes, notes_history: res.notes_history }));
+      } else {
+        Alert.alert('Gagal', 'Notes belum tersimpan, coba lagi');
+      }
+    } catch (err) {
+      console.error('[ReturOnline] Failed to update notes:', err);
+      Alert.alert('Gagal', 'Notes belum tersimpan, periksa koneksi lalu coba lagi');
+    }
+  };
+
+  // ---------- Sinkron retur ke DealPOS (klik status Gagal / Belum terkirim) ----------
+  const resendDealpos = async (row: any) => {
+    try {
+      const res = await ApiService.post('/api/dealpos/sync/return', {
+        order_id: row.id_online,
+        reason: row.problem || row.reason || undefined,
       });
       if (res?.status) {
-        Alert.alert('Sukses', 'Solusi retur berhasil diubah');
-        fetchReturnsData();
+        const newStatus = res.skipped && /belum ada di DealPOS/i.test(res.message || '') ? 'NA' : 'SYNCED';
+        patchRows(Tipe, new Set([rowKey(row)]), () => ({ dealpos_status: newStatus }));
       } else {
-        Alert.alert('Gagal', res?.reason || 'Gagal mengubah solusi');
+        patchRows(Tipe, new Set([rowKey(row)]), () => ({ dealpos_status: 'FAILED' }));
+        Alert.alert('Gagal', 'Gagal mengirim retur ke DealPOS: ' + (res?.message || 'Error'));
       }
+    } catch (err: any) {
+      Alert.alert('Gagal', 'Gagal mengirim retur ke DealPOS: ' + (err?.message || err));
+    }
+  };
+
+  // ---------- Daftar Barang (pesanan terpilih) & Export PDF ----------
+  const handleOpenDaftarBarang = (rows: any[]) => {
+    const selected = rows.filter((r) => selectedRowIds.has(rowKey(r)));
+    if (selected.length === 0) {
+      Alert.alert('Peringatan', 'Silakan centang/pilih minimal 1 pesanan untuk melihat daftar barang.');
+      return;
+    }
+    const itemMap = new Map<string, { sku: string; nama: string; qty: number; orders: string[]; totalRp: number }>();
+    selected.forEach((row: any) => {
+      const noOrder = row.id_online || row.invoice || row.nomor_resi || row.id_retur || '-';
+      const items =
+        Array.isArray(row.items) && row.items.length > 0
+          ? row.items
+          : [{ nama: row.nama_barang || 'Barang', sku: row.sku || '-', qty: getRowQty(row), price: row.total || 0 }];
+      items.forEach((it: any) => {
+        const skuKey = String(it.sku || it.item_sku || it.nama || it.name || 'BARANG_LAIN').trim().toUpperCase();
+        const nama = it.nama || it.name || it.product_name || row.nama_barang || 'Barang';
+        const qty = Number(it.qty) || 1;
+        const price = Number(it.price) || 0;
+        if (!itemMap.has(skuKey)) {
+          itemMap.set(skuKey, { sku: it.sku || it.item_sku || '-', nama, qty: 0, orders: [], totalRp: 0 });
+        }
+        const existing = itemMap.get(skuKey)!;
+        existing.qty += qty;
+        existing.totalRp += price * qty;
+        if (!existing.orders.includes(noOrder)) existing.orders.push(noOrder);
+      });
+    });
+    setDaftarBarangGrouped(Array.from(itemMap.values()));
+    setDaftarBarangOpen(true);
+  };
+
+  const escapeHtml = (v: any) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const handleExportPdf = async (rows: any[]) => {
+    const selected = rows.filter((r) => selectedRowIds.has(rowKey(r)));
+    if (selected.length === 0) {
+      Alert.alert('Peringatan', 'Silakan centang/pilih minimal 1 pesanan yang ingin di-export ke PDF.');
+      return;
+    }
+    try {
+      const bodyRows = selected
+        .map((row: any, idx: number) => {
+          const noPesanan = row.id_online || row.invoice || '-';
+          const ret = row.id_retur || row.id_reverse || row.no_return || row.return_sn;
+          const noReturn = ret && ret !== noPesanan ? ret : '-';
+          const tglPesanan = row.tanggal ? formatWibDate(row.tanggal, 'YYYY-MM-DD HH:mm') : '-';
+          const tglRetur = row.approve_time
+            ? formatWibDate(row.approve_time, 'YYYY-MM-DD HH:mm')
+            : row.tanggal_retur
+              ? formatWibDate(row.tanggal_retur, 'YYYY-MM-DD HH:mm')
+              : '-';
+          const st = getRowStatus(row);
+          const statusStr = st === 'approved' ? 'Disetujui' : st === 'rejected' ? 'Ditolak' : 'Pending';
+          const items = Array.isArray(row.items) ? row.items : [];
+          const namaBarang =
+            items.length > 0
+              ? items.map((it: any) => escapeHtml(it.nama || it.name || it.product_name || 'Barang')).join('<br/>')
+              : escapeHtml(row.nama_barang || '-');
+          const skuStr =
+            items.length > 0
+              ? items.map((it: any) => escapeHtml(it.sku || it.item_sku || '-')).join('<br/>')
+              : escapeHtml(row.sku || '-');
+          const namaToko = row.shop_name || ecommerceList.find((el) => Number(el.id) === Number(row.id_ecommerce))?.name || '-';
+          return `<tr>
+            <td>${idx + 1}</td>
+            <td>${escapeHtml(row.nomor_resi || '-')}</td>
+            <td>${escapeHtml(noPesanan)}</td>
+            <td>${escapeHtml(noReturn)}</td>
+            <td>${escapeHtml(tglPesanan)}</td>
+            <td>${escapeHtml(tglRetur)}</td>
+            <td>${statusStr}</td>
+            <td>${namaBarang}</td>
+            <td>${skuStr}</td>
+            <td>${getRowQty(row)}</td>
+            <td>${escapeHtml(getKurirRetur(row))}</td>
+            <td>${escapeHtml(namaToko)}</td>
+          </tr>`;
+        })
+        .join('');
+
+      const title = `Laporan Retur Online (${Tipe.toUpperCase()} - ${Reason.toUpperCase()})`;
+      const html = `
+        <html>
+          <head>
+            <style>
+              body { font-family: Arial, sans-serif; padding: 12px; }
+              h2 { margin: 0 0 4px 0; font-size: 16px; }
+              p { margin: 0 0 10px 0; font-size: 11px; color: #555; }
+              table { width: 100%; border-collapse: collapse; font-size: 9px; }
+              th, td { border: 1px solid #ddd; padding: 4px; text-align: left; vertical-align: top; }
+              th { background-color: #1976d2; color: #fff; }
+              tr:nth-child(even) td { background-color: #f5f7fa; }
+            </style>
+          </head>
+          <body>
+            <h2>${title}</h2>
+            <p>Tanggal Cetak: ${moment().format('DD MMMM YYYY HH:mm')} | Total Data: ${selected.length}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>No</th><th>No. Resi</th><th>No. Pesanan</th><th>No. Return</th><th>Tgl Pesanan</th><th>Tgl Retur</th>
+                  <th>Status</th><th>Nama Barang</th><th>SKU</th><th>Qty</th><th>Ekspedisi</th><th>Nama Toko</th>
+                </tr>
+              </thead>
+              <tbody>${bodyRows}</tbody>
+            </table>
+          </body>
+        </html>`;
+      await RNPrint.print({ html });
     } catch (e) {
-      Alert.alert('Error', 'Gagal menghubungi server');
-    } finally {
-      setProcessingRowId(null);
+      Alert.alert('Error', 'Gagal membuat laporan PDF');
     }
   };
 
   // DETAIL MODAL LOGIC
   const openDetailModalSheet = async (row: any) => {
+    const detailRequestId = detailGuard.begin();
     setSelectedRowForDetail(row);
     setDetailToko('');
     setDetailPlatform('');
@@ -590,6 +1223,7 @@ export default function ReturOnlineScreen() {
     try {
       // Get E-Commerce Shop Name & Platform
       const shopRes = await ApiService.get(`/get/ecommerce/condition/and/id:equal:${row.id_ecommerce}`).catch(() => null);
+      if (!detailGuard.isCurrent(detailRequestId)) return;
       if (shopRes?.status && shopRes.data && shopRes.data[0]) {
         setDetailPlatform(shopRes.data[0].platform);
         setDetailToko(shopRes.data[0].name);
@@ -617,6 +1251,7 @@ export default function ReturOnlineScreen() {
       if (returnId && returnId > 0) {
         // Fetch saved returns items from table detailreturonline via generic get
         const res = await ApiService.get(`/get/returonline?id=${returnId}`).catch(() => null);
+        if (!detailGuard.isCurrent(detailRequestId)) return;
         if (res?.status && Array.isArray(res.data) && res.data.length > 0) {
           const firstItem = res.data[0];
           setSelectedRowForDetail((prev: any) => ({
@@ -665,6 +1300,7 @@ export default function ReturOnlineScreen() {
           const ids = row.items.map((dit: any) => dit.child_id || dit.product_id).filter(Boolean);
           if (ids.length > 0) {
             const mbRes = await ApiService.get(`/get/online_masterbarang?list=${encodeURIComponent(JSON.stringify(ids))}`).catch(() => null);
+            if (!detailGuard.isCurrent(detailRequestId)) return;
             if (mbRes?.status && Array.isArray(mbRes.data)) {
               setDetailItems((prev) =>
                 prev.map((item) => {
@@ -754,14 +1390,14 @@ export default function ReturOnlineScreen() {
             });
           }
 
-          console.log('[ReturOnline] Fallback items loaded count:', combinedItems.length);
+          if (!detailGuard.isCurrent(detailRequestId)) return;
           setDetailItems(combinedItems);
         }
       }
     } catch (error) {
       console.error('[ReturOnline] Fetch details error:', error);
     } finally {
-      setDetailLoading(false);
+      if (detailGuard.isCurrent(detailRequestId)) setDetailLoading(false);
     }
   };
 
@@ -883,265 +1519,424 @@ export default function ReturOnlineScreen() {
     }
   };
 
-  // FILTER LOGIC FOR DATA LISTS
-  const getFilteredData = () => {
-    let result = [];
-    if (Tipe === 'komplain') {
-      result = data
-        .filter((dt) => {
-          if (MenuIndex === 'pending') return dt.id_database === 0;
-          if (MenuIndex === 'disetujui') return dt.id_database > 0;
-          if (MenuIndex === 'ditolak') return dt.id_database < 0;
-          return true;
-        })
-        .filter((dt) => CurrentEcommerce.id === 0 || dt.id_ecommerce === CurrentEcommerce.id);
-    } else {
-      result = data2
-        .filter((dt) => {
-          const q = searchPengirimanGagal.toLowerCase().trim();
-          if (!q) return true;
-          return (
-            String(dt.id_online ?? '').toLowerCase().includes(q) ||
-            String(dt.nomor_resi ?? '').toLowerCase().includes(q) ||
-            String(dt.shop_name ?? '').toLowerCase().includes(q) ||
-            String(dt.id_retur ?? '').toLowerCase().includes(q)
-          );
-        })
-        .filter((dt) => CurrentEcommerce.id === 0 || dt.id_ecommerce === CurrentEcommerce.id);
-    }
+  // FILTER LOGIC FOR DATA LISTS (sama dengan website: status tab, toko, pencarian, FILTER DETIL)
+  const isRowScanned = (dt: any) => toBool(dt.scanout) || isValidTimestamp(dt.scanout_time);
+  const isRowPacked = (dt: any) => toBool(dt.pack) || isValidTimestamp(dt.pack_time) || isRowScanned(dt);
+  const isRowPrinted = (dt: any) => toBool(dt.print) || isValidTimestamp(dt.print_timestamp) || isRowPacked(dt);
 
-    if (filterScanout) {
-      result = result.filter(dt => toBool(dt.scanout) || isValidTimestamp(dt.scanout_time));
-    }
-    if (filterPack) {
-      result = result.filter(dt => {
-        const isScanned = toBool(dt.scanout) || isValidTimestamp(dt.scanout_time);
-        return toBool(dt.pack) || isValidTimestamp(dt.pack_time) || isScanned;
-      });
-    }
-    if (filterPrint) {
-      result = result.filter(dt => {
-        const isScanned = toBool(dt.scanout) || isValidTimestamp(dt.scanout_time);
-        const isPacked = toBool(dt.pack) || isValidTimestamp(dt.pack_time) || isScanned;
-        return toBool(dt.print) || isValidTimestamp(dt.print_timestamp) || isPacked;
-      });
-    }
-    return result;
+  const availableEkspedisiList = (() => {
+    const list = Tipe === 'komplain' ? data : data2;
+    const set = new Set<string>();
+    list.forEach((item: any) => {
+      const exp = getKurirRetur(item);
+      if (exp && exp !== '-') set.add(exp);
+    });
+    return Array.from(set).sort();
+  })();
+
+  const matchTri = (filter: TriFilter, value: boolean) =>
+    filter === 'ALL' || (filter === 'YES' && value) || (filter === 'NO' && !value);
+
+  const activeFilterCount =
+    (filterStatus !== 'ALL' ? 1 : 0) +
+    (filterMarketplace !== 'ALL' ? 1 : 0) +
+    (filterEkspedisi.length > 0 ? 1 : 0) +
+    (filterPrint !== 'ALL' ? 1 : 0) +
+    (filterScanout !== 'ALL' ? 1 : 0) +
+    (filterPack !== 'ALL' ? 1 : 0) +
+    (filterShopeeStatus !== 'ALL' ? 1 : 0) +
+    (Tipe === 'komplain' && filterSolusi !== 'ALL' ? 1 : 0);
+
+  const resetFilters = () => {
+    setFilterStatus('ALL');
+    setFilterMarketplace('ALL');
+    setFilterEkspedisi([]);
+    setFilterPrint('ALL');
+    setFilterScanout('ALL');
+    setFilterPack('ALL');
+    setFilterShopeeStatus('ALL');
+    setFilterSolusi('ALL');
+    setSelectedRowIds(new Set());
+  };
+
+  const getFilteredData = () => {
+    const q = searchText.trim().toLowerCase();
+    const startBound = dateStart.clone().startOf('day');
+    const endBound = dateEnd.clone().endOf('day');
+    const source = Tipe === 'komplain' ? data : data2;
+
+    return source.filter((dt) => {
+      const st = getRowStatus(dt);
+
+      if (Tipe === 'komplain') {
+        // Yang sudah diproses hanya tampil bila tanggal prosesnya masuk rentang (kecuali sedang mencari)
+        if (st !== 'pending' && !q) {
+          const actionDate = dt.approve_time || dt.tanggal_created || dt.tanggal;
+          if (actionDate) {
+            const tgl = moment(actionDate);
+            if (tgl.isValid() && (tgl.isBefore(startBound) || tgl.isAfter(endBound))) return false;
+          }
+        }
+        if (!q) {
+          if (MenuIndex === 'pending' && st !== 'pending') return false;
+          if (MenuIndex === 'disetujui' && st !== 'approved') return false;
+          if (MenuIndex === 'ditolak' && st !== 'rejected') return false;
+        }
+      } else {
+        const dateVal = dt.tanggal || dt.tanggal_order || dt.approve_time;
+        if (st !== 'pending' && dateVal && !q) {
+          const tgl = moment(dateVal);
+          if (tgl.isValid() && (tgl.isBefore(startBound) || tgl.isAfter(endBound))) return false;
+        }
+      }
+
+      if (CurrentEcommerce.id > 0 && Number(dt.id_ecommerce) !== Number(CurrentEcommerce.id)) return false;
+
+      if (q) {
+        const matches =
+          String(dt.id_online ?? '').toLowerCase().includes(q) ||
+          String(dt.nomor_resi ?? '').toLowerCase().includes(q) ||
+          String(dt.invoice ?? '').toLowerCase().includes(q) ||
+          String(dt.id_retur ?? '').toLowerCase().includes(q) ||
+          String(dt.shop_name ?? '').toLowerCase().includes(q) ||
+          String(dt.id ?? '').toLowerCase().includes(q);
+        if (!matches) return false;
+      }
+
+      if (filterStatus === 'PENDING' && st !== 'pending') return false;
+      if (filterStatus === 'APPROVED' && st !== 'approved') return false;
+      if (filterStatus === 'REJECTED' && st !== 'rejected') return false;
+
+      if (filterMarketplace !== 'ALL' && String(dt.platform || '').toUpperCase() !== filterMarketplace.toUpperCase()) return false;
+
+      if (filterEkspedisi.length > 0) {
+        const exp = getKurirRetur(dt);
+        if (!filterEkspedisi.includes(exp === '-' ? '' : exp)) return false;
+      }
+
+      if (!matchTri(filterPrint, isRowPrinted(dt))) return false;
+      if (!matchTri(filterScanout, isRowScanned(dt))) return false;
+      if (!matchTri(filterPack, isRowPacked(dt))) return false;
+
+      if (filterShopeeStatus !== 'ALL') {
+        const info = formatShopeeLiveStatusLabel(dt.shopee_status || dt.status_shopee || '');
+        const opt = FILTER_SHOPEE_STATUS.find((o) => o.value === filterShopeeStatus);
+        if (opt && !info.label.includes(opt.match)) return false;
+      }
+
+      if (Tipe === 'komplain' && filterSolusi !== 'ALL') {
+        const solText = formatSolution(dt.solution);
+        const opt = FILTER_SOLUSI.find((o) => o.value === filterSolusi);
+        if (opt && !solText.includes(opt.match)) return false;
+      }
+
+      return true;
+    });
   };
 
   const filteredRows = getFilteredData();
-  const selectedItemsArr = filteredRows.filter(r => selectedRowIds.has(r.id));
-  const hasPendingKomplain = Tipe === 'komplain' && selectedItemsArr.some(r => r.id_database === 0);
-  const hasPendingLainnya = Tipe === 'lainnya' && Reason === 'pengiriman_gagal' && PengirimanGagalMethod === 'MANUAL' && selectedItemsArr.some(r => r.approved === 0 || r.status === 'pending');
- 
+  const selectedItemsArr = filteredRows.filter((r) => selectedRowIds.has(rowKey(r)));
+  const hasPendingKomplain = Tipe === 'komplain' && MenuIndex === 'pending' && selectedItemsArr.length > 0;
+  const hasSelectionLainnya = Tipe === 'lainnya' && selectedItemsArr.length > 0;
+
   // RENDER CARD COMPONENT
   const renderItemCard = ({ item }: { item: any }) => {
-    const matchedShop = ecommerceList.find(shop => Number(shop.id) === Number(item.id_ecommerce));
+    const key = rowKey(item);
+    const matchedShop = ecommerceList.find((shop) => Number(shop.id) === Number(item.id_ecommerce));
     const resolvedPlatform = item.platform || matchedShop?.platform || '';
     const brand = getPlatformBrand(resolvedPlatform);
     const resolvedShopName = item.shop_name || matchedShop?.name || 'Toko Unknown';
 
-    const dateFormatted = moment(item.tanggal).format('DD-MM-YYYY HH:mm');
-    const isPending = Tipe === 'komplain' ? item.id_database === 0 : item.approved === 0 || item.status === 'pending';
-    const isApproved = Tipe === 'komplain' ? item.id_database > 0 : item.approved > 0 || item.status === 'approved';
-    const isRejected = Tipe === 'komplain' ? item.id_database < 0 : item.approved < 0 || item.status === 'rejected';
+    const dateFormatted = formatWibDate(item.tanggal || item.tanggal_order, 'DD-MM-YYYY HH:mm');
+    const rowStatus = getRowStatus(item);
+    const isPending = rowStatus === 'pending';
+    const isApproved = rowStatus === 'approved';
+    const isRejected = rowStatus === 'rejected';
 
-    // Real ID Retur should only be shown if it exists and is different from the order ID (id_online/id)
-    const hasRealIdRetur = item.id_retur && 
-                           item.id_retur !== item.id_online && 
-                           item.id_retur !== item.id && 
-                           item.id_retur !== item.invoice_tokped;
-    const displayIdRetur = hasRealIdRetur ? item.id_retur : '-';
-    
-    // Status syncing based on boolean or timestamp existence using toBool and isValidTimestamp
-    const isScanned = toBool(item.scanout) || isValidTimestamp(item.scanout_time);
-    const isPacked = toBool(item.pack) || isValidTimestamp(item.pack_time) || isScanned;
-    const isPrinted = toBool(item.print) || isValidTimestamp(item.print_timestamp) || isPacked;
+    const displayIdRetur = getRowNoReturn(item);
+
+    const isScanned = isRowScanned(item);
+    const isPacked = isRowPacked(item);
+    const isPrinted = isRowPrinted(item);
+
+    // Status Shopee (Live) — tidak ditampilkan di tab Dibatalkan (sama dengan website)
+    const showShopeeLive = !(Tipe === 'lainnya' && Reason === 'dibatalkan');
+    const rawShopeeStatus = item.shopee_status || item.status_shopee || '';
+    const shopeeInfo = formatShopeeLiveStatusLabel(rawShopeeStatus);
+    const shopeeColors = SHOPEE_BADGE_COLORS[shopeeInfo.severity];
+    const upperShopee = String(rawShopeeStatus).toUpperCase();
+    const isDeliveredToSeller =
+      upperShopee.includes('DELIVERED_TO_SELLER') ||
+      upperShopee.includes('SELLER_RECEIVED') ||
+      upperShopee.includes('BUYER_RETURN_DELIVERED');
+    const showShopeeWarning = isDeliveredToSeller && isPending;
+
+    const noOrder = item.id_online || item.invoice || item.nomor_resi || item.no_order;
+    const pelunasan = noOrder ? pelunasanSummaryMap[noOrder] : null;
+    const qty = getRowQty(item);
+    const cancelBy = labelProcessedBy(
+      item.cancel_by || item.cancelled_by || item.rejected_by || item.buyer || item.buyer_username || item.user
+    );
+    const approveBy = labelProcessedBy(item.approve_by);
+    const approveTime = item.approve_time || item.tanggal_created || item.tanggal;
+
+    const dealposMeta: Record<string, { label: string; color: string }> = {
+      SYNCED: { label: 'DealPOS: Tersinkron', color: '#2e7d32' },
+      FAILED: { label: 'DealPOS: Gagal — ketuk untuk kirim ulang', color: '#c62828' },
+      PENDING: { label: 'DealPOS: Belum terkirim — ketuk untuk kirim', color: '#ed6c02' },
+      NA: { label: 'DealPOS: Tidak perlu', color: '#757575' },
+    };
+    const dealpos = item.dealpos_status ? dealposMeta[item.dealpos_status] || { label: `DealPOS: ${item.dealpos_status}`, color: '#757575' } : null;
 
     return (
       <View style={styles.card}>
         {/* Checkbox for Bulk Actions */}
-        <TouchableOpacity onPress={() => toggleSelectRow(item.id)} style={styles.checkboxContainer}>
+        <TouchableOpacity onPress={() => toggleSelectRow(key)} style={styles.checkboxContainer}>
           <Ionicons
-            name={selectedRowIds.has(item.id) ? 'checkbox' : 'square-outline'}
+            name={selectedRowIds.has(key) ? 'checkbox' : 'square-outline'}
             size={22}
-            color={selectedRowIds.has(item.id) ? '#f59e0b' : '#9ca3af'}
+            color={selectedRowIds.has(key) ? '#f59e0b' : '#9ca3af'}
           />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.cardContent} onPress={() => openDetailModalSheet(item)}>
-          {/* Platform & Shop Header */}
-          <View style={styles.cardHeader}>
-            <View style={styles.brandRow}>
-              <View style={[styles.brandBadge, { backgroundColor: brand.color }]}>
-                <Text style={styles.brandText}>{brand.label}</Text>
+        <View style={styles.cardContent}>
+          <TouchableOpacity activeOpacity={0.7} onPress={() => openDetailModalSheet(item)}>
+            {/* Platform & Shop Header */}
+            <View style={styles.cardHeader}>
+              <View style={styles.brandRow}>
+                <View style={[styles.brandBadge, { backgroundColor: brand.color }]}>
+                  <Text style={styles.brandText}>{brand.label}</Text>
+                </View>
+                <Text style={styles.shopName} numberOfLines={1}>
+                  {resolvedShopName}
+                </Text>
               </View>
-              <Text style={styles.shopName} numberOfLines={1}>
-                {resolvedShopName}
+              <Text style={styles.cardDate}>{dateFormatted}</Text>
+            </View>
+
+            {/* Invoice and Resi */}
+            <View style={styles.cardBody}>
+              <View style={styles.cardRowInline}>
+                <Text style={styles.orderIdText} numberOfLines={1}>
+                  Order ID: {item.invoice_tokped || item.invoice || item.id_online}
+                </Text>
+                <View style={styles.returIdBadge}>
+                  <Text style={styles.returIdBadgeText}>ID Retur: {displayIdRetur}</Text>
+                </View>
+              </View>
+              <Text style={styles.resiText}>Resi: {item.nomor_resi || '-'}</Text>
+              <Text style={styles.resiText}>Kurir: {getKurirRetur(item)}</Text>
+              <Text style={styles.resiText} numberOfLines={2}>
+                Barang: {getRowNames(item)}
               </Text>
-            </View>
-            <Text style={styles.cardDate}>{dateFormatted}</Text>
-          </View>
+              <Text style={styles.resiText} numberOfLines={1}>
+                SKU: {getRowSkus(item)} • Qty: {qty}
+              </Text>
 
-          {/* Invoice and Resi */}
-          <View style={styles.cardBody}>
-            <View style={styles.cardRowInline}>
-              <Text style={styles.orderIdText} numberOfLines={1}>Order ID: {item.invoice_tokped || item.invoice || item.id_online}</Text>
-              <View style={styles.returIdBadge}>
-                <Text style={styles.returIdBadgeText}>ID Retur: {displayIdRetur}</Text>
-              </View>
-            </View>
-            <Text style={styles.resiText}>Resi: {item.nomor_resi || '-'}</Text>
-            {!!(item.ekspedisi || item.nama_kurir) && (
-              <Text style={styles.resiText}>Kurir: {item.ekspedisi || item.nama_kurir}</Text>
-            )}
-
-            {Tipe === 'komplain' && item.reason && (
-              <View style={styles.badgeRow}>
-                <Text style={styles.reasonBadge}>{customReasonMessage(item.reason)}</Text>
-                {item.solution && (
-                  <Text style={styles.solutionBadge}>{customSolutionMessage(item.solution)}</Text>
-                )}
-              </View>
-            )}
-
-            {/* Print, Scan, Pack indicators */}
-            <View style={styles.metaRow}>
-              {colVisibility.print && (
-                <TouchableOpacity
-                  style={styles.metaBadge}
-                  onPress={() => {
-                    if (isPrinted) {
-                      Alert.alert(
-                        'Print Info',
-                        item.print_timestamp
-                          ? `Waktu Print:\n${moment(item.print_timestamp).format('YYYY-MM-DD HH:mm:ss')}`
-                          : 'Sudah di Print'
-                      );
-                    } else {
-                      Alert.alert('Print Info', 'Belum di Print');
-                    }
-                  }}
-                >
-                  <Text style={styles.metaLabel}>Print: </Text>
-                  <Text style={isPrinted ? styles.metaValSuccess : styles.metaValFail}>
-                    {isPrinted ? '✅' : '❌'}
-                  </Text>
-                </TouchableOpacity>
+              {/* Status Shopee (Live) */}
+              {showShopeeLive && shopeeInfo.label !== '-' && (
+                <View style={styles.shopeeLiveRow}>
+                  <View style={[styles.shopeeLiveBadge, { backgroundColor: shopeeColors.bg }]}>
+                    <Text style={[styles.shopeeLiveText, { color: shopeeColors.fg }]}>{shopeeInfo.label}</Text>
+                  </View>
+                  {showShopeeWarning && <Text style={styles.shopeeWarningText}>⚠️ Sudah tiba di seller, belum di-approve</Text>}
+                  {!!item.shopee_tracking_time && (
+                    <Text style={styles.shopeeTimeText}>🕒 {formatWibDate(item.shopee_tracking_time, 'DD/MM/YY HH:mm')}</Text>
+                  )}
+                </View>
+              )}
+              {showShopeeLive && !!item.shopee_tracking_desc && shopeeInfo.label !== '-' && (
+                <Text style={styles.shopeeDescText}>{item.shopee_tracking_desc}</Text>
               )}
 
-              {colVisibility.scanout && (
-                <TouchableOpacity
-                  style={styles.metaBadge}
-                  onPress={() => {
-                    if (isScanned) {
-                      Alert.alert(
-                        'Scan Out Info',
-                        item.scanout_time
-                          ? `Waktu Scan Out:\n${moment(item.scanout_time).format('YYYY-MM-DD HH:mm:ss')}`
-                          : 'Sudah Scan Out'
-                      );
-                    } else {
-                      Alert.alert('Scan Out Info', 'Belum di Scan Out');
-                    }
-                  }}
-                >
-                  <Text style={styles.metaLabel}>Scan Out: </Text>
-                  <Text style={isScanned ? styles.metaValSuccess : styles.metaValFail}>
-                    {isScanned ? '✅' : '❌'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {colVisibility.pack && (
-                <TouchableOpacity
-                  style={styles.metaBadge}
-                  onPress={() => {
-                    if (isPacked) {
-                      Alert.alert(
-                        'Pack Info',
-                        item.pack_time
-                          ? `Waktu Pack:\n${moment(item.pack_time).format('YYYY-MM-DD HH:mm:ss')}`
-                          : 'Sudah di Pack'
-                      );
-                    } else {
-                      Alert.alert('Pack Info', 'Belum di Pack');
-                    }
-                  }}
-                >
-                  <Text style={styles.metaLabel}>Pack: </Text>
-                  <Text style={isPacked ? styles.metaValSuccess : styles.metaValFail}>
-                    {isPacked ? '✅' : '❌'}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-
-          {/* Footer of Card */}
-          <View style={styles.cardFooter}>
-            <View style={styles.salesIdSection}>
-              <Text style={styles.salesIdLabel}>Penjualan: </Text>
-              {item.id_penjualan && item.id_penjualan > 0 ? (
-                <TouchableOpacity onPress={() => openSalesDetails(Number(item.id_penjualan))}>
-                  <Text style={styles.salesIdLink}>#{item.id_penjualan}</Text>
-                </TouchableOpacity>
-              ) : (
-                <Text style={{ color: '#ef4444', fontWeight: 'bold' }}>❌</Text>
-              )}
-            </View>
-
-            <View style={styles.payoutBadgeSection}>
-              {/* Show solution selector if pending */}
-              {isPending && Tipe === 'komplain' && item.solution_tiktok && item.solution_tiktok.length > 0 && (
-                <View style={styles.pickerWrapper}>
-                  <AppPicker
-                    selectedValue={item.solution}
-                    style={styles.pickerCompact}
-                    onValueChange={(val) => handleSolutionChange(item, val)}
-                  >
-                    {item.solution_tiktok.map((sol: string) => (
-                      <AppPicker.Item key={sol} label={sol} value={sol} />
-                    ))}
-                  </AppPicker>
+              {/* Alasan & Solusi */}
+              {(Tipe === 'komplain' || (Tipe === 'lainnya' && Reason !== 'dibatalkan')) && formatReason(item.reason) !== '-' && (
+                <View style={styles.badgeRow}>
+                  <Text style={styles.reasonBadge}>{formatReason(item.reason)}</Text>
+                  {Tipe === 'komplain' && formatSolution(item.solution) !== '-' && (
+                    <Text style={styles.solutionBadge}>{formatSolution(item.solution)}</Text>
+                  )}
                 </View>
               )}
 
-              {/* Status Badge */}
-              <View
-                style={[
-                  styles.statusBadge,
-                  isApproved && styles.statusBadgeApproved,
-                  isRejected && styles.statusBadgeRejected,
-                  isPending && styles.statusBadgePending,
-                ]}
-              >
-                <Text
+              {/* Print, Scan, Pack indicators */}
+              <View style={styles.metaRow}>
+                {colVisibility.print && (
+                  <TouchableOpacity
+                    style={styles.metaBadge}
+                    onPress={() => {
+                      if (isPrinted) {
+                        Alert.alert(
+                          'Print Info',
+                          item.print_timestamp
+                            ? `Waktu Print:\n${formatWibDate(item.print_timestamp, 'YYYY-MM-DD HH:mm:ss')}`
+                            : 'Sudah di Print'
+                        );
+                      } else {
+                        Alert.alert('Print Info', 'Belum di Print');
+                      }
+                    }}
+                  >
+                    <Text style={styles.metaLabel}>Print: </Text>
+                    <Text style={isPrinted ? styles.metaValSuccess : styles.metaValFail}>{isPrinted ? '✅' : '❌'}</Text>
+                  </TouchableOpacity>
+                )}
+
+                {colVisibility.scanout && (
+                  <TouchableOpacity
+                    style={styles.metaBadge}
+                    onPress={() => {
+                      if (isScanned) {
+                        Alert.alert(
+                          'Scan Out Info',
+                          item.scanout_time
+                            ? `Waktu Scan Out:\n${formatWibDate(item.scanout_time, 'YYYY-MM-DD HH:mm:ss')}`
+                            : 'Sudah Scan Out'
+                        );
+                      } else {
+                        Alert.alert('Scan Out Info', 'Belum di Scan Out');
+                      }
+                    }}
+                  >
+                    <Text style={styles.metaLabel}>Scan Out: </Text>
+                    <Text style={isScanned ? styles.metaValSuccess : styles.metaValFail}>{isScanned ? '✅' : '❌'}</Text>
+                  </TouchableOpacity>
+                )}
+
+                {colVisibility.pack && (
+                  <TouchableOpacity
+                    style={styles.metaBadge}
+                    onPress={() => {
+                      if (isPacked) {
+                        Alert.alert(
+                          'Pack Info',
+                          item.pack_time
+                            ? `Waktu Pack:\n${formatWibDate(item.pack_time, 'YYYY-MM-DD HH:mm:ss')}`
+                            : 'Sudah di Pack'
+                        );
+                      } else {
+                        Alert.alert('Pack Info', 'Belum di Pack');
+                      }
+                    }}
+                  >
+                    <Text style={styles.metaLabel}>Pack: </Text>
+                    <Text style={isPacked ? styles.metaValSuccess : styles.metaValFail}>{isPacked ? '✅' : '❌'}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Dibatalkan / Diproses oleh + waktu */}
+              <Text style={styles.processedByText}>
+                Dibatalkan oleh: {cancelBy !== '-' ? cancelBy : isRejected ? 'PENJUAL' : '-'}
+                {approveBy !== '-' ? `  •  Diproses oleh: ${approveBy}` : ''}
+              </Text>
+              {!isPending && !!approveTime && (
+                <Text style={styles.processedByText}>
+                  Tgl {isApproved ? 'Disetujui' : 'Ditolak'}: {formatWibDate(approveTime, 'DD MMM YYYY HH:mm')}
+                </Text>
+              )}
+              {!!item.error_reason && <Text style={styles.errorReasonText}>⚠️ {reasonToText(item.error_reason)}</Text>}
+            </View>
+
+            {/* Footer of Card */}
+            <View style={styles.cardFooter}>
+              <View style={styles.salesIdSection}>
+                <Text style={styles.salesIdLabel}>Penjualan: </Text>
+                {item.id_penjualan && Number(item.id_penjualan) > 0 ? (
+                  <TouchableOpacity onPress={() => openSalesDetails(Number(item.id_penjualan))}>
+                    <Text style={styles.salesIdLink}>#{item.id_penjualan}</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <Text style={{ color: '#ef4444', fontWeight: 'bold' }}>❌</Text>
+                )}
+              </View>
+
+              <View style={styles.payoutBadgeSection}>
+                <View
                   style={[
-                    styles.statusBadgeText,
-                    isApproved && styles.statusTextApproved,
-                    isRejected && styles.statusTextRejected,
-                    isPending && styles.statusTextPending,
+                    styles.statusBadge,
+                    isApproved && styles.statusBadgeApproved,
+                    isRejected && styles.statusBadgeRejected,
+                    isPending && styles.statusBadgePending,
                   ]}
                 >
-                  {isApproved ? '✅ Approved' : isRejected ? '❌ Rejected' : '⏳ Pending'}
-                </Text>
+                  <Text
+                    style={[
+                      styles.statusBadgeText,
+                      isApproved && styles.statusTextApproved,
+                      isRejected && styles.statusTextRejected,
+                      isPending && styles.statusTextPending,
+                    ]}
+                  >
+                    {isApproved ? '✅ ' : isRejected ? '❌ ' : '⏳ '}
+                    {formatStatus(rowStatus.toUpperCase())}
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
 
-          {/* Display Payout Total */}
-          <View style={styles.amountContainer}>
-            <Text style={styles.amountLabel}>Total Retur:</Text>
-            <Text style={styles.amountValue}>
-              {formatRupiah(
-                Tipe === 'komplain'
-                  ? (item.items || []).reduce((a: number, b: any) => a + (b.qty * (b.price || 0)), 0)
-                  : item.total
-              )}
-            </Text>
-          </View>
-        </TouchableOpacity>
+            {/* Display Total Retur */}
+            <View style={styles.amountContainer}>
+              <Text style={styles.amountLabel}>Total Retur:</Text>
+              <Text style={styles.amountValue}>{formatRupiah(getRowTotalRetur(item))}</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Pelunasan / riwayat penarikan */}
+          {!!pelunasan && pelunasan.total_bayar > 0 && (
+            <TouchableOpacity onPress={() => openHistoryModal(noOrder)} style={styles.inlineLinkRow}>
+              <Text style={styles.inlineLinkLabel}>Pelunasan: </Text>
+              <Text style={styles.inlineLinkValue}>
+                {formatRupiah(pelunasan.total_bayar)} ({Number(pelunasan.percentage || 0).toFixed(2)}%)
+              </Text>
+              <Ionicons name="chevron-forward" size={14} color="#1976d2" />
+            </TouchableOpacity>
+          )}
+
+          {/* Status sinkron DealPOS */}
+          {!!dealpos && (
+            <TouchableOpacity
+              disabled={item.dealpos_status !== 'FAILED' && item.dealpos_status !== 'PENDING'}
+              onPress={() => resendDealpos(item)}
+              style={styles.inlineLinkRow}
+            >
+              <Text style={[styles.dealposText, { color: dealpos.color }]}>
+                {item.dealpos_status === 'SYNCED' && item.dealpos_mode === 'VOID' ? 'DealPOS: Void • Tersinkron' : dealpos.label}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Notes */}
+          <NotesField row={item} onSave={saveNotes} onShowHistory={setNotesHistoryRow} />
+
+          {/* Aksi per baris: Komplain pending (setujui / tolak) */}
+          {Tipe === 'komplain' && isPending && (
+            <View style={styles.rowActions}>
+              <TouchableOpacity
+                disabled={processingRowId === key}
+                onPress={() => rejectKomplainRows([item], key)}
+                style={[styles.rowActionBtn, { backgroundColor: '#ef4444' }]}
+              >
+                <Ionicons name="close-circle-outline" size={16} color="#fff" />
+                <Text style={styles.rowActionText}>TOLAK</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={processingRowId === key}
+                onPress={() => approveKomplainRows([item], key)}
+                style={[styles.rowActionBtn, { backgroundColor: '#16a34a' }]}
+              >
+                {processingRowId === key ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle-outline" size={16} color="#fff" />
+                    <Text style={styles.rowActionText}>SETUJU</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
       </View>
     );
   };
@@ -1154,7 +1949,11 @@ export default function ReturOnlineScreen() {
   const resolvedPlatformDetail = selectedRowForDetail?.platform || matchedShopDetail?.platform || detailPlatform || '';
   const resolvedShopNameDetail = selectedRowForDetail?.shop_name || matchedShopDetail?.name || detailToko || 'Toko Unknown';
 
-  const displayIdReturDetail = selectedRowForDetail?.id_retur && 
+  const detailStatus = selectedRowForDetail ? getRowStatus(selectedRowForDetail) : 'pending';
+  const detailIsPending = detailStatus === 'pending';
+  const detailShopeeInfo = formatShopeeLiveStatusLabel(selectedRowForDetail?.shopee_status || selectedRowForDetail?.status_shopee || '');
+
+  const displayIdReturDetail = selectedRowForDetail?.id_retur &&
                                selectedRowForDetail.id_retur !== selectedRowForDetail.id_online && 
                                selectedRowForDetail.id_retur !== selectedRowForDetail.id && 
                                selectedRowForDetail.id_retur !== selectedRowForDetail.invoice_tokped
@@ -1334,7 +2133,7 @@ export default function ReturOnlineScreen() {
         </ScrollView>
       </View>
 
-      {/* 4. Date range filters and search query */}
+      {/* 4. Date range filters, search and filter detail */}
       <View style={styles.filterSection}>
         <View style={styles.dateSelectorContainer}>
           <TouchableOpacity onPress={() => setShowDatePickerStart(true)} style={styles.dateSelectorBtn}>
@@ -1346,54 +2145,9 @@ export default function ReturOnlineScreen() {
             <Ionicons name="calendar-outline" size={16} color="#4f46e5" style={{ marginRight: 6 }} />
             <Text style={styles.dateSelectorText}>{dateEnd.format('DD-MM-YYYY')}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.searchSubmitBtn} onPress={fetchReturnsData}>
+          <TouchableOpacity style={styles.searchSubmitBtn} onPress={() => fetchReturnsData()}>
             <Ionicons name="search" size={16} color="#fff" />
             <Text style={styles.searchSubmitText}>CARI</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingHorizontal: 4 }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TouchableOpacity
-              onPress={() => { setFilterScanout(!filterScanout); setSelectedRowIds(new Set()); }}
-              style={{
-                paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
-                backgroundColor: filterScanout ? '#e0e7ff' : '#f3f4f6',
-                borderWidth: 1, borderColor: filterScanout ? '#4f46e5' : '#d1d5db',
-                marginRight: 8
-              }}
-            >
-              <Text style={{ fontSize: 12, color: filterScanout ? '#4f46e5' : '#4b5563', fontWeight: 'bold' }}>Scan Out</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => { setFilterPrint(!filterPrint); setSelectedRowIds(new Set()); }}
-              style={{
-                paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
-                backgroundColor: filterPrint ? '#e0e7ff' : '#f3f4f6',
-                borderWidth: 1, borderColor: filterPrint ? '#4f46e5' : '#d1d5db',
-                marginRight: 8
-              }}
-            >
-              <Text style={{ fontSize: 12, color: filterPrint ? '#4f46e5' : '#4b5563', fontWeight: 'bold' }}>Print</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => { setFilterPack(!filterPack); setSelectedRowIds(new Set()); }}
-              style={{
-                paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
-                backgroundColor: filterPack ? '#e0e7ff' : '#f3f4f6',
-                borderWidth: 1, borderColor: filterPack ? '#4f46e5' : '#d1d5db',
-                marginRight: 8
-              }}
-            >
-              <Text style={{ fontSize: 12, color: filterPack ? '#4f46e5' : '#4b5563', fontWeight: 'bold' }}>Pack</Text>
-            </TouchableOpacity>
-          </ScrollView>
-          
-          <TouchableOpacity onPress={() => toggleSelectAll(filteredRows)} style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
-            <Ionicons name="checkbox-outline" size={18} color="#4f46e5" />
-            <Text style={{ marginLeft: 4, fontSize: 14, color: '#4f46e5', fontWeight: 'bold' }}>Pilih Semua</Text>
           </TouchableOpacity>
         </View>
 
@@ -1404,33 +2158,68 @@ export default function ReturOnlineScreen() {
           <DateTimePicker value={dateEnd.toDate()} mode="date" onChange={onDateEndChange} />
         )}
 
-        {/* CARI Query textinput (For Shipping Failure) */}
-        {Tipe === 'lainnya' && (
-          <View style={styles.queryInputContainer}>
-            <Ionicons name="search" size={18} color="#9ca3af" style={styles.querySearchIcon} />
-            <TextInput
-              style={styles.querySearchInput}
-              placeholder="Cari ID Order / Nomor Resi / Toko..."
-              placeholderTextColor="#9ca3af"
-              value={searchPengirimanGagal}
-              onChangeText={setSearchPengirimanGagal}
-            />
-            {searchPengirimanGagal.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchPengirimanGagal('')} style={styles.queryClearIcon}>
-                <Ionicons name="close-circle" size={18} color="#9ca3af" />
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+        {/* Pencarian: ID Order / Nomor Resi / Invoice / Toko (ketuk CARI atau Enter untuk mencari juga ke server) */}
+        <View style={styles.queryInputContainer}>
+          <Ionicons name="search" size={18} color="#9ca3af" style={styles.querySearchIcon} />
+          <TextInput
+            style={styles.querySearchInput}
+            placeholder="Cari ID Order / Nomor Resi / Invoice / Toko..."
+            placeholderTextColor="#9ca3af"
+            value={searchText}
+            onChangeText={setSearchText}
+            returnKeyType="search"
+            onSubmitEditing={() => fetchReturnsData()}
+          />
+          {searchText.length > 0 && (
+            <TouchableOpacity
+              onPress={() => {
+                setSearchText('');
+                fetchReturnsData('');
+              }}
+              style={styles.queryClearIcon}
+            >
+              <Ionicons name="close-circle" size={18} color="#9ca3af" />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingHorizontal: 4 }}>
+          <TouchableOpacity onPress={() => setShowFilterModal(true)} style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}>
+            <Ionicons name="options-outline" size={16} color={activeFilterCount > 0 ? '#4f46e5' : '#4b5563'} />
+            <Text style={[styles.filterButtonText, activeFilterCount > 0 && { color: '#4f46e5' }]}>
+              Filter Detil{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity onPress={() => toggleSelectAll(filteredRows)} style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 8 }}>
+            <Ionicons name="checkbox-outline" size={18} color="#4f46e5" />
+            <Text style={{ marginLeft: 4, fontSize: 14, color: '#4f46e5', fontWeight: 'bold' }}>Pilih Semua</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* 5. Bulk actions header bar */}
-      {selectedRowIds.size > 0 && (
-        <View style={[styles.bulkActionBar, { flexWrap: 'wrap', gap: 8 }]}>
-          <Text style={styles.bulkCountText}>{selectedRowIds.size} terpilih</Text>
+      {/* Banner progres memuat data */}
+      {fetching && (
+        <View style={styles.progressBanner}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
+            <Text style={[styles.progressBannerText, { flex: 1, marginRight: 8 }]} numberOfLines={2}>
+              ⏳ {progressText || 'Sedang memuat data retur online...'}
+            </Text>
+            <Text style={styles.progressBannerText}>{progress}%</Text>
+          </View>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${Math.max(0, Math.min(100, progress))}%` }]} />
+          </View>
+        </View>
+      )}
 
-          <View style={styles.bulkActionLayout}>
-            {hasPendingKomplain && !filterScanout && !filterPrint && !filterPack && (
+      {/* 5. Bulk actions header bar */}
+      {selectedItemsArr.length > 0 && (
+        <View style={[styles.bulkActionBar, { flexWrap: 'wrap', gap: 8 }]}>
+          <Text style={styles.bulkCountText}>{selectedItemsArr.length} terpilih</Text>
+
+          <View style={[styles.bulkActionLayout, { flexWrap: 'wrap' }]}>
+            {hasPendingKomplain && (
               <>
                 <TouchableOpacity onPress={() => setShowBaganAkunModal(true)} style={styles.coaSelectButton}>
                   <Ionicons name="card-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
@@ -1443,8 +2232,17 @@ export default function ReturOnlineScreen() {
 
                 <TouchableOpacity
                   disabled={processingBulk}
-                  onPress={() => handleBulkApproveKomplain(filteredRows)}
-                  style={styles.bulkApproveBtn}
+                  onPress={() => rejectKomplainRows(selectedItemsArr)}
+                  style={[styles.bulkApproveBtn, { backgroundColor: '#ef4444', marginLeft: 8 }]}
+                >
+                  <Ionicons name="close-circle" size={18} color="#fff" />
+                  <Text style={styles.bulkApproveText}>TOLAK</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={processingBulk}
+                  onPress={() => approveKomplainRows(selectedItemsArr)}
+                  style={[styles.bulkApproveBtn, { marginLeft: 8 }]}
                 >
                   {processingBulk ? (
                     <ActivityIndicator size="small" color="#fff" />
@@ -1458,30 +2256,50 @@ export default function ReturOnlineScreen() {
               </>
             )}
 
-            {hasPendingLainnya && !filterScanout && !filterPrint && !filterPack && (
-              <TouchableOpacity
-                disabled={processingBulk}
-                onPress={() => handleBulkApproveLainnya(filteredRows)}
-                style={styles.bulkApproveBtn}
-              >
-                {processingBulk ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark-circle" size={18} color="#fff" />
-                    <Text style={styles.bulkApproveText}>SETUJU</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+            {hasSelectionLainnya && (
+              <>
+                <TouchableOpacity
+                  disabled={processingBulk}
+                  onPress={() => handleBulkRejectLainnya(filteredRows)}
+                  style={[styles.bulkApproveBtn, { backgroundColor: '#ef4444' }]}
+                >
+                  <Ionicons name="close-circle" size={18} color="#fff" />
+                  <Text style={styles.bulkApproveText}>TOLAK</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={processingBulk}
+                  onPress={() => handleBulkApproveLainnya(filteredRows)}
+                  style={[styles.bulkApproveBtn, { marginLeft: 8 }]}
+                >
+                  {processingBulk ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <>
+                      <Ionicons name="checkmark-circle" size={18} color="#fff" />
+                      <Text style={styles.bulkApproveText}>SETUJU</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </>
             )}
 
             <TouchableOpacity
               disabled={processingBulk}
-              onPress={() => handlePrintLaporan(filteredRows)}
+              onPress={() => handleOpenDaftarBarang(filteredRows)}
+              style={[styles.bulkApproveBtn, { backgroundColor: '#0ea5e9', marginLeft: 8 }]}
+            >
+              <Ionicons name="list-outline" size={18} color="#fff" />
+              <Text style={styles.bulkApproveText}>DAFTAR BARANG</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              disabled={processingBulk}
+              onPress={() => handleExportPdf(filteredRows)}
               style={[styles.bulkApproveBtn, { backgroundColor: '#3b82f6', marginLeft: 8 }]}
             >
               <Ionicons name="print-outline" size={18} color="#fff" />
-              <Text style={styles.bulkApproveText}>CETAK PDF</Text>
+              <Text style={styles.bulkApproveText}>EXPORT PDF</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1496,10 +2314,11 @@ export default function ReturOnlineScreen() {
       ) : (
         <FlatList
           data={filteredRows}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item, index) => rowKey(item) || String(index)}
           renderItem={renderItemCard}
           contentContainerStyle={styles.listContainer}
-          refreshControl={<RefreshControl refreshing={fetching} onRefresh={fetchReturnsData} />}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={fetching} onRefresh={() => fetchReturnsData()} />}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="file-tray-outline" size={60} color="#9ca3af" />
@@ -1568,6 +2387,297 @@ export default function ReturOnlineScreen() {
         </View>
       </Modal>
 
+      {/* Bagan Akun (di luar modal detail, agar bisa dibuka dari bar aksi massal / tombol setuju di kartu) */}
+      <BaganAkunSearchModal
+        open={showBaganAkunModal && !showDetailModal}
+        onClose={() => setShowBaganAkunModal(false)}
+        onSelect={(acc) => setBaganAkunPembayaran({ kodeBA: Number(acc.kodeba), keterangan: acc.nama })}
+        parent="11"
+        title="Pilih Bagan Akun Pembayaran"
+      />
+
+      {/* Filter Detil bottom sheet */}
+      <Modal visible={showFilterModal} transparent animationType="slide" onRequestClose={() => setShowFilterModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.bottomSheet, { maxHeight: '85%' }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Filter Detil</Text>
+              <TouchableOpacity onPress={() => setShowFilterModal(false)}>
+                <Ionicons name="close" size={24} color="#1f2937" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ flexGrow: 0 }} keyboardShouldPersistTaps="handled">
+              <FilterSection title="Status">
+                <FilterChip label="Semua Status" active={filterStatus === 'ALL'} onPress={() => setFilterStatus('ALL')} />
+                <FilterChip label="Pending (⏳)" active={filterStatus === 'PENDING'} onPress={() => setFilterStatus('PENDING')} />
+                <FilterChip label="Disetujui (✅)" active={filterStatus === 'APPROVED'} onPress={() => setFilterStatus('APPROVED')} />
+                <FilterChip label="Ditolak (❌)" active={filterStatus === 'REJECTED'} onPress={() => setFilterStatus('REJECTED')} />
+              </FilterSection>
+
+              <FilterSection title="Marketplace">
+                <FilterChip label="Semua" active={filterMarketplace === 'ALL'} onPress={() => setFilterMarketplace('ALL')} />
+                {FILTER_MARKETPLACES.map((m) => (
+                  <FilterChip key={m.value} label={m.label} active={filterMarketplace === m.value} onPress={() => setFilterMarketplace(m.value)} />
+                ))}
+              </FilterSection>
+
+              <FilterSection title="Status Shopee (Live)">
+                <FilterChip label="Semua" active={filterShopeeStatus === 'ALL'} onPress={() => setFilterShopeeStatus('ALL')} />
+                {FILTER_SHOPEE_STATUS.map((s) => (
+                  <FilterChip key={s.value} label={s.label} active={filterShopeeStatus === s.value} onPress={() => setFilterShopeeStatus(s.value)} />
+                ))}
+              </FilterSection>
+
+              {Tipe === 'komplain' && (
+                <FilterSection title="Solusi">
+                  <FilterChip label="Semua Solusi" active={filterSolusi === 'ALL'} onPress={() => setFilterSolusi('ALL')} />
+                  {FILTER_SOLUSI.map((s) => (
+                    <FilterChip key={s.value} label={s.label} active={filterSolusi === s.value} onPress={() => setFilterSolusi(s.value)} />
+                  ))}
+                </FilterSection>
+              )}
+
+              <FilterSection title="Ekspedisi (bisa pilih lebih dari satu)">
+                {availableEkspedisiList.length === 0 ? (
+                  <Text style={styles.toggleDesc}>Belum ada data ekspedisi</Text>
+                ) : (
+                  availableEkspedisiList.map((exp) => (
+                    <FilterChip
+                      key={exp}
+                      label={exp}
+                      active={filterEkspedisi.includes(exp)}
+                      onPress={() =>
+                        setFilterEkspedisi((prev) => (prev.includes(exp) ? prev.filter((e) => e !== exp) : [...prev, exp]))
+                      }
+                    />
+                  ))
+                )}
+              </FilterSection>
+
+              <FilterSection title="Status Print">
+                <FilterChip label="Semua" active={filterPrint === 'ALL'} onPress={() => setFilterPrint('ALL')} />
+                <FilterChip label="Sudah Print (🖨️)" active={filterPrint === 'YES'} onPress={() => setFilterPrint('YES')} />
+                <FilterChip label="Belum Print" active={filterPrint === 'NO'} onPress={() => setFilterPrint('NO')} />
+              </FilterSection>
+
+              <FilterSection title="Status Scanout">
+                <FilterChip label="Semua" active={filterScanout === 'ALL'} onPress={() => setFilterScanout('ALL')} />
+                <FilterChip label="Sudah Scanout (📷)" active={filterScanout === 'YES'} onPress={() => setFilterScanout('YES')} />
+                <FilterChip label="Belum Scanout" active={filterScanout === 'NO'} onPress={() => setFilterScanout('NO')} />
+              </FilterSection>
+
+              <FilterSection title="Status Pack">
+                <FilterChip label="Semua" active={filterPack === 'ALL'} onPress={() => setFilterPack('ALL')} />
+                <FilterChip label="Sudah Pack" active={filterPack === 'YES'} onPress={() => setFilterPack('YES')} />
+                <FilterChip label="Belum Pack" active={filterPack === 'NO'} onPress={() => setFilterPack('NO')} />
+              </FilterSection>
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <TouchableOpacity style={[styles.sheetCloseBtn, { flex: 1, backgroundColor: '#e5e7eb', marginRight: 8 }]} onPress={resetFilters}>
+                <Text style={[styles.sheetCloseBtnText, { color: '#374151' }]}>Reset</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.sheetCloseBtn, { flex: 2 }]}
+                onPress={() => {
+                  setSelectedRowIds(new Set());
+                  setShowFilterModal(false);
+                }}
+              >
+                <Text style={styles.sheetCloseBtnText}>Terapkan</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Daftar Barang (pesanan terpilih) */}
+      <Modal visible={daftarBarangOpen} transparent animationType="slide" onRequestClose={() => setDaftarBarangOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.bottomSheet, { maxHeight: '85%' }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>📦 Daftar Barang Retur</Text>
+              <TouchableOpacity onPress={() => setDaftarBarangOpen(false)}>
+                <Ionicons name="close" size={24} color="#1f2937" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.toggleDesc}>Akumulasi produk dari {selectedItemsArr.length} pesanan yang dipilih:</Text>
+            <ScrollView style={{ marginTop: 10 }}>
+              {daftarBarangGrouped.length === 0 ? (
+                <Text style={styles.emptyText}>Tidak ada barang ditemukan.</Text>
+              ) : (
+                daftarBarangGrouped.map((it, idx) => (
+                  <View key={idx} style={styles.itemDetailCard}>
+                    <View style={styles.itemDetailHeader}>
+                      <Text style={styles.itemDetailName}>
+                        {idx + 1}. {it.nama}
+                      </Text>
+                      <Text style={styles.itemDetailSKU}>SKU: {it.sku}</Text>
+                    </View>
+                    <View style={styles.itemDetailRow}>
+                      <View>
+                        <Text style={styles.itemDetailLabel}>Total Qty Retur</Text>
+                        <Text style={[styles.itemDetailValBold, { color: '#4f46e5', fontSize: 16 }]}>{it.qty} pcs</Text>
+                      </View>
+                      <View style={{ flex: 1, marginLeft: 16 }}>
+                        <Text style={styles.itemDetailLabel}>Pesanan Terkait ({it.orders.length})</Text>
+                        <Text style={styles.itemDetailVal} numberOfLines={3}>
+                          {it.orders.length > 3
+                            ? `${it.orders.slice(0, 3).join(', ')} (+${it.orders.length - 3} pesanan lagi)`
+                            : it.orders.join(', ')}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+            <Text style={[styles.detailSectionTitle, { marginTop: 10 }]}>
+              Total Varian/SKU: {daftarBarangGrouped.length} | Total Qty: {daftarBarangGrouped.reduce((a, b) => a + b.qty, 0)} pcs
+            </Text>
+            <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setDaftarBarangOpen(false)}>
+              <Text style={styles.sheetCloseBtnText}>Tutup</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Hasil persetujuan massal */}
+      <Modal
+        visible={approveResult.open}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setApproveResult((prev) => ({ ...prev, open: false }))}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.bottomSheet, { maxHeight: '85%' }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Hasil Persetujuan</Text>
+              <TouchableOpacity onPress={() => setApproveResult((prev) => ({ ...prev, open: false }))}>
+                <Ionicons name="close" size={24} color="#1f2937" />
+              </TouchableOpacity>
+            </View>
+            <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+              <View style={{ flex: 1, padding: 10, backgroundColor: '#e8f5e9', borderRadius: 8, marginRight: 8 }}>
+                <Text style={styles.toggleDesc}>Berhasil</Text>
+                <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#2e7d32' }}>{approveResult.successCount} pesanan</Text>
+              </View>
+              <View style={{ flex: 1, padding: 10, backgroundColor: '#ffebee', borderRadius: 8 }}>
+                <Text style={styles.toggleDesc}>Gagal</Text>
+                <Text style={{ fontSize: 18, fontWeight: 'bold', color: '#c62828' }}>{approveResult.items.length} pesanan</Text>
+              </View>
+            </View>
+            <ScrollView>
+              {approveResult.items.map((it, idx) => (
+                <View key={idx} style={styles.itemDetailCard}>
+                  <Text style={styles.itemDetailName}>
+                    {idx + 1}. {it.id}
+                  </Text>
+                  {!!it.invoice && it.invoice !== it.id && <Text style={styles.itemDetailSKU}>{it.invoice}</Text>}
+                  <Text style={styles.itemDetailSKU}>{it.platform || '-'}</Text>
+                  <Text style={{ color: '#c62828', fontWeight: '600', marginTop: 4 }}>{it.reason}</Text>
+                  {!!it.hint && <Text style={{ fontSize: 12, color: '#555', marginTop: 2 }}>{it.hint}</Text>}
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setApproveResult((prev) => ({ ...prev, open: false }))}>
+              <Text style={styles.sheetCloseBtnText}>Tutup</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Riwayat perubahan Notes */}
+      <Modal visible={!!notesHistoryRow} transparent animationType="slide" onRequestClose={() => setNotesHistoryRow(null)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.bottomSheet, { maxHeight: '75%' }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Riwayat Perubahan Notes</Text>
+              <TouchableOpacity onPress={() => setNotesHistoryRow(null)}>
+                <Ionicons name="close" size={24} color="#1f2937" />
+              </TouchableOpacity>
+            </View>
+            <ScrollView>
+              {(notesHistoryRow?.notes_history || []).map((h: any, i: number) => (
+                <View key={i} style={styles.itemDetailCard}>
+                  <Text style={styles.itemDetailSKU}>
+                    {h.created_by} • {formatWibDate(h.created_at, 'DD/MM/YYYY HH:mm:ss')}
+                  </Text>
+                  {h.notes ? (
+                    <Text style={styles.itemDetailName}>"{h.notes}"</Text>
+                  ) : (
+                    <Text style={{ fontStyle: 'italic', color: '#ef4444' }}>[Notes Dihapus]</Text>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setNotesHistoryRow(null)}>
+              <Text style={styles.sheetCloseBtnText}>Tutup</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Riwayat Penarikan / Pelunasan */}
+      <Modal visible={historyModalOpen} transparent animationType="slide" onRequestClose={() => setHistoryModalOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.bottomSheet, { maxHeight: '85%' }]}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Riwayat Penarikan / Pelunasan</Text>
+              <TouchableOpacity onPress={() => setHistoryModalOpen(false)}>
+                <Ionicons name="close" size={24} color="#1f2937" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.toggleDesc}>ID Pesanan: {historyModalOrder}</Text>
+            {historyModalLoading ? (
+              <View style={styles.detailLoader}>
+                <ActivityIndicator size="large" color="#4f46e5" />
+              </View>
+            ) : historyModalData ? (
+              <ScrollView style={{ marginTop: 10 }}>
+                <View style={styles.detailMetaCard}>
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Total Omset Pesanan</Text>
+                    <Text style={styles.detailMetaVal}>{formatRupiah(historyModalData.total_omset)}</Text>
+                  </View>
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Total Pencairan (Cair)</Text>
+                    <Text style={[styles.detailMetaVal, { color: '#4f46e5', fontWeight: 'bold' }]}>
+                      {formatRupiah(historyModalData.total_bayar)}
+                    </Text>
+                  </View>
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Persentase Pencairan</Text>
+                    <Text style={styles.detailMetaVal}>{Number(historyModalData.percentage || 0).toFixed(2)}%</Text>
+                  </View>
+                </View>
+                <Text style={styles.detailSectionTitle}>Daftar Transaksi Penarikan ({(historyModalData.history || []).length})</Text>
+                {(historyModalData.history || []).length === 0 ? (
+                  <Text style={styles.emptyText}>Belum ada riwayat penarikan untuk pesanan ini.</Text>
+                ) : (
+                  (historyModalData.history || []).map((h: any, idx: number) => (
+                    <View key={idx} style={styles.itemDetailCard}>
+                      <Text style={styles.itemDetailSKU}>
+                        {idx + 1}. {h.tanggal ? moment(h.tanggal).format('YYYY-MM-DD HH:mm') : '-'}
+                      </Text>
+                      <Text style={[styles.itemDetailValBold, { color: '#16a34a' }]}>{formatRupiah(h.bayar)}</Text>
+                      <Text style={styles.itemDetailVal}>Bagan Akun: {h.kodeBApembayaran || '-'}</Text>
+                      <Text style={styles.itemDetailVal}>{h.keterangan || '-'}</Text>
+                    </View>
+                  ))
+                )}
+              </ScrollView>
+            ) : (
+              <Text style={[styles.emptyText, { color: '#ef4444' }]}>Gagal memuat data riwayat penarikan.</Text>
+            )}
+            <TouchableOpacity style={styles.sheetCloseBtn} onPress={() => setHistoryModalOpen(false)}>
+              <Text style={styles.sheetCloseBtnText}>Tutup</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       {/* 8. Transaction Details modal sheet */}
       <Modal visible={showDetailModal} transparent animationType="fade" onRequestClose={() => setShowDetailModal(false)}>
         <View style={styles.modalOverlay}>
@@ -1608,7 +2718,7 @@ export default function ReturOnlineScreen() {
                   </View>
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Kurir</Text>
-                    <Text style={styles.detailMetaVal}>{selectedRowForDetail?.ekspedisi || selectedRowForDetail?.nama_kurir || '-'}</Text>
+                    <Text style={styles.detailMetaVal}>{getKurirRetur(selectedRowForDetail)}</Text>
                   </View>
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>ID Penjualan (Sales ID)</Text>
@@ -1622,7 +2732,7 @@ export default function ReturOnlineScreen() {
                   </View>
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Alasan / Kendala (Reason)</Text>
-                    <Text style={styles.detailMetaVal}>{customReasonMessage(selectedRowForDetail?.reason)}</Text>
+                    <Text style={styles.detailMetaVal}>{formatReason(selectedRowForDetail?.reason)}</Text>
                   </View>
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Catatan Pembeli</Text>
@@ -1645,9 +2755,37 @@ export default function ReturOnlineScreen() {
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Status Persetujuan</Text>
                     <Text style={styles.detailMetaVal}>
-                      {selectedRowForDetail?.approved === 1 || selectedRowForDetail?.status === 'approved' ? 'Approved (Disetujui)' : selectedRowForDetail?.approved === -1 || selectedRowForDetail?.status === 'rejected' ? 'Rejected (Ditolak)' : 'Pending (Menunggu)'}
+                      {detailStatus === 'approved' ? 'Approved (Disetujui)' : detailStatus === 'rejected' ? 'Rejected (Ditolak)' : 'Pending (Menunggu)'}
                     </Text>
                   </View>
+                  {detailStatus !== 'pending' && (
+                    <>
+                      <View style={styles.detailMetaRow}>
+                        <Text style={styles.detailMetaLabel}>Diproses Oleh</Text>
+                        <Text style={styles.detailMetaVal}>
+                          {labelProcessedBy(selectedRowForDetail?.approve_by || selectedRowForDetail?.cancel_by)}
+                        </Text>
+                      </View>
+                      <View style={styles.detailMetaRow}>
+                        <Text style={styles.detailMetaLabel}>Tgl Disetujui/Ditolak</Text>
+                        <Text style={styles.detailMetaVal}>
+                          {formatWibDate(selectedRowForDetail?.approve_time || selectedRowForDetail?.tanggal_created || selectedRowForDetail?.tanggal)}
+                        </Text>
+                      </View>
+                    </>
+                  )}
+                  {detailShopeeInfo.label !== '-' && (
+                    <View style={styles.detailMetaRow}>
+                      <Text style={styles.detailMetaLabel}>Status Shopee (Live)</Text>
+                      <Text style={styles.detailMetaVal}>{detailShopeeInfo.label}</Text>
+                    </View>
+                  )}
+                  {!!selectedRowForDetail?.notes && (
+                    <View style={styles.detailMetaRow}>
+                      <Text style={styles.detailMetaLabel}>Notes</Text>
+                      <Text style={styles.detailMetaVal}>{selectedRowForDetail.notes}</Text>
+                    </View>
+                  )}
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Platform / Marketplace</Text>
                     <Text style={styles.detailMetaVal}>{resolvedPlatformDetail || '-'}</Text>
@@ -1663,7 +2801,7 @@ export default function ReturOnlineScreen() {
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Total Retur</Text>
                     <Text style={[styles.detailMetaVal, { fontWeight: 'bold' }]}>
-                      {formatRupiah(selectedRowForDetail?.total || 0)}
+                      {formatRupiah(getRowTotalRetur(selectedRowForDetail))}
                     </Text>
                   </View>
 
@@ -1709,11 +2847,11 @@ export default function ReturOnlineScreen() {
                     </Text>
                   </View>
 
-                  {selectedRowForDetail?.solution && (
+                  {formatSolution(selectedRowForDetail?.solution) !== '-' && (
                     <View style={styles.detailMetaRow}>
                       <Text style={styles.detailMetaLabel}>Solusi yang Diajukan</Text>
                       <Text style={[styles.detailMetaVal, { color: '#059669', fontWeight: 'bold' }]}>
-                        {customSolutionMessage(selectedRowForDetail.solution)}
+                        {formatSolution(selectedRowForDetail?.solution)}
                       </Text>
                     </View>
                   )}
@@ -1742,7 +2880,7 @@ export default function ReturOnlineScreen() {
                         {/* Quantity Modifier */}
                         <View>
                           <Text style={styles.itemDetailLabel}>Quantity Retur</Text>
-                          {Tipe === 'komplain' && selectedRowForDetail?.id_database === 0 ? (
+                          {Tipe === 'komplain' && detailIsPending ? (
                             <View style={styles.qtyControl}>
                               <TouchableOpacity onPress={() => handleDetailQtyChange(item.id, false)} style={styles.qtyBtn}>
                                 <Ionicons name="remove" size={16} color="#4f46e5" />
@@ -1804,7 +2942,7 @@ export default function ReturOnlineScreen() {
                 </View>
 
                 {/* Internal PlexSeller Approval Form */}
-                {Tipe === 'komplain' && selectedRowForDetail?.id_database === 0 && (
+                {Tipe === 'komplain' && detailIsPending && (
                   <View style={styles.detailActionBox}>
                     <Text style={styles.detailActionBoxTitle}>PLEXSELLER INTERNAL DECISION</Text>
                     <Text style={styles.detailActionBoxDesc}>Proses penyesuaian stok dan pencatatan kas/jurnal di PlexSeller</Text>
@@ -1834,13 +2972,13 @@ export default function ReturOnlineScreen() {
                 )}
 
                 {/* Marketplace Approval Form */}
-                {Tipe === 'komplain' && selectedRowForDetail?.id_database === 0 && (
+                {Tipe === 'komplain' && detailIsPending && (
                   <View style={[styles.detailActionBox, { borderColor: '#bfdbfe', backgroundColor: '#eff6ff' }]}>
                     <Text style={[styles.detailActionBoxTitle, { color: '#1e40af' }]}>MARKETPLACE INTEGRATED DECISION</Text>
                     <Text style={styles.detailActionBoxDesc}>Kirim keputusan persetujuan retur langsung ke sistem marketplace API</Text>
 
                     <View style={styles.dualButtonRow}>
-                      {detailPlatform.toUpperCase() !== 'SHOPEE' && (
+                      {resolvedPlatformDetail.toUpperCase() !== 'SHOPEE' && (
                         <TouchableOpacity onPress={handleMarketplaceRejectFromDetail} style={[styles.actionBtnDetail, styles.actionBtnRejectMarket]}>
                           <Ionicons name="close" size={18} color="#fff" style={{ marginRight: 6 }} />
                           <Text style={styles.actionBtnTextDetail}>TOLAK TIKET</Text>
@@ -2696,5 +3834,185 @@ const styles = StyleSheet.create({
   },
   detailSheetCloseBtnHeader: {
     padding: 8,
+  },
+
+  // --- Paritas dengan website: Notes, Status Shopee (Live), Pelunasan, DealPOS, Filter Detil ---
+  notesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  notesInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 13,
+    color: '#1f2937',
+    backgroundColor: '#fff',
+  },
+  notesHistoryBtn: {
+    marginLeft: 6,
+    padding: 4,
+  },
+  shopeeLiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    marginTop: 6,
+  },
+  shopeeLiveBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+    marginRight: 8,
+  },
+  shopeeLiveText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  shopeeWarningText: {
+    fontSize: 11,
+    color: '#b45309',
+    marginRight: 8,
+  },
+  shopeeTimeText: {
+    fontSize: 11,
+    color: '#6b7280',
+    fontWeight: '500',
+  },
+  shopeeDescText: {
+    fontSize: 11,
+    color: '#6b7280',
+    marginTop: 2,
+  },
+  processedByText: {
+    fontSize: 12,
+    color: '#6b7280',
+    marginTop: 4,
+  },
+  errorReasonText: {
+    fontSize: 12,
+    color: '#c62828',
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  inlineLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  inlineLinkLabel: {
+    fontSize: 13,
+    color: '#4b5563',
+  },
+  inlineLinkValue: {
+    fontSize: 13,
+    color: '#1976d2',
+    fontWeight: 'bold',
+    textDecorationLine: 'underline',
+  },
+  dealposText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  rowActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 10,
+  },
+  rowActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+    marginLeft: 8,
+    minWidth: 92,
+  },
+  rowActionText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 12,
+    marginLeft: 4,
+  },
+  filterButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#f3f4f6',
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+  },
+  filterButtonActive: {
+    backgroundColor: '#e0e7ff',
+    borderColor: '#4f46e5',
+  },
+  filterButtonText: {
+    marginLeft: 6,
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#4b5563',
+  },
+  progressBanner: {
+    backgroundColor: '#e3f2fd',
+    borderColor: '#90caf9',
+    borderWidth: 1,
+    borderRadius: 8,
+    marginHorizontal: 12,
+    marginTop: 8,
+    padding: 10,
+  },
+  progressBannerText: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    color: '#1565c0',
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#bbdefb',
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: 6,
+    backgroundColor: '#1976d2',
+  },
+  filterSectionTitle: {
+    fontSize: 13,
+    fontWeight: 'bold',
+    color: '#374151',
+    marginBottom: 6,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#f3f4f6',
+    borderWidth: 1,
+    borderColor: '#d1d5db',
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  chipActive: {
+    backgroundColor: '#e0e7ff',
+    borderColor: '#4f46e5',
+  },
+  chipText: {
+    fontSize: 12,
+    color: '#4b5563',
+    fontWeight: '600',
+  },
+  chipTextActive: {
+    color: '#4f46e5',
   },
 });
