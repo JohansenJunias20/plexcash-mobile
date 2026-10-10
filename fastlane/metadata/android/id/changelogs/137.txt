@@ -1,0 +1,1 @@
+﻿Pembaruan: Dashboard dengan widget yang bisa dipasang, dilepas, dan diurutkan serta 8 widget monitoring; kirim video dari galeri di chat marketplace; tombol Retur di Rincian Penjualan; kolom kurir di Retur Online; header Atur Widget tidak tertimpa status bar.
