@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import {
   View,
   Text,
@@ -37,6 +38,7 @@ type CreateFlashSaleRouteParams = {
 };
 
 export default function CreateFlashSaleScreen() {
+  const insets = useScreenInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<CreateFlashSaleRouteParams, 'CreateFlashSale'>>();
   const { id_ecommerce, shop_name } = route.params;
@@ -290,7 +292,7 @@ export default function CreateFlashSaleScreen() {
   return (
     <View style={styles.container}>
       {/* App Bar */}
-      <View style={styles.appBar}>
+      <View style={[styles.appBar, { paddingTop: Math.max(50, insets.top + 3) }]}>
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.appBarBtn}>
           <Ionicons name="arrow-back" size={24} color="#1F2937" />
         </TouchableOpacity>

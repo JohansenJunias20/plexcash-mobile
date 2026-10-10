@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -89,6 +90,7 @@ Saya siap membantu Anda:
 Ada yang bisa saya bantu hari ini?`;
 
 export default function AIAssistScreen(): React.JSX.Element {
+  const insets = useScreenInsets();
   const navigation = useNavigation<any>();
 
   // Chat states
@@ -1634,7 +1636,7 @@ export default function AIAssistScreen(): React.JSX.Element {
       >
         <View style={styles.imagePreviewOverlay}>
           <TouchableOpacity
-            style={styles.imagePreviewClose}
+            style={[styles.imagePreviewClose, { top: insets.top }]}
             onPress={() => setPreviewImageUrl(null)}
           >
             <Ionicons name="close-circle" size={36} color="#fff" />

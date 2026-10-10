@@ -11,6 +11,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 
@@ -251,6 +252,7 @@ function GabunganTable({ data }: { data: any[] }) {
 // ─── Main Modal ────────────────────────────────────────────────────────────
 
 export default function KartuStokModal({ visible, itemId, itemNama, onClose }: KartuStokModalProps) {
+  const insets = useScreenInsets();
   const [tab, setTab] = useState<TabType>('Pembelian');
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
@@ -335,7 +337,7 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
 
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, { paddingTop: insets.top }]}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <View style={styles.sheet}>
 

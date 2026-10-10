@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import {
@@ -81,9 +81,10 @@ export default function KartuStokValasModal({ visible, idValas, kodeValas, namaV
     });
   }, [entries]);
 
+  const insets = useScreenInsets();
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={local.container}>
+      <View style={[local.container, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
         <View style={local.header}>
           <View style={{ flex: 1 }}>
             <Text style={local.title}>Kartu Stok Valas</Text>
@@ -133,7 +134,7 @@ export default function KartuStokValasModal({ visible, idValas, kodeValas, namaV
             }}
           />
         )}
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

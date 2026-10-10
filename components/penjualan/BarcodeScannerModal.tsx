@@ -12,6 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-camera';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function BarcodeScannerModal({ visible, onClose, onScan }: Props) {
+  const insets = useScreenInsets();
   const [mode, setMode] = useState<'manual' | 'camera'>('manual');
   const [barcodeInput, setBarcodeInput] = useState('');
   const [scanning, setScanning] = useState(false);
@@ -129,7 +131,7 @@ export default function BarcodeScannerModal({ visible, onClose, onScan }: Props)
   return (
     <Modal visible={visible} animationType="slide" transparent>
       <View style={styles.overlay}>
-        <View style={[styles.container, mode === 'camera' && styles.containerFullScreen]}>
+        <View style={[styles.container, mode === 'camera' && styles.containerFullScreen, mode === 'camera' && { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
           <View style={styles.header}>
             <Text style={styles.title}>Scan Barcode</Text>
             <TouchableOpacity onPress={handleClose}>

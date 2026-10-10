@@ -14,6 +14,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import * as ImagePicker from 'expo-image-picker';
 
 interface UploadTabProps {
@@ -24,6 +25,7 @@ interface UploadTabProps {
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export default function UploadTab({ productId, from = 'masterbarang' }: UploadTabProps): JSX.Element {
+  const insets = useScreenInsets();
   const [images, setImages] = useState<string[]>([]);
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
@@ -210,7 +212,7 @@ export default function UploadTab({ productId, from = 'masterbarang' }: UploadTa
       <Pressable style={styles.lightboxOverlay} onPress={closeLightbox}>
         {/* Close Button */}
         <TouchableOpacity
-          style={styles.lightboxCloseBtn}
+          style={[styles.lightboxCloseBtn, { top: insets.top + 4 }]}
           onPress={closeLightbox}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
@@ -219,7 +221,7 @@ export default function UploadTab({ productId, from = 'masterbarang' }: UploadTa
 
         {/* Image Counter */}
         {images.length > 1 && (
-          <View style={styles.lightboxCounter}>
+          <View style={[styles.lightboxCounter, { top: insets.top + 10 }]}>
             <Text style={styles.lightboxCounterText}>
               {lightboxIndex + 1} / {images.length}
             </Text>

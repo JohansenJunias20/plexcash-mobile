@@ -11,6 +11,7 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../../../hooks/useScreenInsets';
 import {
   FlashSaleService,
   IFlashSaleProductItem,
@@ -32,6 +33,7 @@ export default function ProductPickerModal({
   onSelectProducts,
   alreadySelectedIds = [],
 }: ProductPickerModalProps) {
+  const insets = useScreenInsets();
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<IFlashSaleProductItem[]>([]);
   const [categories, setCategories] = useState<IProductCategory[]>([]);
@@ -169,7 +171,7 @@ export default function ProductPickerModal({
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
           <TouchableOpacity onPress={onClose} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color="#1F2937" />
           </TouchableOpacity>
@@ -402,7 +404,7 @@ export default function ProductPickerModal({
         )}
 
         {/* Bottom Floating Bar */}
-        <View style={styles.bottomBar}>
+        <View style={[styles.bottomBar, { paddingBottom: 12 + insets.bottom }]}>
           <View style={styles.bottomTextCol}>
             <Text style={styles.selectedCountText}>
               {totalSelectedCount} varian / produk terpilih
@@ -432,7 +434,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 50,
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,

@@ -15,6 +15,7 @@ import {
   StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { useRoute, useNavigation, RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
@@ -63,6 +64,7 @@ interface PlatformItem {
 }
 
 export default function NewOnlineScreen(): JSX.Element {
+  const insets = useScreenInsets();
   const route = useRoute<RouteProps>();
   const navigation = useNavigation<NavProps>();
   const initialProductId = route.params?.id;
@@ -542,7 +544,7 @@ export default function NewOnlineScreen(): JSX.Element {
         onRequestClose={closeLightbox}
       >
         <View style={styles.lightboxContainer}>
-          <TouchableOpacity style={styles.lightboxCloseBtn} onPress={closeLightbox}>
+          <TouchableOpacity style={[styles.lightboxCloseBtn, { top: insets.top }]} onPress={closeLightbox}>
             <Ionicons name="close-circle" size={36} color="#ffffff" />
           </TouchableOpacity>
 

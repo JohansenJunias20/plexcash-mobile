@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import {
   View,
   Text,
@@ -60,6 +61,7 @@ const getCurrentDateTime = () => {
 };
 
 const StokOpnameScreen = ({ navigation }: any) => {
+  const insets = useScreenInsets();
   const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list');
   const [id, setId] = useState<string>('BARU');
   const [tanggal, setTanggal] = useState<string>(getCurrentDateTime());
@@ -418,7 +420,7 @@ const StokOpnameScreen = ({ navigation }: any) => {
   if (mode === 'list') {
     return (
       <View style={styles.container}>
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
           <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
             <Ionicons name="arrow-back" size={24} color="#111827" />
           </TouchableOpacity>
@@ -448,7 +450,7 @@ const StokOpnameScreen = ({ navigation }: any) => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
         <TouchableOpacity onPress={() => setMode('list')} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>

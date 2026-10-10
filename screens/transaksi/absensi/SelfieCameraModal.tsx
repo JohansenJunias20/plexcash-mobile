@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Camera, useCameraDevice, useCameraFormat, useCameraPermission } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 
 export interface RekamanAbsen {
   videoUri: string;
@@ -35,6 +36,7 @@ const tunggu = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  */
 export default function SelfieCameraModal({ visible, instruction, title, onCaptured, steps, onRecorded, onClose }: Props) {
   const modeRekam = !!(steps && steps.length && onRecorded);
+  const insets = useScreenInsets();
   const device = useCameraDevice('front');
   const format = useCameraFormat(
     device,
@@ -176,19 +178,19 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
             </Text>
           </View>
         )}
-        <View style={styles.top}>
+        <View style={[styles.top, { top: insets.top }]}>
           <TouchableOpacity onPress={tutup} style={styles.closeBtn}>
             <Ionicons name="close" size={26} color="#fff" />
           </TouchableOpacity>
           {title ? <Text style={styles.title}>{title}</Text> : null}
         </View>
         {teksPetunjuk ? (
-          <View style={[styles.instruction, fase === 'merekam' && styles.instructionRec]}>
+          <View style={[styles.instruction, { top: insets.top + 60 }, fase === 'merekam' && styles.instructionRec]}>
             {fase === 'merekam' ? <View style={styles.recDot} /> : null}
             <Text style={styles.instructionText}>{teksPetunjuk}</Text>
           </View>
         ) : null}
-        <View style={styles.bottom}>
+        <View style={[styles.bottom, { bottom: Math.max(40, insets.bottom + 16) }]}>
           <TouchableOpacity
             style={[styles.shutter, (!device || !hasPermission || taking) && { opacity: 0.5 }]}
             disabled={!device || !hasPermission || taking}
@@ -207,14 +209,14 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   msg: { color: '#fff', textAlign: 'center', fontSize: 15 },
-  top: { position: 'absolute', top: 40, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  top: { position: 'absolute', left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   closeBtn: { backgroundColor: '#0008', borderRadius: 20, padding: 6 },
   title: { color: '#fff', fontSize: 16, fontWeight: '700', textShadowColor: '#000', textShadowRadius: 4 },
-  instruction: { position: 'absolute', top: 100, left: 16, right: 16, backgroundColor: '#f59e0bee', borderRadius: 10, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  instruction: { position: 'absolute', left: 16, right: 16, backgroundColor: '#f59e0bee', borderRadius: 10, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   instructionRec: { backgroundColor: '#b91c1cee' },
   recDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: '#fff' },
   instructionText: { color: '#fff', fontSize: 16, fontWeight: '700', textAlign: 'center', flexShrink: 1 },
-  bottom: { position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center', gap: 8 },
+  bottom: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 8 },
   bottomHint: { color: '#fff', fontSize: 13, textShadowColor: '#000', textShadowRadius: 4 },
   shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   shutterInner: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#fff' },

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, ActivityIndicator, Alert, TextInput, NativeModules } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +16,7 @@ import { AVAILABLE_MENUS, DEFAULT_QUICK_ACTIONS, MAX_QUICK_ACTIONS, MenuItem, re
 const STORAGE_KEY = '@quick_actions_config';
 
 const MainScreen = (): React.JSX.Element => {
+  const insets = useScreenInsets();
   const { user, isTokenReady } = useAuth();
   const { access, role } = useAccess();
   const [showSettings, setShowSettings] = useState(false);
@@ -293,7 +295,7 @@ const MainScreen = (): React.JSX.Element => {
 
   return (
     <LinearGradient colors={['#fbbf24', '#f59e0b', '#d97706']} style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
         <View style={styles.headerLeft}>
           <TouchableOpacity 
             style={styles.hamburgerButton}

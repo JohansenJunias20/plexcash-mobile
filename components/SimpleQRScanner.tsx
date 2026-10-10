@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ActivityIndicator, Linking } from 'react-native';
 import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-camera';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,6 +15,7 @@ interface Props {
 }
 
 const SimpleQRScanner = ({ onScanSuccess, onCancel, onSwitchToManual }: Props): JSX.Element => {
+  const insets = useScreenInsets();
   const { authorizeDeviceWithQRCode } = useAuth();
   const [hasPermission, setHasPermission] = useState(false);
   const [scanned, setScanned] = useState(false);
@@ -155,7 +157,7 @@ const SimpleQRScanner = ({ onScanSuccess, onCancel, onSwitchToManual }: Props): 
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
         <TouchableOpacity style={styles.backButton} onPress={onCancel}>
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>

@@ -15,6 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import AppPicker from '../../../components/AppPicker';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 
 interface WizardImportedProduct {
   id: number | string;
@@ -69,6 +70,7 @@ export default function ModalImportWizard({
   idEcommerce,
   shopName,
 }: Props) {
+  const insets = useScreenInsets();
   const [step, setStep] = useState(0);
 
   // Step 1
@@ -778,7 +780,7 @@ export default function ModalImportWizard({
 
   return (
     <Modal visible={open} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalHeader}>
+      <View style={[styles.modalHeader, { paddingTop: 16 + insets.top }]}>
         <View>
           <Text style={styles.headerTitle}>{stepLabels[step]}</Text>
           <Text style={styles.headerSubtitle}>{shopName}</Text>
@@ -795,7 +797,7 @@ export default function ModalImportWizard({
         />
       </View>
 
-      <View style={styles.container}>{renderStep()}</View>
+      <View style={[styles.container, { paddingBottom: insets.bottom }]}>{renderStep()}</View>
     </Modal>
   );
 }

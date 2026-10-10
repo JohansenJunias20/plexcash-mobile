@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 
 export type ProductItem = {
   name: string;
@@ -30,6 +31,7 @@ type SortField = 'name' | 'sku' | 'qty';
 type SortDirection = 'asc' | 'desc';
 
 export default function DaftarBarangModal({ visible, onClose, items, loading }: Props) {
+  const insets = useScreenInsets();
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
@@ -125,7 +127,7 @@ export default function DaftarBarangModal({ visible, onClose, items, loading }: 
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} style={styles.closeButton}>

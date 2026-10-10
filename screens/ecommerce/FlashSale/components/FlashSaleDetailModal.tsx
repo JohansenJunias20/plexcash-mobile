@@ -12,6 +12,7 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../../../hooks/useScreenInsets';
 import {
   FlashSaleService,
   IFlashSaleSession,
@@ -39,6 +40,7 @@ export default function FlashSaleDetailModal({
   idEcommerce,
   onSessionUpdated,
 }: FlashSaleDetailModalProps) {
+  const insets = useScreenInsets();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [items, setItems] = useState<IFlashSaleSessionItem[]>([]);
@@ -178,7 +180,7 @@ export default function FlashSaleDetailModal({
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <View style={styles.container}>
         {/* Header */}
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
           <TouchableOpacity onPress={onClose} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color="#1F2937" />
           </TouchableOpacity>
@@ -408,7 +410,7 @@ export default function FlashSaleDetailModal({
 
         {/* Bottom Save Bar when in Edit Mode */}
         {isEditing && (
-          <View style={styles.bottomBar}>
+          <View style={[styles.bottomBar, { paddingBottom: 16 + insets.bottom }]}>
             <TouchableOpacity
               style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
               disabled={saving}
@@ -444,7 +446,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: 50,
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,

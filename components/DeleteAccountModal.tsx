@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import ApiService from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 
 interface Props {
   visible: boolean;
@@ -23,6 +24,7 @@ interface Status {
  */
 export default function DeleteAccountModal({ visible, onClose }: Props) {
   const { signOut } = useAuth();
+  const insets = useScreenInsets();
   const [status, setStatus] = useState<Status | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -97,7 +99,7 @@ export default function DeleteAccountModal({ visible, onClose }: Props) {
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => !sending && onClose()}>
-      <ScrollView style={styles.root} contentContainerStyle={{ padding: 20, paddingTop: 60, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.root} contentContainerStyle={{ padding: 20, paddingTop: insets.top + 16, paddingBottom: 40 + insets.bottom }} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Hapus Akun</Text>
         {loading ? <ActivityIndicator style={{ marginTop: 20 }} color="#EF4444" /> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}

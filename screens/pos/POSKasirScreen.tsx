@@ -3191,7 +3191,7 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
       <Modal visible={showBarcodeScanner} transparent animationType="slide">
         <View style={styles.scannerModalOverlay}>
           <View style={styles.scannerContainer}>
-            <View style={styles.scannerHeader}>
+            <View style={[styles.scannerHeader, { paddingTop: Math.max(50, insets.top + 3) }]}>
               <Text style={styles.scannerTitle}>Scan Barcode</Text>
               <TouchableOpacity onPress={() => setShowBarcodeScanner(false)}>
                 <Ionicons name="close" size={28} color="white" />

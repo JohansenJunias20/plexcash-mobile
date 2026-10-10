@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import SelfieCameraModal from './SelfieCameraModal';
 import { ENDPOINT, SelfieStatus } from './absensiSelfieApi';
 
@@ -19,6 +20,7 @@ interface Props {
 
 /** Modal pendaftaran 3–5 foto wajah + persetujuan karyawan. Dipakai di tab Absensi > Wajah dan Edit Karyawan. */
 export default function WajahEnrollModal({ visible, karyawan, info, onClose, onSaved }: Props) {
+  const insets = useScreenInsets();
   const [fotos, setFotos] = useState<string[]>([]);
   const [setuju, setSetuju] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -61,7 +63,7 @@ export default function WajahEnrollModal({ visible, karyawan, info, onClose, onS
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={() => !saving && onClose()}>
-      <ScrollView style={styles.sheet} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
+      <ScrollView style={[styles.sheet, { paddingTop: insets.top }]} contentContainerStyle={{ padding: 16, paddingBottom: 40 + insets.bottom }}>
         <Text style={styles.sheetTitle}>Foto Wajah — {karyawan?.nama}</Text>
         <View style={styles.tip}>
           <Text style={styles.tipText}>
@@ -122,7 +124,7 @@ export default function WajahEnrollModal({ visible, karyawan, info, onClose, onS
 }
 
 const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: '#fff', paddingTop: 40 },
+  sheet: { flex: 1, backgroundColor: '#fff' },
   sheetTitle: { fontSize: 17, fontWeight: '700', color: '#111827', marginBottom: 10 },
   tip: { backgroundColor: '#dbeafe', padding: 10, borderRadius: 8 },
   tipText: { color: '#1e40af', fontSize: 13 },

@@ -15,6 +15,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import * as ImagePicker from 'expo-image-picker';
 import ApiService from '../../services/api';
 
@@ -26,6 +27,7 @@ interface EditTabProps {
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export default function EditTab({ productId, from = 'masterbarang' }: EditTabProps): JSX.Element {
+  const insets = useScreenInsets();
   const [loading, setLoading] = useState(true);
   const [platforms, setPlatforms] = useState<any[]>([]);
   const [selectedPlatform, setSelectedPlatform] = useState<any>(null);
@@ -290,7 +292,7 @@ export default function EditTab({ productId, from = 'masterbarang' }: EditTabPro
       <Pressable style={styles.lightboxOverlay} onPress={closeLightbox}>
         {/* Close Button */}
         <TouchableOpacity
-          style={styles.lightboxCloseBtn}
+          style={[styles.lightboxCloseBtn, { top: insets.top + 4 }]}
           onPress={closeLightbox}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
@@ -299,7 +301,7 @@ export default function EditTab({ productId, from = 'masterbarang' }: EditTabPro
 
         {/* Image Counter */}
         {images.length > 1 && (
-          <View style={styles.lightboxCounter}>
+          <View style={[styles.lightboxCounter, { top: insets.top + 10 }]}>
             <Text style={styles.lightboxCounterText}>
               {lightboxIndex + 1} / {images.length}
             </Text>

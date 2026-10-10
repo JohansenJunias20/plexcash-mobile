@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import AttachmentUploader from '../../../components/AttachmentUploader';
 import { ValasAttachmentType } from './valasShared';
 
@@ -19,9 +19,10 @@ interface Props {
 
 // Lampiran transaksi valas yang sudah tersimpan (dari daftar riwayat): upload langsung tertaut ke transaksi.
 export default function LampiranValasModal({ target, isGDriveConnected, onClose }: Props) {
+  const insets = useScreenInsets();
   return (
     <Modal visible={!!target} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container}>
+      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }]}>
         <View style={styles.header}>
           <Text style={styles.title} numberOfLines={1}>
             {target?.title || 'Lampiran'}
@@ -40,7 +41,7 @@ export default function LampiranValasModal({ target, isGDriveConnected, onClose 
             />
           ) : null}
         </ScrollView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

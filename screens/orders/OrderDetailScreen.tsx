@@ -6,6 +6,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import ApiService from '../../services/api';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
 import { Ionicons } from '@expo/vector-icons';
+import { useScreenInsets } from '../../hooks/useScreenInsets';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { sendPaymentReminder } from '../../services/ecommerce/paymentReminderService';
@@ -118,6 +119,7 @@ type RakMap = {
 type Props = NativeStackScreenProps<AppStackParamList, 'OrderDetail'>;
 
 export default function OrderDetailScreen({ route, navigation }: Props) {
+  const insets = useScreenInsets();
   const {
     id,
     id_ecommerce,
@@ -1769,7 +1771,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         <Pressable style={styles.lightboxOverlay} onPress={() => setLightboxVisible(false)}>
           {/* Close Button */}
           <TouchableOpacity
-            style={styles.lightboxCloseBtn}
+            style={[styles.lightboxCloseBtn, { top: insets.top + 4 }]}
             onPress={() => setLightboxVisible(false)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
@@ -1778,7 +1780,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
 
           {/* Image Counter */}
           {lightboxImages.length > 1 && (
-            <View style={styles.lightboxCounter}>
+            <View style={[styles.lightboxCounter, { top: insets.top + 10 }]}>
               <Text style={styles.lightboxCounterText}>
                 {lightboxIndex + 1} / {lightboxImages.length}
               </Text>

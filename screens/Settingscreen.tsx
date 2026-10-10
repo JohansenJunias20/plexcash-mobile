@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useScreenInsets } from '../hooks/useScreenInsets';
 import {
   View,
   Text,
@@ -27,6 +28,7 @@ interface Props {
 type TabType = 'GENERAL' | 'ONLINE' | 'MARKETPLACE';
 
 const Settingscreen = ({ navigation }: Props): JSX.Element => {
+  const insets = useScreenInsets();
   const [activeTab, setActiveTab] = useState<TabType>('GENERAL');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -963,7 +965,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   return (
     <LinearGradient colors={['#fbbf24', '#f59e0b', '#d97706']} style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>
