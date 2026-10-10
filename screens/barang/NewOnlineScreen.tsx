@@ -24,6 +24,8 @@ import { getTokenAuth } from '../../services/token';
 import ApiService from '../../services/api';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import NewOnlineModal from '../../components/NewOnlineModal';
+import PlatformPriceModal, { PlatformPriceTarget } from '../../components/online/PlatformPriceModal';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import * as ImagePicker from 'expo-image-picker';
 
 type RouteProps = RouteProp<AppStackParamList, 'NewOnline'>;
@@ -56,6 +58,12 @@ interface PlatformItem {
   shop_name?: string;
   product_name?: string;
   price_marketplace?: number;
+  original_price_marketplace?: number;
+  expected_price?: number | null;
+  id?: string;
+  id_parent?: string;
+  isVariant?: boolean;
+  id_ecommerce?: number;
   stok_platform?: number;
   disconnected?: boolean;
   tiktok_status?: string;
@@ -86,6 +94,11 @@ export default function NewOnlineScreen(): JSX.Element {
   const [showSearchModal, setShowSearchModal] = useState<boolean>(!initialProductId);
   const [showOnlineModal, setShowOnlineModal] = useState<boolean>(false);
 
+  // Ubah harga marketplace + status setting Sync Price (null = belum/gagal dimuat)
+  const [priceTarget, setPriceTarget] = useState<PlatformPriceTarget | null>(null);
+  const [syncPriceEnabled, setSyncPriceEnabled] = useState<boolean | null>(null);
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+
   // Update productId when route parameter changes
   useEffect(() => {
     if (route.params?.id) {
@@ -96,14 +109,18 @@ export default function NewOnlineScreen(): JSX.Element {
   // Load product & online platform data
   const loadProductData = useCallback(async () => {
     if (!productId) {
+      invalidate();
       setLoading(false);
       setRefreshing(false);
       return;
     }
 
+    // Permintaan produk sebelumnya yang belum selesai tidak boleh menimpa data produk yang baru dipilih
+    const requestId = begin();
     try {
       setLoading(true);
       const token = await getTokenAuth();
+      if (!isCurrent(requestId)) return;
       if (!token) {
         Alert.alert('Sesi Berakhir', 'Silakan login kembali');
         return;
@@ -114,6 +131,7 @@ export default function NewOnlineScreen(): JSX.Element {
         headers: { Authorization: `Bearer ${token}` },
       });
       const masterJson = await masterRes.json();
+      if (!isCurrent(requestId)) return;
 
       if (masterJson?.status && masterJson?.data?.[0]) {
         setProduct(masterJson.data[0]);
@@ -126,6 +144,7 @@ export default function NewOnlineScreen(): JSX.Element {
         const platformRes = await ApiService.authenticatedRequest(
           `/get/ecommerce/ALL/product?id_database=${productId}&from=masterbarang`
         );
+        if (!isCurrent(requestId)) return;
         if (platformRes?.status && Array.isArray(platformRes.data)) {
           setPlatforms(platformRes.data);
         }
@@ -133,14 +152,30 @@ export default function NewOnlineScreen(): JSX.Element {
         console.warn('Gagal memuat data platform online:', err);
       }
 
+      // 3. Setting Sync Price: menentukan apakah Harga Jual Online boleh diubah dari sini
+      try {
+        const settingsRes = await ApiService.get('/get/settings');
+        if (!isCurrent(requestId)) return;
+        if (settingsRes?.status && Array.isArray(settingsRes.data)) {
+          setSyncPriceEnabled(settingsRes.data.find((s: any) => s.setting === 'sync_price')?.value === 'true');
+        } else {
+          setSyncPriceEnabled(null);
+        }
+      } catch (err) {
+        if (isCurrent(requestId)) setSyncPriceEnabled(null);
+      }
+
     } catch (e) {
+      if (!isCurrent(requestId)) return;
       console.error('Error fetching product data:', e);
       Alert.alert('Error', 'Gagal memuat data produk');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [productId]);
+  }, [productId, begin, isCurrent, invalidate]);
 
   useEffect(() => {
     loadProductData();
@@ -435,11 +470,11 @@ export default function NewOnlineScreen(): JSX.Element {
                 <Text style={styles.gridValueHighlight}>{product.jumlah_online ?? 0}</Text>
               </View>
               <View style={styles.gridItem}>
-                <Text style={styles.gridLabel}>Harga Jual 1</Text>
+                <Text style={styles.gridLabel}>Harga Jual Offline</Text>
                 <Text style={styles.gridValue}>{formatCurrency(product.hargajual)}</Text>
               </View>
               <View style={styles.gridItem}>
-                <Text style={styles.gridLabel}>Harga Jual 2</Text>
+                <Text style={styles.gridLabel}>Harga Jual Online</Text>
                 <Text style={styles.gridValue}>{formatCurrency(product.hargajual2)}</Text>
               </View>
             </View>
@@ -506,11 +541,24 @@ export default function NewOnlineScreen(): JSX.Element {
                     <View style={styles.platformDetails}>
                       <Text style={styles.platformDetailText}>
                         Harga: <Text style={styles.platformDetailBold}>{formatCurrency(p.price_marketplace)}</Text>
+                        {Number(p.original_price_marketplace) > Number(p.price_marketplace) ? (
+                          <Text style={styles.platformStrike}>  {formatCurrency(p.original_price_marketplace)}</Text>
+                        ) : null}
                       </Text>
                       <Text style={styles.platformDetailText}>
                         Stok Platform: <Text style={styles.platformDetailBold}>{p.stok_platform ?? '-'}</Text>
                       </Text>
                     </View>
+
+                    {!p.disconnected && p.id_ecommerce ? (
+                      <TouchableOpacity
+                        style={styles.editPriceBtn}
+                        onPress={() => setPriceTarget({ ...p, product_name: p.product_name || (p as any).nama })}
+                      >
+                        <Ionicons name="pricetag-outline" size={14} color="#d97706" />
+                        <Text style={styles.editPriceBtnText}>Ubah Harga</Text>
+                      </TouchableOpacity>
+                    ) : null}
 
                     {p.tiktok_status && (
                       <View style={styles.tiktokStatusBadge}>
@@ -535,6 +583,34 @@ export default function NewOnlineScreen(): JSX.Element {
           </View>
         </ScrollView>
       )}
+
+      {productId && product ? (
+        <PlatformPriceModal
+          visible={!!priceTarget}
+          target={priceTarget}
+          productId={productId}
+          productName={product.nama}
+          hargaOnline={Number(product.hargajual2) || 0}
+          syncPriceEnabled={syncPriceEnabled}
+          onClose={() => setPriceTarget(null)}
+          onSaved={() => {
+            setRefreshing(true);
+            loadProductData();
+          }}
+          onOpenSettings={() => {
+            setPriceTarget(null);
+            navigation.navigate('Settingscreen');
+          }}
+          onOpenDiskon={() => {
+            setPriceTarget(null);
+            navigation.navigate('DiskonScreen');
+          }}
+          onOpenFlashSale={() => {
+            setPriceTarget(null);
+            navigation.navigate('FlashSale');
+          }}
+        />
+      ) : null}
 
       {/* Lightbox Fullscreen Modal */}
       <Modal
@@ -998,6 +1074,29 @@ const styles = StyleSheet.create({
   platformDetailBold: {
     fontWeight: '600',
     color: '#111827',
+  },
+  platformStrike: {
+    textDecorationLine: 'line-through',
+    color: '#9ca3af',
+    fontSize: 12,
+  },
+  editPriceBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    backgroundColor: '#fffbeb',
+  },
+  editPriceBtnText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#d97706',
   },
   tiktokStatusBadge: {
     alignSelf: 'flex-start',

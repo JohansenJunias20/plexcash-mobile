@@ -177,6 +177,37 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     return rakMap.skuRakMap[itemSku] || (idOnline ? rakMap.onlineRakMap[idOnline] : '') || '';
   };
 
+  // Buka layar Online (kelola binding, foto, dan harga marketplace) untuk barang pada pesanan ini.
+  // Barang dicari di Master Barang lewat SKU; bundling / SKU yang belum ada di master tidak punya layar Online.
+  const [openingSku, setOpeningSku] = useState<string | null>(null);
+  const openProductOnline = async (it: { sku?: string; name?: string }) => {
+    const sku = String(it.sku || '').trim();
+    if (!sku || sku === '-') {
+      Alert.alert('Tidak Bisa Dibuka', 'Barang ini tidak memiliki SKU sehingga tidak bisa dihubungkan ke Master Barang.');
+      return;
+    }
+    if (openingSku) return;
+    setOpeningSku(sku);
+    try {
+      const res = await ApiService.get(
+        `/get/masterbarang/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`
+      );
+      const found = res?.status && Array.isArray(res.data) ? res.data[0] : null;
+      if (found?.id) {
+        navigation.navigate('NewOnline', { id: Number(found.id) });
+      } else {
+        Alert.alert(
+          'Barang Tidak Ditemukan',
+          `SKU ${sku} tidak ada di Master Barang. Kemungkinan ini bundling atau barang yang belum terhubung ke produk marketplace.`
+        );
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Gagal membuka data barang');
+    } finally {
+      setOpeningSku(null);
+    }
+  };
+
   const copyToClipboard = async (text: string | undefined | null, label: string) => {
     if (!text) return;
     await Clipboard.setStringAsync(text);
@@ -1443,7 +1474,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             </View>
           ) : (
             (detail.items || []).map((it, idx) => (
-              <View key={`${it.sku}-${idx}`} style={styles.itemCard}>
+              <TouchableOpacity
+                key={`${it.sku}-${idx}`}
+                style={styles.itemCard}
+                activeOpacity={0.75}
+                onPress={() => openProductOnline(it)}
+              >
                 <View style={styles.itemHeader}>
                   {/* Product image (shown when toggle is ON and image_url exists) */}
                   {showImages && it.image_url ? (
@@ -1507,7 +1543,16 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                     </View>
                   )}
                 </View>
-              </View>
+                <View style={styles.itemOnlineLink}>
+                  {openingSku && openingSku === String(it.sku || '').trim() ? (
+                    <ActivityIndicator size="small" color="#d97706" />
+                  ) : (
+                    <Ionicons name="globe-outline" size={14} color="#d97706" />
+                  )}
+                  <Text style={styles.itemOnlineLinkText}>Kelola online & harga</Text>
+                  <Ionicons name="chevron-forward" size={14} color="#d97706" />
+                </View>
+              </TouchableOpacity>
             ))
           )}
         </View>
@@ -2109,6 +2154,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     marginBottom: 12,
+  },
+  itemOnlineLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E5E7EB',
+  },
+  itemOnlineLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#d97706',
   },
   itemIconBadge: {
     width: 36,

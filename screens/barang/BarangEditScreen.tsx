@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Alert,
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { API_BASE_URL } from '../../services/api';
+import ApiService, { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
 import { useAuth } from '../../context/AuthContext';
 
@@ -31,6 +31,9 @@ export default function BarangEditScreen(): JSX.Element {
 
   const [loading, setLoading] = useState(!!id);
   const [saving, setSaving] = useState(false);
+  // Harga Jual Online hanya boleh diubah pada barang yang sudah ada bila Sync Price menyala (sama seperti Master Barang di website).
+  // false hanya bila setting terbaca dan tidak aktif; gagal memuat setting tidak memblokir pengisian harga.
+  const [syncPriceOff, setSyncPriceOff] = useState(false);
   const [form, setForm] = useState<ItemForm>({
     sku: '', nama: '', merk: '', kategori: '', satuan: '', minstok: 0, hargajual: 0, hargajual2: 0, sync_stock: false,
   });
@@ -70,6 +73,25 @@ export default function BarangEditScreen(): JSX.Element {
     })();
   }, [id]);
 
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await ApiService.get('/get/settings');
+        if (cancelled) return;
+        if (res?.status && Array.isArray(res.data)) {
+          setSyncPriceOff(res.data.find((s: any) => s.setting === 'sync_price')?.value !== 'true');
+        }
+      } catch (e) {
+        // abaikan: harga tidak diblokir bila setting tidak bisa dimuat
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [id]);
+
+  const lockOnlinePrice = !!id && syncPriceOff;
+
   const save = async () => {
     try {
       setSaving(true);
@@ -80,7 +102,8 @@ export default function BarangEditScreen(): JSX.Element {
           method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ id: { key: 'id', value: id }, data: [{
             sku: form.sku, nama: form.nama, merk: form.merk, kategori: form.kategori, satuan: form.satuan,
-            minstok: form.minstok, hargajual: form.hargajual, hargajual2: form.hargajual2, sync_stock: form.sync_stock,
+            minstok: form.minstok, hargajual: form.hargajual, sync_stock: form.sync_stock,
+            ...(lockOnlinePrice ? {} : { hargajual2: form.hargajual2 }),
           }]})
         });
         const json = await res.json();
@@ -155,10 +178,27 @@ export default function BarangEditScreen(): JSX.Element {
       <Text style={styles.label}>Min Stok</Text>
       <TextInput style={styles.input} keyboardType="numeric" value={String(form.minstok)} onChangeText={(v) => setForm(s => ({ ...s, minstok: Number(v) || 0 }))} />
 
-      <Text style={styles.label}>Harga Jual 1</Text>
+      <Text style={styles.label}>Harga Jual Offline</Text>
       <TextInput style={styles.input} keyboardType="numeric" value={String(form.hargajual)} onChangeText={(v) => setForm(s => ({ ...s, hargajual: Number(v) || 0 }))} />
-      <Text style={styles.label}>Harga Jual 2</Text>
-      <TextInput style={styles.input} keyboardType="numeric" value={String(form.hargajual2)} onChangeText={(v) => setForm(s => ({ ...s, hargajual2: Number(v) || 0 }))} />
+      <Text style={styles.label}>Harga Jual Online</Text>
+      <TextInput
+        style={[styles.input, lockOnlinePrice && styles.inputLocked]}
+        keyboardType="numeric"
+        value={String(form.hargajual2)}
+        editable={!lockOnlinePrice}
+        onChangeText={(v) => setForm(s => ({ ...s, hargajual2: Number(v) || 0 }))}
+      />
+      {lockOnlinePrice ? (
+        <View style={styles.lockNote}>
+          <Text style={styles.lockNoteTitle}>Harga Jual Online dikunci</Text>
+          <Text style={styles.lockNoteBody}>
+            Sinkronisasi harga belum aktif, jadi harga ke marketplace tidak akan terkirim. Buka Pengaturan, aktifkan "Sync Price", lalu simpan. Setelah itu kolom ini bisa diubah.
+          </Text>
+          <TouchableOpacity onPress={() => navigation.navigate('Settingscreen')}>
+            <Text style={styles.lockNoteLink}>Buka Pengaturan ›</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <View style={{ height: 12 }} />
       <TouchableOpacity style={styles.save} onPress={save} disabled={saving}>
@@ -173,6 +213,11 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   label: { marginTop: 12, marginBottom: 4, color: '#374151', fontWeight: '600' },
   input: { borderColor: '#E5E7EB', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, height: 42 },
+  inputLocked: { backgroundColor: '#F3F4F6', color: '#9CA3AF' },
+  lockNote: { backgroundColor: '#FFFBEB', borderColor: '#F59E0B', borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 8 },
+  lockNoteTitle: { color: '#B45309', fontWeight: '700', marginBottom: 2 },
+  lockNoteBody: { color: '#374151', fontSize: 13, lineHeight: 18 },
+  lockNoteLink: { color: '#D97706', fontWeight: '600', marginTop: 6 },
   save: { backgroundColor: '#10b981', alignItems: 'center', justifyContent: 'center', height: 48, borderRadius: 10, marginTop: 16 },
 });
 

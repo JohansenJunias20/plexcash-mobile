@@ -324,8 +324,8 @@ export default function BarangListScreen(): JSX.Element {
           <Text style={styles.badge}>Stok: {item.stok}</Text>
           <Text style={styles.badgeHpp}>HPP: {formatCurrency(item.hpp)}</Text>
           {/* DPP Hidden as requested */}
-          <Text style={styles.badge}>HJ1: {formatCurrency(item.hargajual)}</Text>
-          <Text style={styles.badge}>HJ2: {formatCurrency(item.hargajual2)}</Text>
+          <Text style={styles.badge}>Offline: {formatCurrency(item.hargajual)}</Text>
+          <Text style={styles.badge}>Online: {formatCurrency(item.hargajual2)}</Text>
         </View>
       </View>
       <View style={styles.cardActions}>
