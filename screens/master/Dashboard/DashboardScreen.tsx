@@ -247,18 +247,21 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')}>
             <Text style={[styles.bigNumber, { color: total > 0 ? accent.color : '#9CA3AF' }]}>{total.toLocaleString('id-ID')}</Text>
           </TouchableOpacity>
-          <View style={styles.chips}>
+          <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
               const active = !b.pending && (b.count || 0) > 0;
+              // "Hari ini (9 Okt)" -> "Hari ini" supaya muat di kartu setengah lebar
+              const short = b.label.replace(/s*(.*)s*$/, '');
               return (
                 <TouchableOpacity
                   key={b.key}
                   disabled={!active}
                   onPress={() => onOpen(b.key, b.label)}
-                  style={[styles.chip, { backgroundColor: active ? accent.color + '18' : '#F3F4F6' }]}
+                  style={[styles.bucketRow, { backgroundColor: active ? accent.color + '14' : '#F3F4F6' }]}
                 >
-                  <Text style={[styles.chipText, { color: active ? accent.color : '#6B7280' }]}>
-                    {b.pending ? `${b.label}: ${b.note || 'menunggu'}` : `${b.label}: ${(b.count || 0).toLocaleString('id-ID')}`}
+                  <Text style={[styles.bucketLabel, { color: active ? '#374151' : '#9CA3AF' }]} numberOfLines={1}>{short}</Text>
+                  <Text style={[styles.bucketCount, { color: active ? accent.color : '#9CA3AF' }]} numberOfLines={1}>
+                    {b.pending ? b.note || 'menunggu' : (b.count || 0).toLocaleString('id-ID')}
                   </Text>
                 </TouchableOpacity>
               );
@@ -338,15 +341,24 @@ export default function DashboardScreen() {
     navigation.navigate('WidgetDetail', { widgetId: def.id, title: def.title, kind: def.kind, bucket, bucketLabel, config });
   };
 
+  // Grid 2 kolom: kartu biasa setengah lebar (kartu terakhir yang sendirian melebar), daftar toko selebar layar
   const renderWidget = (item: LayoutItem) => {
     if (BUILTIN[item.id]) {
       const route = BUILTIN[item.id].route;
-      return <BuiltinStatCard key={item.id} widgetId={item.id} refreshKey={refreshKey} onPress={route ? () => navigation.navigate(route) : undefined} />;
+      return (
+        <View key={item.id} style={styles.half}>
+          <BuiltinStatCard widgetId={item.id} refreshKey={refreshKey} onPress={route ? () => navigation.navigate(route) : undefined} />
+        </View>
+      );
     }
-    if (item.id === 'peringatan_toko') return <StoreAlertCard key={item.id} refreshKey={refreshKey} />;
+    if (item.id === 'peringatan_toko') return <View key={item.id} style={styles.full}><StoreAlertCard refreshKey={refreshKey} /></View>;
     const def = catalog.find((c) => c.id === item.id);
     if (!def || def.kind === 'kartu') return null;
-    return <MonitoringCard key={item.id} def={def} config={item.config} refreshKey={refreshKey} onOpen={(b, l) => openDetail(def, item.config, b, l)} />;
+    return (
+      <View key={item.id} style={styles.half}>
+        <MonitoringCard def={def} config={item.config} refreshKey={refreshKey} onOpen={(b, l) => openDetail(def, item.config, b, l)} />
+      </View>
+    );
   };
 
   return (
@@ -382,7 +394,7 @@ export default function DashboardScreen() {
               <TouchableOpacity style={styles.emptyBtn} onPress={() => setManagerOpen(true)}><Text style={styles.emptyBtnText}>Atur Widget</Text></TouchableOpacity>
             </View>
           ) : (
-            visible.map(renderWidget)
+            <View style={styles.grid}>{visible.map(renderWidget)}</View>
           )}
         </ScrollView>
       )}
@@ -407,18 +419,25 @@ const styles = StyleSheet.create({
   headerBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   headerBtnText: { color: '#D97706', fontWeight: '700', fontSize: 14 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { padding: 16, paddingBottom: 40, gap: 12 },
-  card: { backgroundColor: '#FFF', borderRadius: 14, padding: 14, borderLeftWidth: 5, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconWrap: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  cardTitle: { flex: 1, fontSize: 14, fontWeight: '800', color: '#111827' },
-  bigNumber: { fontSize: 34, fontWeight: '900', marginTop: 8 },
-  subText: { fontSize: 12, color: '#6B7280', marginTop: 4 },
+  content: { padding: 12, paddingBottom: 40, gap: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  half: { flexGrow: 1, flexBasis: '45%' },
+  full: { flexBasis: '100%' },
+  card: { flex: 1, backgroundColor: '#FFF', borderRadius: 14, padding: 10, borderLeftWidth: 4, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  iconWrap: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { flex: 1, fontSize: 12, fontWeight: '800', color: '#111827' },
+  bigNumber: { fontSize: 26, fontWeight: '900', marginTop: 6 },
+  bucketList: { marginTop: 6, gap: 4 },
+  bucketRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, gap: 6 },
+  bucketLabel: { flexShrink: 1, fontSize: 11, fontWeight: '600' },
+  bucketCount: { fontSize: 12, fontWeight: '800' },
+  subText: { fontSize: 11, color: '#6B7280', marginTop: 2 },
   errText: { color: '#DC2626', fontSize: 13, marginTop: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   chip: { borderRadius: 14, paddingHorizontal: 10, paddingVertical: 5 },
   chipText: { fontSize: 12, fontWeight: '700' },
-  noteText: { fontSize: 11, color: '#9CA3AF', marginTop: 8 },
+  noteText: { fontSize: 10, color: '#9CA3AF', marginTop: 6 },
   alertRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 6 },
   dot: { width: 8, height: 8, borderRadius: 4, marginTop: 5 },
   alertText: { flex: 1, fontSize: 12, color: '#374151' },
