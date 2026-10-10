@@ -37,8 +37,8 @@ function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   if (widgetId === 'laba_minus' || widgetId === 'laba_tipis') {
     color = row.laba < 0 ? '#DC2626' : '#D97706';
     text = `Laba ${rupiah(row.laba)}${row.estimasi ? ' (est.)' : ''} · Dana ${rupiah(row.bayar)} · HPP ${rupiah(row.hpp)}${row.hpp_lengkap ? '' : ' *'}`;
-  } else if (widgetId === 'batal_sudah_cetak' || widgetId === 'cetak_berulang') {
-    color = widgetId === 'batal_sudah_cetak' ? '#DC2626' : '#0D9488';
+  } else if (widgetId === 'batal_sudah_cetak' || widgetId === 'cetak_berulang' || widgetId === 'resi_dicetak_hari_ini') {
+    color = widgetId === 'batal_sudah_cetak' ? '#DC2626' : widgetId === 'cetak_berulang' ? '#0D9488' : '#4F46E5';
     text = `Dicetak ${row.print_count}x · terakhir ${fmt(row.last_print)}`;
   } else if (widgetId === 'scanout_tidak_dikirim') {
     color = '#EA580C';
