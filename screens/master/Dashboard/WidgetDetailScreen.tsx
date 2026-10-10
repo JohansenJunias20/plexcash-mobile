@@ -73,6 +73,20 @@ function ReturCard({ row }: { row: any }) {
   );
 }
 
+function BarangCard({ row }: { row: any }) {
+  const color = row.margin < 0 ? '#DC2626' : '#D97706';
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>{row.nama}</Text>
+        <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>{row.margin}%</Text>
+      </View>
+      <Text style={styles.returLine}>SKU: {row.sku || '-'}{row.satuan ? ` (${row.satuan})` : ''} · Stok {Number(row.stok ?? 0).toLocaleString('id-ID')}</Text>
+      <Text style={styles.returLine}>HPP {rupiah(row.hpp)} · Harga Jual {row.harga_ke} {rupiah(row.harga)}</Text>
+    </View>
+  );
+}
+
 export default function WidgetDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
@@ -170,6 +184,7 @@ export default function WidgetDetailScreen() {
   );
 
   const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'barang') return <BarangCard row={item} />;
     if (kind === 'retur') return <ReturCard row={item} />;
     const full = orders[item.id_online];
     return (
@@ -211,7 +226,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rows}
-          keyExtractor={(it, i) => `${it.id_online}-${it.id_retur || ''}-${i}`}
+          keyExtractor={(it, i) => `${it.id_online || it.sku || ''}-${it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
@@ -240,5 +255,6 @@ const styles = StyleSheet.create({
   returHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   returId: { fontWeight: '800', color: '#111827' },
   returPlat: { fontSize: 11, color: '#6B7280', backgroundColor: '#F3F4F6', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
+  marginBadge: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden', marginLeft: 8 },
   returLine: { fontSize: 12, color: '#4B5563', marginTop: 3 },
 });

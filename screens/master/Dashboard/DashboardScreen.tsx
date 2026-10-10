@@ -30,6 +30,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   retur_sampai_seller: { color: '#0284C7', icon: 'return-down-back-outline' },
   retur_refund_menunggu: { color: '#7C3AED', icon: 'card-outline' },
   cetak_berulang: { color: '#0D9488', icon: 'print-outline' },
+  margin_barang: { color: '#0891B2', icon: 'pricetag-outline' },
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
@@ -223,6 +224,7 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
   const total = data?.total ?? 0;
   const notes: string[] = [];
   if (data?.info) notes.push(data.info);
+  if ((data?.meta?.tanpa_hpp || 0) > 0) notes.push(`${data!.meta!.tanpa_hpp} barang belum punya HPP (tidak ikut dihitung)`);
   if ((data?.meta?.estimasi || 0) > 0) notes.push(`${data!.meta!.estimasi} pesanan dihitung dengan estimasi potongan`);
   if ((data?.meta?.tanpa_estimasi || 0) > 0) notes.push(`${data!.meta!.tanpa_estimasi} pesanan dilewati (belum ada dasar potongan)`);
 
