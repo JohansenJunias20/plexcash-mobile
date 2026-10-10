@@ -73,6 +73,22 @@ function ReturCard({ row }: { row: any }) {
   );
 }
 
+function KaryawanCard({ row }: { row: any }) {
+  const color = row.menit_telat > 0 ? '#DC2626' : '#D97706';
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.nama}</Text>
+        <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>{row.jenis}</Text>
+      </View>
+      <Text style={styles.returLine}>{row.hari}, {moment(row.tanggal).format('DD MMM YYYY')}</Text>
+      <Text style={styles.returLine}>Jadwal {row.jadwal_masuk} - {row.jadwal_keluar || '-'} · Aktual {row.jam_masuk || '-'} - {row.jam_keluar || '-'}</Text>
+      {row.menit_telat > 0 ? <Text style={[styles.returLine, { color: '#DC2626', fontWeight: '700' }]}>Telat {row.menit_telat} menit</Text> : null}
+      {row.menit_pulang_awal > 0 ? <Text style={[styles.returLine, { color: '#D97706', fontWeight: '700' }]}>Pulang awal {row.menit_pulang_awal} menit</Text> : null}
+    </View>
+  );
+}
+
 function ChatCard({ row }: { row: any }) {
   const jam = row.menunggu_jam;
   const color = (jam || 0) >= 24 ? '#DC2626' : '#D97706';
@@ -202,6 +218,7 @@ export default function WidgetDetailScreen() {
   );
 
   const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} />;
     if (kind === 'retur') return <ReturCard row={item} />;
@@ -245,7 +262,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rows}
-          keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || ''}-${it.id_retur || ''}-${i}`}
+          keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}

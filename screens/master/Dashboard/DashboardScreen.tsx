@@ -32,6 +32,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   cetak_berulang: { color: '#0D9488', icon: 'print-outline' },
   margin_barang: { color: '#0891B2', icon: 'pricetag-outline' },
   chat_belum_dibalas: { color: '#E11D48', icon: 'chatbubble-ellipses-outline' },
+  absensi_telat_pulang: { color: '#9333EA', icon: 'time-outline' },
   resi_dicetak_hari_ini: { color: '#4F46E5', icon: 'receipt-outline' },
 };
 
