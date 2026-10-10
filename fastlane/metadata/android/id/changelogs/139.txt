@@ -1,0 +1,1 @@
+﻿Pembaruan: ubah harga marketplace (flash sale, diskon, atau Harga Jual Online) langsung dari layar Online; ketuk barang di Detail Pesanan untuk membuka layar Online; label Harga Jual Offline/Online; header dan modal tidak lagi tertimpa status bar.
