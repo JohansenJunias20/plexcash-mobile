@@ -15,9 +15,12 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 // import * as Application from 'expo-application';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import ApiService from '../services/api';
-import { API_BASE_URL } from '../services/api';
 import { SCAN_DETAIL_SETTING_KEY } from '../hooks/useScanDetailSetting';
+import AppDateTimePicker from '../components/AppDateTimePicker';
+import SyncReportsModal from '../components/settings/SyncReportsModal';
+import SecurityTab from '../components/settings/SecurityTab';
 // import { useAppUpdate } from '../hooks/useAppUpdate';
 // import UpdateModal from '../components/UpdateModal';
 
@@ -25,7 +28,25 @@ interface Props {
   navigation: any;
 }
 
-type TabType = 'GENERAL' | 'ONLINE' | 'MARKETPLACE';
+type TabType = 'GENERAL' | 'ONLINE' | 'MARKETPLACE' | 'SECURITY';
+
+type StockSource = 'masterbarang' | 'warehouse' | 'specific_warehouses' | 'both';
+
+// Jeda minimum antar sync manual (sama dengan Setting web: 1 jam), disimpan lokal per perangkat.
+const SYNC_COOLDOWN_MS = 60 * 60 * 1000;
+const LAST_SYNC_STOCK_KEY = 'last_syncstock';
+const LAST_SYNC_PRICE_KEY = 'last_syncprice';
+
+const DEFAULT_UNBOXING_TEXT = 'WAJIB VIDEO UNBOXING UNTUK KOMPLAIN';
+const DEFAULT_AUTO_CHAT_INSTANT =
+  'terima kasih kk pesanan instant kk akan diproses secepatnya, mohon ditunggu jangan di cancel';
+const DEFAULT_AUTO_CHAT_COMPLETED =
+  'Halo Kak {buyer_username}, terima kasih sudah berbelanja di toko kami! Pesanan Kakak ({order_sn}) sudah selesai. Semoga produknya bermanfaat ya kak. Jangan lupa berikan ulasan bintang 5 ⭐⭐⭐⭐⭐. Terima kasih banyak! 🙏';
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const formatDateTime = (d: Date) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+const isTrue = (v?: string) => v === 'true' || v === '1';
 
 const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const insets = useScreenInsets();
@@ -49,6 +70,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const [pkp, setPkp] = useState(false);
   const [columnPj, setColumnPj] = useState<{ [key: string]: boolean }>({});
   const [showPkpWarning, setShowPkpWarning] = useState(false);
+  const [safetyDays, setSafetyDays] = useState('15');
+  const [posHideVariants, setPosHideVariants] = useState(false);
+  // Hanya true bila /get/settings berhasil dimuat; mencegah Simpan menimpa pengaturan dengan nilai default.
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
 
   // Printer Settings
   const [namaToko, setNamaToko] = useState('');
@@ -60,6 +85,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const [pemilikRek, setPemilikRek] = useState('');
   const [namaBank, setNamaBank] = useState('');
   const [namaPemilik, setNamaPemilik] = useState('');
+  const [printerWidth, setPrinterWidth] = useState('');
+  const [printerHeight, setPrinterHeight] = useState('');
+  // null = belum pernah disimpan (default web bergantung pada akun), jangan ditulis kecuali user mengubahnya.
+  const [suratJalan4Copy, setSuratJalan4Copy] = useState<boolean | null>(null);
 
   // Online Settings
   const [syncPriceEnabled, setSyncPriceEnabled] = useState(false);
@@ -85,8 +114,33 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const [inputSku, setInputSku] = useState('');
   const [shippingLabelSort, setShippingLabelSort] = useState<'NO_SORT' | 'SKU' | 'SKU_QTY_GROUP'>('NO_SORT');
   const [tampilDetailScan, setTampilDetailScan] = useState(false);
+  const [shippingLabelMix, setShippingLabelMix] = useState<'SEPARATED' | 'MIXED'>('SEPARATED');
+  const [shopeeLast4Digits, setShopeeLast4Digits] = useState(false);
+  const [limitPrintResiOnce, setLimitPrintResiOnce] = useState(false);
+  const [wajibPenjualanCetakResi, setWajibPenjualanCetakResi] = useState(false);
+  const [resiFullProductName, setResiFullProductName] = useState(false);
+  const [resiAddressMode, setResiAddressMode] = useState<'text' | 'image'>('image');
+  const [resiUnboxingText, setResiUnboxingText] = useState(DEFAULT_UNBOXING_TEXT);
+  const [syncSaldoHistShopee, setSyncSaldoHistShopee] = useState<Date | null>(null);
+  const [saldoPickerMode, setSaldoPickerMode] = useState<'date' | 'time' | null>(null);
+  const [stockSource, setStockSource] = useState<StockSource>('masterbarang');
+  const [stockPriority, setStockPriority] = useState<'masterbarang' | 'warehouse'>('masterbarang');
+  const [stockWarehouseIds, setStockWarehouseIds] = useState<number[]>([]);
+  const [warehouses, setWarehouses] = useState<{ id: number; name: string; type?: string }[]>([]);
+  const [pricingProfitPct, setPricingProfitPct] = useState('');
+  const [pricingMinProfit, setPricingMinProfit] = useState('');
+  const [pricingMaxProfit, setPricingMaxProfit] = useState('');
+  const [pricingRoas, setPricingRoas] = useState('');
+  const [syncingAction, setSyncingAction] = useState<string | null>(null);
+  const [showSyncReports, setShowSyncReports] = useState(false);
 
   // Marketplace Settings
+  const [autoChatInstantEnabled, setAutoChatInstantEnabled] = useState(true);
+  const [autoChatInstantTemplate, setAutoChatInstantTemplate] = useState(DEFAULT_AUTO_CHAT_INSTANT);
+  const [autoChatCompletedEnabled, setAutoChatCompletedEnabled] = useState(false);
+  const [autoChatCompletedTemplate, setAutoChatCompletedTemplate] = useState(DEFAULT_AUTO_CHAT_COMPLETED);
+  const [autoProcessBookings, setAutoProcessBookings] = useState(false);
+  const [applyingPricing, setApplyingPricing] = useState(false);
   const [marketplacePricingEnabled, setMarketplacePricingEnabled] = useState(false);
   const [basePriceSource, setBasePriceSource] = useState<'hpp' | 'hargajual2'>('hargajual2');
   const [marketplaceFeeStrategies, setMarketplaceFeeStrategies] = useState<{
@@ -140,6 +194,68 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         setShippingLabelSort(settings.find((s: any) => s.setting === 'shipping_label_sort_method')?.value || 'NO_SORT');
         const tampilDetailScanValue = settings.find((s: any) => s.setting === SCAN_DETAIL_SETTING_KEY)?.value;
         setTampilDetailScan(tampilDetailScanValue === '1' || tampilDetailScanValue === 'true');
+
+        const val = (key: string): string | undefined => settings.find((s: any) => s.setting === key)?.value;
+
+        // General (tambahan paritas web)
+        setSafetyDays(val('safety_days') || '15');
+        setPosHideVariants(val('pos_hide_variants') === '1');
+        setPrinterWidth(val('printer:width') || '');
+        setPrinterHeight(val('printer:height') || '');
+        const sj4 = val('printer:surat_jalan_4_copy');
+        setSuratJalan4Copy(sj4 === undefined || sj4 === null ? null : isTrue(sj4));
+
+        // Resi & pencetakan
+        const mix = val('shipping_label_marketplace_mix');
+        setShippingLabelMix(mix === 'MIXED' ? 'MIXED' : 'SEPARATED');
+        setShopeeLast4Digits(isTrue(val('shopee_last_4_digits_resi_A6')));
+        setLimitPrintResiOnce(isTrue(val('limit_print_resi_once')));
+        setWajibPenjualanCetakResi(isTrue(val('wajib_penjualan_sebelum_cetak_resi')));
+        setResiFullProductName(val('resi_full_product_name') === 'true');
+        setResiAddressMode(val('resi_address_display_mode') === 'text' ? 'text' : 'image');
+        setResiUnboxingText(val('resi_unboxing_text') || DEFAULT_UNBOXING_TEXT);
+
+        // Sumber stok marketplace
+        const src = val('marketplace_stock_source');
+        if (src) setStockSource(src as StockSource);
+        const prio = val('marketplace_stock_priority');
+        if (prio) setStockPriority(prio as 'masterbarang' | 'warehouse');
+        const whIds = val('marketplace_stock_warehouses');
+        if (whIds) {
+          try {
+            const parsed = JSON.parse(whIds);
+            if (Array.isArray(parsed)) setStockWarehouseIds(parsed.map(Number));
+          } catch (e) {
+            setStockWarehouseIds([]);
+          }
+        }
+
+        // Auto pricing (berbasis HPP)
+        setPricingProfitPct(val('pricing_profit_percentage') || '');
+        setPricingMinProfit(val('pricing_min_profit') || '');
+        setPricingMaxProfit(val('pricing_max_profit') || '');
+        setPricingRoas(val('pricing_roas') || '');
+
+        // Sync saldo history Shopee
+        const saldoShopee = val('sync_saldohistory_shopee');
+        if (saldoShopee) {
+          const parsedDate = new Date(saldoShopee.replace(' ', 'T'));
+          setSyncSaldoHistShopee(isNaN(parsedDate.getTime()) ? null : parsedDate);
+        } else {
+          setSyncSaldoHistShopee(null);
+        }
+
+        // Marketplace: auto chat & booking
+        const chatInstantEnabled = val('auto_chat_instant_enabled');
+        if (chatInstantEnabled !== undefined) setAutoChatInstantEnabled(chatInstantEnabled !== '0');
+        const chatInstantTemplate = val('auto_chat_instant_template');
+        if (chatInstantTemplate !== undefined && chatInstantTemplate !== null) setAutoChatInstantTemplate(chatInstantTemplate);
+        setAutoChatCompletedEnabled(val('auto_chat_completed_enabled') === '1');
+        const chatCompletedTemplate = val('auto_chat_completed_template');
+        if (chatCompletedTemplate && chatCompletedTemplate.trim() !== '') setAutoChatCompletedTemplate(chatCompletedTemplate);
+        setAutoProcessBookings(val('auto_process_bookings') === '1');
+
+        setSettingsLoaded(true);
 
         // Load Auto Accept
         setAutoAcceptEnabled(settings.find((s: any) => s.setting === 'auto_accept_enabled')?.value === 'true');
@@ -230,6 +346,18 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         console.error('Error loading TikTok categories:', e);
       }
 
+      // Load daftar gudang (untuk Sumber Stok Marketplace)
+      try {
+        const whResult = await ApiService.get('/get/warehouse');
+        if (whResult?.status && Array.isArray(whResult.data)) {
+          setWarehouses(
+            whResult.data.map((w: any) => ({ id: Number(w.id), name: w.nama || w.name, type: w.type }))
+          );
+        }
+      } catch (e) {
+        console.error('Error loading warehouses:', e);
+      }
+
     } catch (error) {
       console.error('Error loading settings:', error);
       Alert.alert('Error', 'Failed to load settings');
@@ -238,7 +366,18 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
     }
   };
 
+  /** Kumpulan pengaturan penetapan harga marketplace (dipakai Simpan umum dan "Simpan & Terapkan"). */
+  const buildPricingStrategySettings = () => ({
+    marketplace_pricing_enabled: marketplacePricingEnabled ? 'true' : 'false',
+    marketplace_pricing_base_price: basePriceSource,
+    marketplace_fee_strategies: JSON.stringify(marketplaceFeeStrategies),
+  });
+
   const saveSettings = async () => {
+    if (!settingsLoaded) {
+      Alert.alert('Error', 'Pengaturan belum berhasil dimuat. Tutup layar ini lalu buka lagi sebelum menyimpan.');
+      return;
+    }
     try {
       setSaving(true);
 
@@ -282,27 +421,54 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       });
 
       // Marketplace Settings
-      settingsData.marketplace_pricing_enabled = marketplacePricingEnabled ? 'true' : 'false';
-      settingsData.marketplace_pricing_base_price = basePriceSource;
-      settingsData.marketplace_fee_strategies = JSON.stringify(marketplaceFeeStrategies);
+      Object.assign(settingsData, buildPricingStrategySettings());
       settingsData.tiktok_default_categories = JSON.stringify(selectedTiktokCategories);
 
-      const token = await import('../services/token').then(m => m.getTokenAuth());
-      const response = await fetch(`${API_BASE_URL}/settings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify(settingsData),
-      });
+      // General (tambahan paritas web)
+      settingsData.safety_days = safetyDays;
+      settingsData.pos_hide_variants = posHideVariants ? '1' : '0';
+      settingsData['printer:width'] = printerWidth;
+      settingsData['printer:height'] = printerHeight;
+      if (suratJalan4Copy !== null) settingsData['printer:surat_jalan_4_copy'] = suratJalan4Copy ? '1' : '0';
 
-      const result = await response.json();
+      // Resi & pencetakan
+      settingsData.shipping_label_marketplace_mix = shippingLabelMix;
+      settingsData.shopee_last_4_digits_resi_A6 = shopeeLast4Digits ? 'true' : 'false';
+      settingsData.limit_print_resi_once = limitPrintResiOnce ? 'true' : 'false';
+      settingsData.wajib_penjualan_sebelum_cetak_resi = wajibPenjualanCetakResi ? 'true' : 'false';
+      settingsData.resi_full_product_name = resiFullProductName ? 'true' : 'false';
+      settingsData.resi_address_display_mode = resiAddressMode;
+      settingsData.resi_unboxing_text = resiUnboxingText;
 
-      if (result.status) {
+      // Sumber stok marketplace
+      settingsData.marketplace_stock_source = stockSource;
+      settingsData.marketplace_stock_priority = stockPriority;
+      if (stockSource === 'specific_warehouses' || stockSource === 'both') {
+        settingsData.marketplace_stock_warehouses = JSON.stringify(stockWarehouseIds);
+      }
+
+      // Auto pricing (berbasis HPP)
+      settingsData.pricing_profit_percentage = pricingProfitPct;
+      settingsData.pricing_min_profit = pricingMinProfit;
+      settingsData.pricing_max_profit = pricingMaxProfit;
+      settingsData.pricing_roas = pricingRoas;
+
+      // Sync saldo history Shopee (undefined = tidak diubah, sama seperti web)
+      if (syncSaldoHistShopee) settingsData.sync_saldohistory_shopee = formatDateTime(syncSaldoHistShopee);
+
+      // Auto chat & booking
+      settingsData.auto_chat_instant_enabled = autoChatInstantEnabled ? '1' : '0';
+      settingsData.auto_chat_instant_template = autoChatInstantTemplate;
+      settingsData.auto_chat_completed_enabled = autoChatCompletedEnabled ? '1' : '0';
+      settingsData.auto_chat_completed_template = autoChatCompletedTemplate;
+      settingsData.auto_process_bookings = autoProcessBookings ? '1' : '0';
+
+      const result = await ApiService.post('/settings', settingsData);
+
+      if (result?.status) {
         Alert.alert('Success', 'Settings saved successfully!');
       } else {
-        Alert.alert('Error', 'Failed to save settings');
+        Alert.alert('Error', result?.reason || 'Failed to save settings');
       }
     } catch (error) {
       console.error('Error saving settings:', error);
@@ -336,47 +502,133 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
     }
   };
 
-  const handleSyncStock = async () => {
-    try {
-      Alert.alert('Sync Stock', 'This will sync stock to all marketplaces. Continue?', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sync',
-          onPress: async () => {
-            const response = await fetch(`${API_BASE_URL}/get/ecommerce/stock/sync`);
-            const result = await response.json();
-            if (result.status) {
-              Alert.alert('Success', 'Stock synced successfully!');
-            } else {
-              Alert.alert('Error', 'Failed to sync stock');
+  const toggleStockWarehouse = (id: number) => {
+    setStockWarehouseIds((prev) => (prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]));
+  };
+
+  /**
+   * Sync manual ke marketplace (paritas "Manual Sync Actions" di web). Jeda 1 jam antar sync
+   * dicatat lokal per perangkat, sama seperti web yang memakai localStorage.
+   */
+  const runManualSync = (
+    action: string,
+    title: string,
+    cooldownKey: string,
+    request: () => Promise<any>,
+    successMessage: string
+  ) => {
+    Alert.alert(title, 'Proses akan berjalan di background dan menyinkronkan ke semua marketplace. Lanjutkan?', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Sync',
+        onPress: async () => {
+          if (syncingAction) return;
+          try {
+            const last = Number(await AsyncStorage.getItem(cooldownKey)) || 0;
+            const remaining = last + SYNC_COOLDOWN_MS - Date.now();
+            if (remaining > 0) {
+              const mins = Math.floor(remaining / 60000);
+              const secs = Math.floor((remaining % 60000) / 1000);
+              Alert.alert('Mohon Tunggu', `Sync berikutnya bisa dijalankan ${mins}:${pad2(secs)} lagi.`);
+              return;
             }
-          },
+            setSyncingAction(action);
+            const result = await request();
+            if (result?.status) {
+              await AsyncStorage.setItem(cooldownKey, String(Date.now()));
+              Alert.alert('Sukses', result.message || successMessage);
+            } else {
+              Alert.alert('Error', result?.reason || result?.message || `Gagal memulai ${title.toLowerCase()}`);
+            }
+          } catch (error) {
+            Alert.alert('Error', `Terjadi kesalahan koneksi saat memulai ${title.toLowerCase()}`);
+          } finally {
+            setSyncingAction(null);
+          }
         },
-      ]);
+      },
+    ]);
+  };
+
+  const handleSyncStock = () =>
+    runManualSync(
+      'stock',
+      'Sync Stock',
+      LAST_SYNC_STOCK_KEY,
+      () => ApiService.get('/get/ecommerce/stock/sync'),
+      'Sync stock dimulai. Lihat progresnya di Laporan Sync.'
+    );
+
+  const handleSyncStockBundling = () =>
+    runManualSync(
+      'stock_bundling',
+      'Sync Stock Bundling',
+      LAST_SYNC_STOCK_KEY,
+      () => ApiService.post('/get/ecommerce/stock/sync/chunked', { type: 'bundling' }),
+      'Sync stock bundling dimulai di background.'
+    );
+
+  const handleSyncPrice = () =>
+    runManualSync(
+      'price',
+      'Sync Price',
+      LAST_SYNC_PRICE_KEY,
+      () => ApiService.get('/get/ecommerce/price/sync'),
+      'Proses sync price berjalan di background.'
+    );
+
+  const handleSyncPriceBundling = () =>
+    runManualSync(
+      'price_bundling',
+      'Sync Price Bundling',
+      LAST_SYNC_PRICE_KEY,
+      () => ApiService.get('/get/ecommerce/price/sync/bundling'),
+      'Sync price bundling dimulai di background.'
+    );
+
+  /** Paritas "Save & Apply Pricing Strategies" di web: simpan strategi lalu sync harga ke semua marketplace. */
+  const applyPricingStrategies = async () => {
+    if (applyingPricing) return;
+    setApplyingPricing(true);
+    let saved = false;
+    try {
+      const saveResult = await ApiService.post('/settings', buildPricingStrategySettings());
+      if (!saveResult?.status) throw new Error(saveResult?.reason || 'Gagal menyimpan strategi harga marketplace');
+      saved = true;
+      if (!marketplacePricingEnabled) {
+        Alert.alert('Sukses', 'Pengaturan harga marketplace disimpan.');
+        return;
+      }
+      const syncResult = await ApiService.get('/get/ecommerce/price/sync');
+      if (!syncResult?.status) throw new Error(syncResult?.reason || 'Gagal menyinkronkan harga ke marketplace');
+      Alert.alert('Sukses', 'Strategi harga disimpan dan sync harga ke marketplace dimulai.');
     } catch (error) {
-      Alert.alert('Error', 'Failed to sync stock');
+      const message = error instanceof Error ? error.message : 'Terjadi kesalahan';
+      Alert.alert(
+        saved ? 'Tersimpan, sync gagal' : 'Error',
+        saved ? `Strategi harga sudah tersimpan, tetapi sync gagal:\n\n${message}\n\nCoba Sync Price dari tab Online.` : message
+      );
+    } finally {
+      setApplyingPricing(false);
     }
   };
 
-  const handleSyncPrice = async () => {
-    try {
-      Alert.alert('Sync Price', 'This will sync prices to all marketplaces. Continue?', [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sync',
-          onPress: async () => {
-            const response = await fetch(`${API_BASE_URL}/get/ecommerce/price/sync`);
-            const result = await response.json();
-            if (result.status) {
-              Alert.alert('Success', 'Prices synced successfully!');
-            } else {
-              Alert.alert('Error', 'Failed to sync prices');
-            }
-          },
-        },
-      ]);
-    } catch (error) {
-      Alert.alert('Error', 'Failed to sync prices');
+  const onSaldoPickerChange = (_event: any, selected?: Date) => {
+    const mode = saldoPickerMode;
+    setSaldoPickerMode(null);
+    if (!selected) return;
+    if (mode === 'date') {
+      const base = syncSaldoHistShopee || new Date();
+      const next = new Date(selected);
+      next.setHours(base.getHours(), base.getMinutes(), 0, 0);
+      setSyncSaldoHistShopee(next);
+      // Lanjut pilih jam setelah tanggal (picker Android tidak mendukung mode datetime)
+      setTimeout(() => setSaldoPickerMode('time'), 300);
+    } else if (mode === 'time') {
+      const base = syncSaldoHistShopee || new Date();
+      const next = new Date(base);
+      next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+      setSyncSaldoHistShopee(next);
     }
   };
 
@@ -448,6 +700,41 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
                 Alert.alert('Warning', 'PKP cannot be deactivated once enabled');
               }
             }}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+      </View>
+
+      {/* Stock Forecast */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Stock Forecast</Text>
+        <Text style={styles.settingHint}>
+          Atur berapa hari rata-rata penjualan yang dijadikan Stok Pengaman (Buffer). Nilai ini memengaruhi rekomendasi
+          jumlah pesanan pada menu Stock Forecast.
+        </Text>
+        <TextInput
+          style={[styles.input, { marginTop: 12, marginBottom: 0 }]}
+          placeholder="Buffer Stok Pengaman (Hari)"
+          placeholderTextColor="#999"
+          value={safetyDays}
+          onChangeText={(t) => setSafetyDays(t.replace(/[^0-9]/g, ''))}
+          keyboardType="number-pad"
+        />
+      </View>
+
+      {/* Sembunyikan Variant di POS Kasir */}
+      <View style={styles.card}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.cardTitle}>Sembunyikan Variant di POS Kasir</Text>
+            <Text style={styles.settingHint}>
+              Grid produk POS Kasir hanya menampilkan produk standalone dan bundling. Variant dari masterbarang tidak
+              ditampilkan di grid. Berlaku di semua device.
+            </Text>
+          </View>
+          <Switch
+            value={posHideVariants}
+            onValueChange={setPosHideVariants}
             trackColor={{ false: '#ddd', true: '#f59e0b' }}
           />
         </View>
@@ -557,6 +844,43 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             value={namaBank}
             onChangeText={setNamaBank}
           />
+          <View style={styles.feeInputRow}>
+            <View style={styles.feeInputContainer}>
+              <Text style={styles.feeLabel}>Lebar kertas (mm)</Text>
+              <TextInput
+                style={styles.feeInput}
+                placeholder="Width"
+                placeholderTextColor="#999"
+                value={printerWidth}
+                onChangeText={setPrinterWidth}
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={styles.feeInputContainer}>
+              <Text style={styles.feeLabel}>Tinggi kertas (mm)</Text>
+              <TextInput
+                style={styles.feeInput}
+                placeholder="Height"
+                placeholderTextColor="#999"
+                value={printerHeight}
+                onChangeText={setPrinterHeight}
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+          <View style={[styles.settingRow, { marginTop: 8 }]}>
+            <View style={styles.settingLeft}>
+              <Text style={styles.settingLabel}>Cetak Surat Jalan 4 Copy (2 Lembar A4)</Text>
+              <Text style={styles.settingHint}>
+                Jika aktif, cetak Surat Jalan mencetak 4 copy (2 lembar A4). Jika mati (default), hanya 1 copy ukuran 1/2 A4.
+              </Text>
+            </View>
+            <Switch
+              value={suratJalan4Copy === true}
+              onValueChange={setSuratJalan4Copy}
+              trackColor={{ false: '#ddd', true: '#f59e0b' }}
+            />
+          </View>
         </View>
       )}
     </ScrollView>
@@ -589,14 +913,171 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             trackColor={{ false: '#ddd', true: '#f59e0b' }}
           />
         </View>
-        <TouchableOpacity style={styles.syncButton} onPress={handleSyncStock}>
-          <Ionicons name="sync" size={20} color="#fff" />
-          <Text style={styles.syncButtonText}>Sync Stock Now</Text>
+        <Text style={[styles.platformLabel, { marginTop: 12 }]}>Manual Sync Actions</Text>
+        {[
+          { key: 'stock', label: 'Sync Stock Now', onPress: handleSyncStock },
+          { key: 'stock_bundling', label: 'Sync Stock Bundling', onPress: handleSyncStockBundling },
+          { key: 'price', label: 'Sync Price Now', onPress: handleSyncPrice },
+          { key: 'price_bundling', label: 'Sync Price Bundling', onPress: handleSyncPriceBundling },
+        ].map((action) => (
+          <TouchableOpacity
+            key={action.key}
+            style={[styles.syncButton, syncingAction !== null && styles.syncButtonDisabled]}
+            onPress={action.onPress}
+            disabled={syncingAction !== null}
+          >
+            {syncingAction === action.key ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Ionicons name="sync" size={20} color="#fff" />
+            )}
+            <Text style={styles.syncButtonText}>{action.label}</Text>
+          </TouchableOpacity>
+        ))}
+        <TouchableOpacity style={styles.outlineButton} onPress={() => setShowSyncReports(true)}>
+          <Ionicons name="document-text-outline" size={20} color="#d97706" />
+          <Text style={styles.outlineButtonText}>Lihat Laporan Sync</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.syncButton} onPress={handleSyncPrice}>
-          <Ionicons name="sync" size={20} color="#fff" />
-          <Text style={styles.syncButtonText}>Sync Price Now</Text>
-        </TouchableOpacity>
+      </View>
+
+      {/* Sumber Stok Marketplace */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Sumber Stok Marketplace</Text>
+        <Text style={styles.settingHint}>Pilih sumber data stok yang digunakan untuk sinkronisasi stok ke marketplace.</Text>
+        <View style={styles.radioGroup}>
+          {[
+            { value: 'masterbarang', label: 'Masterbarang' },
+            { value: 'warehouse', label: 'Akumulasi Gudang' },
+            { value: 'specific_warehouses', label: 'Gudang Spesifik' },
+            { value: 'both', label: 'Kombinasi' },
+          ].map((option) => (
+            <TouchableOpacity
+              key={option.value}
+              style={styles.radioOption}
+              onPress={() => setStockSource(option.value as StockSource)}
+            >
+              <View style={styles.radio}>{stockSource === option.value && <View style={styles.radioSelected} />}</View>
+              <Text style={styles.radioLabel}>{option.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {(stockSource === 'specific_warehouses' || stockSource === 'both') && (
+          <View style={{ marginTop: 8 }}>
+            <Text style={styles.platformLabel}>Pilih Gudang</Text>
+            {warehouses.length === 0 ? (
+              <Text style={styles.settingHint}>Tidak ada gudang tersedia</Text>
+            ) : (
+              warehouses.map((wh) => (
+                <TouchableOpacity key={wh.id} style={styles.categoryItem} onPress={() => toggleStockWarehouse(wh.id)}>
+                  <Text style={styles.categoryText}>
+                    {wh.name} {wh.type ? `(${wh.type})` : ''}
+                  </Text>
+                  <Ionicons
+                    name={stockWarehouseIds.includes(wh.id) ? 'checkbox' : 'square-outline'}
+                    size={24}
+                    color={stockWarehouseIds.includes(wh.id) ? '#f59e0b' : '#999'}
+                  />
+                </TouchableOpacity>
+              ))
+            )}
+          </View>
+        )}
+        {stockSource === 'both' && (
+          <View style={styles.infoBox}>
+            <Text style={styles.infoTitle}>Mode Akumulasi Aktif</Text>
+            <Text style={styles.infoText}>
+              Stok marketplace = stok Master Barang + stok Gudang (semua gudang dijumlahkan).
+            </Text>
+            <Text style={[styles.infoTitle, { marginTop: 8 }]}>Prioritas Pengurangan Stok (saat pesanan masuk)</Text>
+            <Text style={styles.infoText}>
+              Jika stok sumber prioritas tidak cukup, pesanan akan gagal — tidak dicampur antar sumber.
+            </Text>
+            {[
+              { value: 'masterbarang', label: 'Kurangi Master Barang terlebih dahulu' },
+              { value: 'warehouse', label: 'Kurangi Gudang terlebih dahulu' },
+            ].map((option) => (
+              <TouchableOpacity
+                key={option.value}
+                style={styles.radioOption}
+                onPress={() => setStockPriority(option.value as 'masterbarang' | 'warehouse')}
+              >
+                <View style={styles.radio}>{stockPriority === option.value && <View style={styles.radioSelected} />}</View>
+                <Text style={styles.radioLabel}>{option.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+      </View>
+
+      {/* Auto Pricing Formula */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Auto Pricing Formula (HPP Based)</Text>
+        <Text style={styles.settingHint}>
+          Pembentukan harga jual dinamis berdasarkan HPP. P = (HPP + Profit + 1.250) / (0.78 - AdFraction). Kosongkan jika
+          tidak dipakai.
+        </Text>
+        <View style={{ marginTop: 12 }}>
+          <TextInput
+            style={styles.input}
+            placeholder="% Profit (contoh: 10 untuk 10%)"
+            placeholderTextColor="#999"
+            value={pricingProfitPct}
+            onChangeText={setPricingProfitPct}
+            keyboardType="numeric"
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Min Profit (Rp)"
+            placeholderTextColor="#999"
+            value={pricingMinProfit}
+            onChangeText={setPricingMinProfit}
+            keyboardType="numeric"
+          />
+          <TextInput
+            style={styles.input}
+            placeholder="Max Profit (Rp) - Opsional"
+            placeholderTextColor="#999"
+            value={pricingMaxProfit}
+            onChangeText={setPricingMaxProfit}
+            keyboardType="numeric"
+          />
+          <TextInput
+            style={[styles.input, { marginBottom: 0 }]}
+            placeholder="ROAS"
+            placeholderTextColor="#999"
+            value={pricingRoas}
+            onChangeText={setPricingRoas}
+            keyboardType="numeric"
+          />
+        </View>
+      </View>
+
+      {/* Sync Saldo History Shopee */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Sync Saldo History Shopee (Mulai Dari)</Text>
+        <View style={styles.inputRow}>
+          <TouchableOpacity
+            style={[styles.input, styles.flexInput, { justifyContent: 'center' }]}
+            onPress={() => setSaldoPickerMode('date')}
+          >
+            <Text style={{ color: syncSaldoHistShopee ? '#333' : '#999', fontSize: 14 }}>
+              {syncSaldoHistShopee ? formatDateTime(syncSaldoHistShopee) : 'Pilih tanggal & jam'}
+            </Text>
+          </TouchableOpacity>
+          {syncSaldoHistShopee && (
+            <TouchableOpacity style={styles.addButton} onPress={() => setSyncSaldoHistShopee(null)}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+          )}
+        </View>
+        {saldoPickerMode && (
+          <AppDateTimePicker
+            value={syncSaldoHistShopee || new Date()}
+            mode={saldoPickerMode}
+            is24Hour
+            onChange={onSaldoPickerChange}
+          />
+        )}
       </View>
 
       {/* Detail Barang Scan Out & Packing */}
@@ -639,6 +1120,126 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             </TouchableOpacity>
           ))}
         </View>
+      </View>
+
+      {/* Urutan Marketplace pada Label */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Urutan Marketplace</Text>
+        <Text style={styles.settingHint}>
+          Pisah per marketplace (TikTok sendiri, Shopee sendiri) atau campur semua bersama.
+        </Text>
+        <View style={styles.radioGroup}>
+          {[
+            { value: 'SEPARATED', label: 'Pisah' },
+            { value: 'MIXED', label: 'Campur' },
+          ].map((option) => (
+            <TouchableOpacity
+              key={option.value}
+              style={styles.radioOption}
+              onPress={() => setShippingLabelMix(option.value as 'SEPARATED' | 'MIXED')}
+            >
+              <View style={styles.radio}>{shippingLabelMix === option.value && <View style={styles.radioSelected} />}</View>
+              <Text style={styles.radioLabel}>{option.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      {/* Pengaturan Resi & Pencetakan */}
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>Pengaturan Resi & Pencetakan</Text>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.settingLabel}>Cetak 4 Digit Terakhir Resi Shopee</Text>
+            <Text style={styles.settingHint}>
+              Tampilkan 4 digit terakhir nomor resi Shopee berukuran besar di tengah label A6 agar mudah dibaca di CCTV.
+            </Text>
+          </View>
+          <Switch
+            value={shopeeLast4Digits}
+            onValueChange={setShopeeLast4Digits}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.settingLabel}>Batas Print Resi 1x</Text>
+            <Text style={styles.settingHint}>
+              Cetak resi/label hanya bisa 1 kali per pesanan. Pesanan yang sudah dicetak tidak bisa dicetak ulang.
+            </Text>
+          </View>
+          <Switch
+            value={limitPrintResiOnce}
+            onValueChange={setLimitPrintResiOnce}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.settingLabel}>Wajib Buat Penjualan Sebelum Cetak Resi</Text>
+            <Text style={styles.settingHint}>
+              Resi di menu Pesanan hanya bisa dicetak untuk pesanan yang sudah dibuatkan penjualan. Default: nonaktif.
+            </Text>
+          </View>
+          <Switch
+            value={wajibPenjualanCetakResi}
+            onValueChange={setWajibPenjualanCetakResi}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.settingLabel}>Nama Produk Full pada Resi A6 (TikTok & Shopee)</Text>
+            <Text style={styles.settingHint}>
+              Nama produk ditampilkan penuh (1 baris penuh, Variant/SKU di bawahnya). Cocok untuk nama produk yang sangat
+              panjang.
+            </Text>
+          </View>
+          <Switch
+            value={resiFullProductName}
+            onValueChange={setResiFullProductName}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+
+        <Text style={[styles.settingLabel, { marginTop: 12 }]}>Tampilan Alamat Penerima pada Resi Shopee</Text>
+        <Text style={styles.settingHint}>
+          "Teks (Disensor)" mencetak alamat sebagai teks dari Shopee (sebagian tersamar). "Gambar dari Shopee" mencetak
+          gambar alamat asli dari Shopee, tetap dapat tersamar sebagian karena kebijakan Shopee.
+        </Text>
+        <View style={styles.radioGroup}>
+          {[
+            { value: 'text', label: 'Teks (Disensor)' },
+            { value: 'image', label: 'Gambar dari Shopee' },
+          ].map((option) => (
+            <TouchableOpacity
+              key={option.value}
+              style={styles.radioOption}
+              onPress={() => setResiAddressMode(option.value as 'text' | 'image')}
+            >
+              <View style={styles.radio}>{resiAddressMode === option.value && <View style={styles.radioSelected} />}</View>
+              <Text style={styles.radioLabel}>{option.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <Text style={[styles.settingLabel, { marginTop: 12 }]}>Teks Header Resi A6 (Unboxing)</Text>
+        <Text style={styles.settingHint}>
+          Muncul di bagian atas label pengiriman A6. Maksimal 70 karakter ({resiUnboxingText.length}/70).
+        </Text>
+        <TextInput
+          style={[styles.input, { marginTop: 8, marginBottom: 8 }]}
+          placeholder={DEFAULT_UNBOXING_TEXT}
+          placeholderTextColor="#999"
+          value={resiUnboxingText}
+          onChangeText={(t) => setResiUnboxingText(t.slice(0, 70))}
+          maxLength={70}
+        />
+        {resiUnboxingText !== DEFAULT_UNBOXING_TEXT && (
+          <TouchableOpacity onPress={() => setResiUnboxingText(DEFAULT_UNBOXING_TEXT)}>
+            <Text style={styles.linkText}>Reset ke teks bawaan</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Penerbitan Penjualan */}
@@ -824,7 +1425,69 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   );
 
   const renderMarketplaceTab = () => (
-    <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
+    <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      {/* Auto-Chat Pesanan Instant & Sameday (Shopee) */}
+      <View style={styles.card}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.cardTitle}>⚡ Auto-Chat Pesanan Instant & Sameday (Shopee)</Text>
+            <Text style={styles.settingHint}>
+              Kirim pesan otomatis ke pembeli saat pesanan baru masuk dengan kurir SPX Instant, Instant Prioritas, atau
+              Sameday agar pembeli tidak membatalkan pesanan.
+            </Text>
+          </View>
+          <Switch
+            value={autoChatInstantEnabled}
+            onValueChange={setAutoChatInstantEnabled}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+        <Text style={[styles.settingLabel, { marginTop: 8, marginBottom: 6 }]}>Template Pesan</Text>
+        <TextInput
+          style={[styles.input, styles.textArea, !autoChatInstantEnabled && styles.inputDisabled]}
+          value={autoChatInstantTemplate}
+          onChangeText={setAutoChatInstantTemplate}
+          placeholder={DEFAULT_AUTO_CHAT_INSTANT}
+          placeholderTextColor="#999"
+          editable={autoChatInstantEnabled}
+          multiline
+        />
+        <Text style={styles.settingHint}>
+          Variabel: {'{buyer_username}'} (nama pembeli), {'{order_sn}'} (nomor pesanan), {'{kurir}'} (nama kurir).
+        </Text>
+      </View>
+
+      {/* Auto-Chat Pesanan Selesai (Shopee) */}
+      <View style={styles.card}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.cardTitle}>🎉 Auto-Chat Pesanan Selesai (Shopee)</Text>
+            <Text style={styles.settingHint}>
+              Kirim pesan terima kasih & permintaan ulasan otomatis ke pembeli saat pesanan Shopee selesai. Hanya aktif
+              untuk toko Shopee yang sudah diintegrasikan Seller Chat-nya.
+            </Text>
+          </View>
+          <Switch
+            value={autoChatCompletedEnabled}
+            onValueChange={setAutoChatCompletedEnabled}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+        <Text style={[styles.settingLabel, { marginTop: 8, marginBottom: 6 }]}>Template Pesan</Text>
+        <TextInput
+          style={[styles.input, styles.textArea, !autoChatCompletedEnabled && styles.inputDisabled]}
+          value={autoChatCompletedTemplate}
+          onChangeText={setAutoChatCompletedTemplate}
+          placeholder={DEFAULT_AUTO_CHAT_COMPLETED}
+          placeholderTextColor="#999"
+          editable={autoChatCompletedEnabled}
+          multiline
+        />
+        <Text style={styles.settingHint}>
+          Variabel: {'{buyer_username}'} (nama pembeli), {'{order_sn}'} (nomor pesanan).
+        </Text>
+      </View>
+
       {/* Marketplace Pricing */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Marketplace Pricing Strategies</Text>
@@ -917,7 +1580,40 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
               ))}
             </View>
           )}
+
+          <View style={styles.infoBox}>
+            <Text style={styles.infoTitle}>Contoh Perhitungan Fee</Text>
+            <Text style={styles.infoText}>
+              Total fee produk = (Harga × Qty × Percentage fee) + (Fixed fee × Qty). Contoh 2 unit @ Rp 50.000 dengan 2,5% +
+              Rp 2.000/unit: ((50.000 × 2) × 2,5%) + (2.000 × 2) = Rp 2.500 + Rp 4.000 = Rp 6.500
+            </Text>
+          </View>
         </>
+      )}
+
+      {!marketplacePricingEnabled && (
+        <View style={styles.infoBox}>
+          <Text style={styles.infoTitle}>Default Pricing Mode</Text>
+          <Text style={styles.infoText}>
+            Semua marketplace (SHOPEE, TOKOPEDIA, LAZADA, TIKTOK) memakai Harga Jual 2 standar tanpa penyesuaian.
+          </Text>
+        </View>
+      )}
+
+      <TouchableOpacity
+        style={[styles.syncButton, { marginTop: 0, marginBottom: 12 }, applyingPricing && styles.syncButtonDisabled]}
+        onPress={applyPricingStrategies}
+        disabled={applyingPricing}
+      >
+        {applyingPricing ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="pricetag" size={20} color="#fff" />}
+        <Text style={styles.syncButtonText}>
+          {marketplacePricingEnabled ? 'Simpan & Terapkan Strategi Harga' : 'Simpan Pengaturan Harga'}
+        </Text>
+      </TouchableOpacity>
+      {marketplacePricingEnabled && (
+        <Text style={[styles.settingHint, { marginBottom: 12 }]}>
+          Menyimpan strategi harga lalu otomatis memperbarui harga semua produk di marketplace yang terhubung.
+        </Text>
       )}
 
       {/* TikTok Categories */}
@@ -950,6 +1646,25 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           </ScrollView>
         </View>
       )}
+
+      {/* Auto Process Bookings */}
+      <View style={styles.card}>
+        <View style={styles.settingRow}>
+          <View style={styles.settingLeft}>
+            <Text style={styles.cardTitle}>Auto Process Bookings</Text>
+            <Text style={styles.settingHint}>
+              {autoProcessBookings
+                ? 'Pesanan booking akan diproses otomatis oleh sistem.'
+                : 'Pesanan booking dilewati (perlu diproses manual).'}
+            </Text>
+          </View>
+          <Switch
+            value={autoProcessBookings}
+            onValueChange={setAutoProcessBookings}
+            trackColor={{ false: '#ddd', true: '#f59e0b' }}
+          />
+        </View>
+      </View>
     </ScrollView>
   );
 
@@ -970,13 +1685,20 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>
         <Text style={styles.headerText}>Settings</Text>
-        <TouchableOpacity style={styles.saveButton} onPress={saveSettings} disabled={saving}>
-          {saving ? (
-            <ActivityIndicator size="small" color="white" />
-          ) : (
-            <Ionicons name="checkmark" size={24} color="white" />
-          )}
-        </TouchableOpacity>
+        {activeTab === 'SECURITY' ? (
+          // Tab Keamanan menyimpan sendiri (PIN & toggle), tombol simpan umum tidak berlaku
+          <View style={styles.saveButton}>
+            <View style={{ width: 24, height: 24 }} />
+          </View>
+        ) : (
+          <TouchableOpacity style={styles.saveButton} onPress={saveSettings} disabled={saving}>
+            {saving ? (
+              <ActivityIndicator size="small" color="white" />
+            ) : (
+              <Ionicons name="checkmark" size={24} color="white" />
+            )}
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Tabs */}
@@ -984,6 +1706,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         {renderTabButton('GENERAL', 'General', 'settings-outline')}
         {renderTabButton('ONLINE', 'Online', 'cloud-outline')}
         {renderTabButton('MARKETPLACE', 'Marketplace', 'storefront-outline')}
+        {renderTabButton('SECURITY', 'Keamanan', 'shield-checkmark-outline')}
       </View>
 
       {/* Tab Content */}
@@ -991,7 +1714,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         {activeTab === 'GENERAL' && renderGeneralTab()}
         {activeTab === 'ONLINE' && renderOnlineTab()}
         {activeTab === 'MARKETPLACE' && renderMarketplaceTab()}
+        {activeTab === 'SECURITY' && <SecurityTab />}
       </View>
+
+      <SyncReportsModal visible={showSyncReports} onClose={() => setShowSyncReports(false)} />
 
       {/* Update Modal */}
       {/* <UpdateModal
@@ -1044,15 +1770,15 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: 8,
     borderRadius: 8,
-    gap: 6,
+    gap: 2,
   },
   tabButtonActive: { backgroundColor: '#FEF3C7' },
-  tabButtonText: { fontSize: 12, color: '#999', fontWeight: '600' },
+  tabButtonText: { fontSize: 11, color: '#999', fontWeight: '600' },
   tabButtonTextActive: { color: '#f59e0b' },
   contentContainer: { flex: 1, marginTop: 20 },
   tabContent: { flex: 1, paddingHorizontal: 20 },
@@ -1116,6 +1842,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   syncButtonText: { color: 'white', fontWeight: '600', fontSize: 14 },
+  syncButtonDisabled: { opacity: 0.5 },
+  outlineButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 8,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+  },
+  outlineButtonText: { color: '#d97706', fontWeight: '600', fontSize: 14 },
+  inputDisabled: { opacity: 0.5 },
+  linkText: { color: '#d97706', fontSize: 13, fontWeight: '600' },
+  infoBox: { backgroundColor: '#eff6ff', borderRadius: 8, padding: 12, marginTop: 12, marginBottom: 12, borderWidth: 1, borderColor: '#bfdbfe' },
+  infoTitle: { fontSize: 13, fontWeight: 'bold', color: '#1e40af' },
+  infoText: { fontSize: 12, color: '#3b82f6', marginTop: 4 },
   inputRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
   flexInput: { flex: 1, marginBottom: 0 },
   addButton: {
