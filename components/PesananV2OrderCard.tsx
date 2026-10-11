@@ -379,10 +379,17 @@ export default function PesananV2OrderCard({
               <View style={[styles.platformBadge, { backgroundColor: platformStyle.bg, borderColor: platformStyle.border }]}>
                  <Text style={[styles.platformText, { color: platformStyle.color }]}>{order.platform}</Text>
               </View>
+              {/* Standard by Booking = booking Shopee yang sudah punya nomor pesanan (id_online beda dari kode booking); selain itu Kilat murni */}
               {order.isBookingOrder && (
-                  <View style={[styles.platformBadge, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5', marginLeft: 6 }]}>
-                      <Text style={[styles.platformText, { color: '#DC2626' }]}>KILAT</Text>
-                  </View>
+                  order.booking_sn && order.id_online && String(order.id_online) !== String(order.booking_sn) ? (
+                    <View style={[styles.platformBadge, { backgroundColor: '#DBEAFE', borderColor: '#93C5FD', marginLeft: 6 }]}>
+                        <Text style={[styles.platformText, { color: '#1D4ED8' }]}>STD BY BOOKING</Text>
+                    </View>
+                  ) : (
+                    <View style={[styles.platformBadge, { backgroundColor: '#FEE2E2', borderColor: '#FCA5A5', marginLeft: 6 }]}>
+                        <Text style={[styles.platformText, { color: '#DC2626' }]}>KILAT</Text>
+                    </View>
+                  )
               )}
             </View>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
