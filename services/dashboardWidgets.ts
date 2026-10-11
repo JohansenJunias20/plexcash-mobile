@@ -15,7 +15,7 @@ export interface CatalogItem {
   description: string;
   group: 'bawaan' | 'monitoring';
   platforms: ('web' | 'mobile')[];
-  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan';
+  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
   settings?: WidgetSetting[];
 }
 
@@ -34,8 +34,9 @@ export interface BucketData {
 
 export interface WidgetData {
   widget: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
   total: number;
+  preview?: { key: string; label: string; items: { title: string; value: string }[] }[] | null;
   buckets: BucketData[];
   info: string | null;
   meta: { tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number } | null;
@@ -44,7 +45,7 @@ export interface WidgetData {
 export interface WidgetDetail {
   widget: string;
   title: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
   bucket: string;
   total: number;
   truncated: boolean;

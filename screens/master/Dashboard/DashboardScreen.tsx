@@ -34,6 +34,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   chat_belum_dibalas: { color: '#E11D48', icon: 'chatbubble-ellipses-outline' },
   absensi_telat_pulang: { color: '#9333EA', icon: 'time-outline' },
   pesanan_belum_dicetak: { color: '#EA580C', icon: 'document-outline' },
+  produk_winning: { color: '#16A34A', icon: 'trophy-outline' },
   resi_dicetak_hari_ini: { color: '#4F46E5', icon: 'receipt-outline' },
 };
 
@@ -249,6 +250,26 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
       ) : error ? (
         <Text style={styles.errText}>{error}</Text>
       ) : (
+        data?.preview ? (
+          <View style={{ marginTop: 6 }}>
+            {data.preview.map((g) => (
+              <View key={g.key} style={{ marginBottom: 6 }}>
+                <TouchableOpacity disabled={g.items.length === 0} onPress={() => onOpen(g.key, g.label)}>
+                  <Text style={[styles.rankHead, { color: accent.color }]} numberOfLines={1}>{g.label}{g.items.length > 0 ? ' ›' : ''}</Text>
+                </TouchableOpacity>
+                {g.items.length === 0 ? (
+                  <Text style={styles.rankEmpty}>Belum ada data yang cukup</Text>
+                ) : g.items.map((it, i) => (
+                  <View key={i} style={styles.rankRow}>
+                    <Text style={[styles.rankTitle, i === 0 && { fontWeight: '800' }]} numberOfLines={1}>{i + 1}. {it.title}</Text>
+                    <Text style={[styles.rankValue, { color: accent.color }]}>{it.value}</Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+            {notes.length > 0 && <Text style={styles.noteText}>{notes.join(' · ')}</Text>}
+          </View>
+        ) : (
         <>
           <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')}>
             <Text style={[styles.bigNumber, { color: total > 0 ? accent.color : '#9CA3AF' }]}>{total.toLocaleString('id-ID')}</Text>
@@ -275,6 +296,7 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           </View>
           {notes.length > 0 && <Text style={styles.noteText}>{notes.join(' · ')}</Text>}
         </>
+        )
       )}
     </View>
   );
@@ -435,6 +457,11 @@ const styles = StyleSheet.create({
   cardTitle: { flex: 1, fontSize: 12, fontWeight: '800', color: '#111827' },
   bigNumber: { fontSize: 26, fontWeight: '900', marginTop: 6 },
   bucketList: { marginTop: 6, gap: 4 },
+  rankHead: { fontSize: 10, fontWeight: '800', letterSpacing: 0.3, textTransform: 'uppercase' },
+  rankEmpty: { fontSize: 11, color: '#9CA3AF', marginTop: 2 },
+  rankRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginTop: 2 },
+  rankTitle: { flex: 1, fontSize: 11, color: '#374151' },
+  rankValue: { fontSize: 11, fontWeight: '800' },
   bucketRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, gap: 6 },
   bucketLabel: { flexShrink: 1, fontSize: 11, fontWeight: '600' },
   bucketCount: { fontSize: 12, fontWeight: '800' },

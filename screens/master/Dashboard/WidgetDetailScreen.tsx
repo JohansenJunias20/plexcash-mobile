@@ -74,6 +74,23 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
   );
 }
 
+function WinningCard({ row }: { row: any }) {
+  const menipis = row.sisa_hari !== null && row.sisa_hari < 14;
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>#{row.peringkat} {row.nama}</Text>
+        <Text style={[styles.marginBadge, { color: '#16A34A', backgroundColor: '#16A34A18' }]}>{Number(row.kecepatan).toLocaleString('id-ID')}/hari</Text>
+      </View>
+      <Text style={styles.returLine}>{row.bucket === 'bulan' ? 'Per bulan' : 'Sepanjang waktu'} · SKU {row.sku || '-'}</Text>
+      <Text style={styles.returLine}>Terjual {Number(row.terjual).toLocaleString('id-ID')} dalam {row.hari_tersedia} hari stok tersedia (dari {row.hari_periode} hari)</Text>
+      <Text style={[styles.returLine, menipis && { color: '#DC2626', fontWeight: '700' }]}>
+        Stok {Number(row.stok_sekarang).toLocaleString('id-ID')} · {row.sisa_hari === null ? '-' : row.sisa_hari === 0 ? 'Habis' : `perkiraan habis ${row.sisa_hari} hari${menipis ? ' · segera order' : ''}`}
+      </Text>
+    </View>
+  );
+}
+
 function KaryawanCard({ row }: { row: any }) {
   const color = row.menit_telat > 0 ? '#DC2626' : '#D97706';
   return (
@@ -219,6 +236,7 @@ export default function WidgetDetailScreen() {
   );
 
   const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} />;
@@ -263,7 +281,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rows}
-          keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
+          keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || it.id || ''}-${it.bucket || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
