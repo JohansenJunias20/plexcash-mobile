@@ -17,7 +17,11 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ApiService from '../../../services/api';
 import KaryawanWajahPanel from './KaryawanWajahPanel';
+import KaryawanBonusPanel from './KaryawanBonusPanel';
+import KaryawanKehadiranPanel from './KaryawanKehadiranPanel';
+import KaryawanJadwalSalinModal from './KaryawanJadwalSalinModal';
 import AbsensiAturanTab from '../../transaksi/absensi/AbsensiAturanTab';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import type { AppStackParamList } from '../../../navigation/RootNavigator';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'KaryawanEdit'>;
@@ -27,11 +31,46 @@ interface ScheduleDay {
   keluar: string;
 }
 
+type TabKey = 'karyawan' | 'gaji' | 'penalty' | 'bonus' | 'jadwal' | 'kehadiran' | 'aturan' | 'pin' | 'wajah';
+
+const TABS: { key: TabKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+  { key: 'karyawan', label: 'Data', icon: 'person-outline' },
+  { key: 'jadwal', label: 'Jadwal', icon: 'calendar-outline' },
+  { key: 'gaji', label: 'Gaji', icon: 'cash-outline' },
+  { key: 'penalty', label: 'Denda', icon: 'warning-outline' },
+  { key: 'bonus', label: 'Bonus', icon: 'gift-outline' },
+  { key: 'kehadiran', label: 'Aturan Kehadiran', icon: 'checkmark-done-outline' },
+  { key: 'aturan', label: 'Aturan Pulang', icon: 'exit-outline' },
+  { key: 'pin', label: 'PIN', icon: 'lock-closed-outline' },
+  { key: 'wajah', label: 'Foto Wajah', icon: 'happy-outline' },
+];
+
+const DAYS = ['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'] as const;
+type DayKey = (typeof DAYS)[number];
+const DAY_LABEL: Record<DayKey, string> = { senin: 'Senin', selasa: 'Selasa', rabu: 'Rabu', kamis: 'Kamis', jumat: 'Jumat', sabtu: 'Sabtu', minggu: 'Minggu' };
+const DAY_DEFAULT: ScheduleDay = { masuk: '08:00', keluar: '17:00' };
+const DAY_OFF: ScheduleDay = { masuk: '', keluar: '' };
+
+// Sama dengan website: Senin-Jumat 08:00-17:00, Sabtu & Minggu libur
+const defaultJadwal = (): Record<DayKey, ScheduleDay> => ({
+  senin: { ...DAY_DEFAULT },
+  selasa: { ...DAY_DEFAULT },
+  rabu: { ...DAY_DEFAULT },
+  kamis: { ...DAY_DEFAULT },
+  jumat: { ...DAY_DEFAULT },
+  sabtu: { ...DAY_OFF },
+  minggu: { ...DAY_OFF },
+});
+
+const toHHmm = (v: any): string => (typeof v === 'string' && v.length >= 5 ? v.slice(0, 5) : '');
+
 export default function KaryawanEditScreen({ route, navigation }: Props): React.JSX.Element {
   const id = route.params?.id;
   const isNew = !id;
+  const { begin, isCurrent } = useRequestGuard();
 
-  const [activeTab, setActiveTab] = useState<'karyawan' | 'gaji' | 'penalty' | 'jadwal' | 'aturan' | 'pin' | 'wajah'>('karyawan');
+  const [activeTab, setActiveTab] = useState<TabKey>(route.params?.tab && TABS.some((t) => t.key === route.params?.tab) ? (route.params.tab as TabKey) : 'karyawan');
+  const [salinOpen, setSalinOpen] = useState(false);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
 
@@ -47,9 +86,9 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
   const [gajiBulanan, setGajiBulanan] = useState('');
 
   // Penalty form
-  const [penaltyPerMenit, setPenaltyPerMenit] = useState('1000');
-  const [maxPenaltyAmount, setMaxPenaltyAmount] = useState('50000');
-  const [maxPenaltyMinutes, setMaxPenaltyMinutes] = useState('60');
+  const [penaltyPerMenit, setPenaltyPerMenit] = useState('0');
+  const [maxPenaltyAmount, setMaxPenaltyAmount] = useState('');
+  const [maxPenaltyMinutes, setMaxPenaltyMinutes] = useState('');
 
   // PIN form
   const [newPin, setNewPin] = useState('');
@@ -57,13 +96,10 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
 
   // Schedule form
   const [isExempt, setIsExempt] = useState(false);
-  const [senin, setSenin] = useState<ScheduleDay>({ masuk: '08:00', keluar: '17:00' });
-  const [selasa, setSelasa] = useState<ScheduleDay>({ masuk: '08:00', keluar: '17:00' });
-  const [rabu, setRabu] = useState<ScheduleDay>({ masuk: '08:00', keluar: '17:00' });
-  const [kamis, setKamis] = useState<ScheduleDay>({ masuk: '08:00', keluar: '17:00' });
-  const [jumat, setJumat] = useState<ScheduleDay>({ masuk: '08:00', keluar: '17:00' });
-  const [sabtu, setSabtu] = useState<ScheduleDay>({ masuk: '08:00', keluar: '15:00' });
-  const [minggu, setMinggu] = useState<ScheduleDay>({ masuk: '', keluar: '' });
+  const [jadwal, setJadwal] = useState<Record<DayKey, ScheduleDay>>(defaultJadwal);
+  const [hasJadwal, setHasJadwal] = useState(false);
+  const [hasPenalty, setHasPenalty] = useState(false);
+  const setHari = (d: DayKey, v: ScheduleDay) => setJadwal((j) => ({ ...j, [d]: v }));
 
   useEffect(() => {
     navigation.setOptions({
@@ -75,9 +111,11 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
     if (!id) return;
 
     const loadData = async () => {
+      const requestId = begin();
       try {
         setLoading(true);
         const res = await ApiService.authenticatedRequest(`/api/karyawan/complete/${id}`);
+        if (!isCurrent(requestId)) return;
         if (res?.status && res.data) {
           const { karyawan, salary, penalty, schedule } = res.data;
 
@@ -97,34 +135,35 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
           }
 
           // Penalty
+          setHasPenalty(!!penalty);
           if (penalty) {
-            setPenaltyPerMenit(penalty.penalty_per_minute !== undefined ? String(penalty.penalty_per_minute) : '1000');
+            setPenaltyPerMenit(penalty.penalty_per_minute !== undefined && penalty.penalty_per_minute !== null ? String(penalty.penalty_per_minute) : '0');
             setMaxPenaltyAmount(penalty.max_penalty_amount ? String(penalty.max_penalty_amount) : '');
             setMaxPenaltyMinutes(penalty.max_penalty_minutes ? String(penalty.max_penalty_minutes) : '');
           }
 
-          // Schedule
+          // Schedule: hari tanpa jam = Libur (harus tampil kosong, bukan jam bawaan)
+          setHasJadwal(!!schedule);
           if (schedule) {
             setIsExempt(Boolean(schedule.is_exempt));
-            if (schedule.senin_masuk || schedule.senin_keluar) setSenin({ masuk: schedule.senin_masuk || '', keluar: schedule.senin_keluar || '' });
-            if (schedule.selasa_masuk || schedule.selasa_keluar) setSelasa({ masuk: schedule.selasa_masuk || '', keluar: schedule.selasa_keluar || '' });
-            if (schedule.rabu_masuk || schedule.rabu_keluar) setRabu({ masuk: schedule.rabu_masuk || '', keluar: schedule.rabu_keluar || '' });
-            if (schedule.kamis_masuk || schedule.kamis_keluar) setKamis({ masuk: schedule.kamis_masuk || '', keluar: schedule.kamis_keluar || '' });
-            if (schedule.jumat_masuk || schedule.jumat_keluar) setJumat({ masuk: schedule.jumat_masuk || '', keluar: schedule.jumat_keluar || '' });
-            if (schedule.sabtu_masuk || schedule.sabtu_keluar) setSabtu({ masuk: schedule.sabtu_masuk || '', keluar: schedule.sabtu_keluar || '' });
-            if (schedule.minggu_masuk || schedule.minggu_keluar) setMinggu({ masuk: schedule.minggu_masuk || '', keluar: schedule.minggu_keluar || '' });
+            const next = {} as Record<DayKey, ScheduleDay>;
+            DAYS.forEach((d) => {
+              next[d] = { masuk: toHHmm(schedule[`${d}_masuk`]), keluar: toHHmm(schedule[`${d}_keluar`]) };
+            });
+            setJadwal(next);
           }
         }
       } catch (err) {
+        if (!isCurrent(requestId)) return;
         console.error('Error loading employee complete data:', err);
         Alert.alert('Error', 'Gagal memuat detail karyawan');
       } finally {
-        setLoading(false);
+        if (isCurrent(requestId)) setLoading(false);
       }
     };
 
     loadData();
-  }, [id]);
+  }, [id, begin, isCurrent]);
 
   // Save new or edit basic employee
   const handleSaveKaryawan = async () => {
@@ -165,8 +204,6 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
                 nama: nama.trim(),
                 id_absensi: idAbsensi ? parseInt(idAbsensi, 10) : null,
                 device_user_id: deviceUserId.trim() || null,
-                kodeBAgaji: kodeBAgaji.trim() || null,
-                kodeBApiutang: kodeBApiutang.trim() || null,
               },
             ],
           }),
@@ -227,6 +264,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
       });
 
       if (res?.status) {
+        setHasPenalty(true);
         Alert.alert('Sukses', 'Pengaturan penalty berhasil disimpan');
       } else {
         Alert.alert('Gagal', res?.reason || 'Gagal menyimpan penalty');
@@ -238,34 +276,42 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
     }
   };
 
+  // Isi jadwal untuk API (hari Libur = null)
+  const jadwalPayload = () => {
+    const p: Record<string, any> = { is_exempt: isExempt };
+    DAYS.forEach((d) => {
+      p[`${d}_masuk`] = jadwal[d].masuk.trim() || null;
+      p[`${d}_keluar`] = jadwal[d].keluar.trim() || null;
+    });
+    return p;
+  };
+
+  const TIME_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+  const validateJadwal = (): boolean => {
+    for (const d of DAYS) {
+      const { masuk, keluar } = jadwal[d];
+      if (!masuk.trim() && !keluar.trim()) continue; // Libur
+      if (!TIME_RE.test(masuk.trim()) || !TIME_RE.test(keluar.trim())) {
+        Alert.alert('Validasi', `Jam ${DAY_LABEL[d]} harus diisi lengkap dengan format HH:mm (contoh 08:00), atau tandai Libur`);
+        return false;
+      }
+    }
+    return true;
+  };
+
   // Save Schedule
   const handleSaveSchedule = async () => {
     if (!id) return;
+    if (!validateJadwal()) return;
     try {
       setSaving(true);
       const res = await ApiService.authenticatedRequest('/api/karyawan/schedule', {
         method: 'POST',
-        body: JSON.stringify({
-          karyawan_id: id,
-          is_exempt: isExempt,
-          senin_masuk: senin.masuk || null,
-          senin_keluar: senin.keluar || null,
-          selasa_masuk: selasa.masuk || null,
-          selasa_keluar: selasa.keluar || null,
-          rabu_masuk: rabu.masuk || null,
-          rabu_keluar: rabu.keluar || null,
-          kamis_masuk: kamis.masuk || null,
-          kamis_keluar: kamis.keluar || null,
-          jumat_masuk: jumat.masuk || null,
-          jumat_keluar: jumat.keluar || null,
-          sabtu_masuk: sabtu.masuk || null,
-          sabtu_keluar: sabtu.keluar || null,
-          minggu_masuk: minggu.masuk || null,
-          minggu_keluar: minggu.keluar || null,
-        }),
+        body: JSON.stringify({ karyawan_id: id, ...jadwalPayload() }),
       });
 
       if (res?.status) {
+        setHasJadwal(true);
         Alert.alert('Sukses', 'Jadwal kerja berhasil disimpan');
       } else {
         Alert.alert('Gagal', res?.reason || 'Gagal menyimpan jadwal kerja');
@@ -276,6 +322,47 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
       setSaving(false);
     }
   };
+
+  const confirmHapus = (judul: string, pesan: string, endpoint: string, onDone: () => void) => {
+    Alert.alert(judul, pesan, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            setSaving(true);
+            const res = await ApiService.authenticatedRequest(endpoint, { method: 'DELETE' });
+            if (res?.status) {
+              onDone();
+              Alert.alert('Sukses', `${judul} berhasil`);
+            } else {
+              Alert.alert('Gagal', res?.reason || 'Gagal menghapus');
+            }
+          } catch (e: any) {
+            Alert.alert('Error', e.message || 'Terjadi kesalahan saat menghapus');
+          } finally {
+            setSaving(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleDeleteSchedule = () =>
+    confirmHapus('Hapus Jadwal', 'Hapus jadwal kerja karyawan ini?', `/api/karyawan/schedule/${id}`, () => {
+      setHasJadwal(false);
+      setIsExempt(false);
+      setJadwal(defaultJadwal());
+    });
+
+  const handleDeletePenalty = () =>
+    confirmHapus('Hapus Pengaturan Denda', 'Hapus pengaturan denda keterlambatan karyawan ini?', `/api/karyawan/penalty/${id}`, () => {
+      setHasPenalty(false);
+      setPenaltyPerMenit('0');
+      setMaxPenaltyAmount('');
+      setMaxPenaltyMinutes('');
+    });
 
   // Save PIN
   const handleSavePin = async () => {
@@ -332,103 +419,16 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
       {!isNew && (
         <View style={styles.tabBar}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabScroll}>
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'karyawan' && styles.tabItemActive]}
-              onPress={() => setActiveTab('karyawan')}
-            >
-              <Ionicons
-                name="person-outline"
-                size={16}
-                color={activeTab === 'karyawan' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'karyawan' && styles.tabTextActive]}>
-                Data
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'gaji' && styles.tabItemActive]}
-              onPress={() => setActiveTab('gaji')}
-            >
-              <Ionicons
-                name="cash-outline"
-                size={16}
-                color={activeTab === 'gaji' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'gaji' && styles.tabTextActive]}>
-                Gaji
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'penalty' && styles.tabItemActive]}
-              onPress={() => setActiveTab('penalty')}
-            >
-              <Ionicons
-                name="warning-outline"
-                size={16}
-                color={activeTab === 'penalty' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'penalty' && styles.tabTextActive]}>
-                Denda
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'jadwal' && styles.tabItemActive]}
-              onPress={() => setActiveTab('jadwal')}
-            >
-              <Ionicons
-                name="calendar-outline"
-                size={16}
-                color={activeTab === 'jadwal' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'jadwal' && styles.tabTextActive]}>
-                Jadwal
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'aturan' && styles.tabItemActive]}
-              onPress={() => setActiveTab('aturan')}
-            >
-              <Ionicons
-                name="exit-outline"
-                size={16}
-                color={activeTab === 'aturan' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'aturan' && styles.tabTextActive]}>
-                Aturan Pulang
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'pin' && styles.tabItemActive]}
-              onPress={() => setActiveTab('pin')}
-            >
-              <Ionicons
-                name="lock-closed-outline"
-                size={16}
-                color={activeTab === 'pin' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'pin' && styles.tabTextActive]}>
-                PIN
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.tabItem, activeTab === 'wajah' && styles.tabItemActive]}
-              onPress={() => setActiveTab('wajah')}
-            >
-              <Ionicons
-                name="happy-outline"
-                size={16}
-                color={activeTab === 'wajah' ? '#f59e0b' : '#6b7280'}
-              />
-              <Text style={[styles.tabText, activeTab === 'wajah' && styles.tabTextActive]}>
-                Foto Wajah
-              </Text>
-            </TouchableOpacity>
+            {TABS.map((t) => (
+              <TouchableOpacity
+                key={t.key}
+                style={[styles.tabItem, activeTab === t.key && styles.tabItemActive]}
+                onPress={() => setActiveTab(t.key)}
+              >
+                <Ionicons name={t.icon} size={16} color={activeTab === t.key ? '#f59e0b' : '#6b7280'} />
+                <Text style={[styles.tabText, activeTab === t.key && styles.tabTextActive]}>{t.label}</Text>
+              </TouchableOpacity>
+            ))}
           </ScrollView>
         </View>
       )}
@@ -459,7 +459,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.label}>ID Absensi (Fingerprint)</Text>
+                <Text style={styles.label}>ID Absensi</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="Contoh: 1, 2, 3"
@@ -468,40 +468,35 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
                   keyboardType="numeric"
                 />
                 <Text style={styles.hint}>
-                  ID pengguna yang terdaftar di mesin absensi Solution / ZKTeco
+                  ID untuk mesin fingerprint (P207, dll). Opsional.
                 </Text>
               </View>
 
               <View style={styles.formGroup}>
-                <Text style={styles.label}>Device User ID (Opsional)</Text>
+                <Text style={styles.label}>Device User ID (Fingerprint)</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="Contoh: USR001"
                   value={deviceUserId}
                   onChangeText={setDeviceUserId}
                 />
+                <Text style={styles.hint}>
+                  User ID di mesin fingerprint (enrollment number). Wajib diisi untuk fitur absensi fingerprint.
+                </Text>
               </View>
 
               {!isNew && (
                 <>
                   <View style={styles.formGroup}>
-                    <Text style={styles.label}>Kode BA Beban Gaji (CoA)</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Contoh: 5101"
-                      value={kodeBAgaji}
-                      onChangeText={setKodeBAgaji}
-                    />
+                    <Text style={styles.label}>Kode BA Gaji</Text>
+                    <TextInput style={[styles.input, styles.inputReadonly]} value={kodeBAgaji} editable={false} placeholder="-" />
+                    <Text style={styles.hint}>Kode ini dibuat otomatis oleh PlexSeller dan tidak dapat diubah.</Text>
                   </View>
 
                   <View style={styles.formGroup}>
-                    <Text style={styles.label}>Kode BA Piutang Karyawan (CoA)</Text>
-                    <TextInput
-                      style={styles.input}
-                      placeholder="Contoh: 1141"
-                      value={kodeBApiutang}
-                      onChangeText={setKodeBApiutang}
-                    />
+                    <Text style={styles.label}>Kode BA Piutang</Text>
+                    <TextInput style={[styles.input, styles.inputReadonly]} value={kodeBApiutang} editable={false} placeholder="-" />
+                    <Text style={styles.hint}>Kode ini dibuat otomatis oleh PlexSeller dan tidak dapat diubah.</Text>
                   </View>
                 </>
               )}
@@ -620,10 +615,15 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
                   <Text style={styles.submitBtnText}>Simpan Pengaturan Denda</Text>
                 )}
               </TouchableOpacity>
+              {hasPenalty ? (
+                <TouchableOpacity style={[styles.deleteBtn, saving && styles.btnDisabled]} disabled={saving} onPress={handleDeletePenalty}>
+                  <Text style={styles.deleteBtnText}>Hapus Pengaturan Denda</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           )}
 
-          {/* TAB 4: Jadwal Kerja */}
+          {/* TAB: Jadwal Kerja */}
           {!isNew && activeTab === 'jadwal' && (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>Jadwal Jam Kerja Karyawan</Text>
@@ -631,7 +631,7 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
               {/* Exempt Switch */}
               <View style={styles.switchRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.switchLabel}>Bebas Jadwal (Exempt)</Text>
+                  <Text style={styles.switchLabel}>Bebas dari jadwal (tidak wajib absen)</Text>
                   <Text style={styles.hint}>
                     Karyawan tidak dikenakan denda keterlambatan jika diaktifkan
                   </Text>
@@ -647,34 +647,46 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
               <View style={styles.divider} />
 
               {/* Days Schedule */}
-              {[
-                { name: 'Senin', state: senin, setState: setSenin },
-                { name: 'Selasa', state: selasa, setState: setSelasa },
-                { name: 'Rabu', state: rabu, setState: setRabu },
-                { name: 'Kamis', state: kamis, setState: setKamis },
-                { name: 'Jumat', state: jumat, setState: setJumat },
-                { name: 'Sabtu', state: sabtu, setState: setSabtu },
-                { name: 'Minggu', state: minggu, setState: setMinggu },
-              ].map((day) => (
-                <View key={day.name} style={styles.dayRow}>
-                  <Text style={styles.dayName}>{day.name}</Text>
-                  <View style={styles.timeInputs}>
-                    <TextInput
-                      style={styles.timeInput}
-                      placeholder="08:00"
-                      value={day.state.masuk}
-                      onChangeText={(val) => day.setState({ ...day.state, masuk: val })}
-                    />
-                    <Text style={styles.timeSeparator}>-</Text>
-                    <TextInput
-                      style={styles.timeInput}
-                      placeholder="17:00"
-                      value={day.state.keluar}
-                      onChangeText={(val) => day.setState({ ...day.state, keluar: val })}
-                    />
+              {DAYS.map((d) => {
+                const hari = jadwal[d];
+                const libur = !hari.masuk && !hari.keluar;
+                return (
+                  <View key={d} style={styles.dayRow}>
+                    <View style={{ width: 78 }}>
+                      <Text style={styles.dayName}>{DAY_LABEL[d]}</Text>
+                      <TouchableOpacity
+                        style={styles.liburToggle}
+                        onPress={() => setHari(d, libur ? { ...DAY_DEFAULT } : { ...DAY_OFF })}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      >
+                        <Ionicons name={libur ? 'checkbox' : 'square-outline'} size={16} color={libur ? '#f59e0b' : '#9ca3af'} />
+                        <Text style={styles.liburText}>Libur</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <View style={styles.timeInputs}>
+                      <TextInput
+                        style={[styles.timeInput, libur && styles.timeInputOff]}
+                        placeholder="08:00"
+                        value={hari.masuk}
+                        editable={!libur}
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={5}
+                        onChangeText={(val) => setHari(d, { ...hari, masuk: val })}
+                      />
+                      <Text style={styles.timeSeparator}>-</Text>
+                      <TextInput
+                        style={[styles.timeInput, libur && styles.timeInputOff]}
+                        placeholder="17:00"
+                        value={hari.keluar}
+                        editable={!libur}
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={5}
+                        onChangeText={(val) => setHari(d, { ...hari, keluar: val })}
+                      />
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
 
               <TouchableOpacity
                 style={[styles.submitBtn, saving && styles.btnDisabled]}
@@ -687,6 +699,20 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
                   <Text style={styles.submitBtnText}>Simpan Jadwal Kerja</Text>
                 )}
               </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.outlineBtn, saving && styles.btnDisabled]}
+                disabled={saving}
+                onPress={() => {
+                  if (validateJadwal()) setSalinOpen(true);
+                }}
+              >
+                <Text style={styles.outlineBtnText}>Terapkan ke Karyawan Lain</Text>
+              </TouchableOpacity>
+              {hasJadwal ? (
+                <TouchableOpacity style={[styles.deleteBtn, saving && styles.btnDisabled]} disabled={saving} onPress={handleDeleteSchedule}>
+                  <Text style={styles.deleteBtnText}>Hapus Jadwal</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
           )}
 
@@ -736,9 +762,22 @@ export default function KaryawanEditScreen({ route, navigation }: Props): React.
           )}
           {/* TAB: Foto Wajah (absensi selfie) */}
           {!isNew && activeTab === 'wajah' && <KaryawanWajahPanel karyawanId={Number(id)} nama={nama} />}
+          {/* TAB: Bonus */}
+          {!isNew && activeTab === 'bonus' && <KaryawanBonusPanel karyawanId={Number(id)} />}
+          {/* TAB: Aturan Kehadiran */}
+          {!isNew && activeTab === 'kehadiran' && <KaryawanKehadiranPanel karyawanId={Number(id)} nama={nama} />}
         </ScrollView>
         )}
       </KeyboardAvoidingView>
+
+      {!isNew ? (
+        <KaryawanJadwalSalinModal
+          visible={salinOpen}
+          sourceId={Number(id)}
+          payload={jadwalPayload()}
+          onClose={() => setSalinOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -787,7 +826,29 @@ const styles = StyleSheet.create({
     color: '#111827',
     backgroundColor: '#fff',
   },
+  inputReadonly: { backgroundColor: '#f3f4f6', color: '#6b7280' },
   hint: { fontSize: 11, color: '#6b7280', marginTop: 4 },
+  outlineBtn: {
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 8,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  outlineBtnText: { color: '#b45309', fontSize: 14, fontWeight: '700' },
+  deleteBtn: {
+    borderWidth: 1,
+    borderColor: '#dc2626',
+    borderRadius: 8,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  deleteBtnText: { color: '#dc2626', fontSize: 14, fontWeight: '700' },
+  liburToggle: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  liburText: { fontSize: 11, color: '#6b7280' },
+  timeInputOff: { backgroundColor: '#f3f4f6', color: '#9ca3af' },
   submitBtn: {
     backgroundColor: '#f59e0b',
     borderRadius: 8,

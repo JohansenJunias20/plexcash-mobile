@@ -16,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { useAccess } from '../../../context/AccessContext';
 import type { AppStackParamList } from '../../../navigation/RootNavigator';
 
 export type KaryawanItem = {
@@ -32,6 +34,12 @@ type Nav = NativeStackNavigationProp<AppStackParamList, 'KaryawanList'>;
 
 export default function KaryawanListScreen(): React.JSX.Element {
   const navigation = useNavigation<Nav>();
+  const { access } = useAccess();
+  // Sama dengan website: Tambah/Edit/Hapus mengikuti hak akses actions (bila tidak ada info akses, jangan dikunci)
+  const canCreate = !access.actions || !!access.actions.create;
+  const canUpdate = !access.actions || !!access.actions.update;
+  const canDelete = !access.actions || !!access.actions.delete;
+  const { begin, isCurrent } = useRequestGuard();
   const [items, setItems] = useState<KaryawanItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,22 +53,27 @@ export default function KaryawanListScreen(): React.JSX.Element {
   const [savingPin, setSavingPin] = useState(false);
 
   const fetchKaryawan = useCallback(async () => {
+    const requestId = begin();
     try {
       setLoading(true);
       const res = await ApiService.authenticatedRequest('/get/karyawan');
+      if (!isCurrent(requestId)) return;
       if (res?.status && Array.isArray(res.data)) {
         setItems(res.data);
       } else {
         setItems([]);
       }
     } catch (e) {
+      if (!isCurrent(requestId)) return;
       console.error('Error fetching karyawan:', e);
       Alert.alert('Error', 'Gagal memuat data karyawan');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, []);
+  }, [begin, isCurrent]);
 
   useEffect(() => {
     fetchKaryawan();
@@ -78,7 +91,9 @@ export default function KaryawanListScreen(): React.JSX.Element {
       (it) =>
         it.nama?.toLowerCase().includes(q) ||
         (it.id_absensi && String(it.id_absensi).includes(q)) ||
-        (it.device_user_id && it.device_user_id.toLowerCase().includes(q))
+        (it.device_user_id && it.device_user_id.toLowerCase().includes(q)) ||
+        (it.kodeBAgaji && it.kodeBAgaji.toLowerCase().includes(q)) ||
+        (it.kodeBApiutang && it.kodeBApiutang.toLowerCase().includes(q))
     );
   }, [query, items]);
 
@@ -212,11 +227,24 @@ export default function KaryawanListScreen(): React.JSX.Element {
                 </Text>
               </View>
             </View>
+            {item.kodeBAgaji || item.kodeBApiutang ? (
+              <Text style={styles.kodeText} numberOfLines={1}>
+                BA Gaji: {item.kodeBAgaji || '-'} • BA Piutang: {item.kodeBApiutang || '-'}
+              </Text>
+            ) : null}
           </View>
         </View>
 
         {/* Action Buttons */}
         <View style={styles.cardActions}>
+          <TouchableOpacity
+            style={[styles.actionBtn, styles.pinBtn]}
+            onPress={() => navigation.navigate('KaryawanEdit', { id: item.id, tab: 'wajah' })}
+          >
+            <Ionicons name="happy-outline" size={15} color="#7c3aed" />
+            <Text style={[styles.actionBtnText, { color: '#7c3aed' }]}>Wajah</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity
             style={[styles.actionBtn, styles.pinBtn]}
             onPress={() => openPinModal(item)}
@@ -225,21 +253,25 @@ export default function KaryawanListScreen(): React.JSX.Element {
             <Text style={styles.actionBtnText}>Atur PIN</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.editBtn]}
-            onPress={() => navigation.navigate('KaryawanEdit', { id: item.id })}
-          >
-            <Ionicons name="create-outline" size={15} color="#2563eb" />
-            <Text style={[styles.actionBtnText, { color: '#2563eb' }]}>Edit</Text>
-          </TouchableOpacity>
+          {canUpdate ? (
+            <TouchableOpacity
+              style={[styles.actionBtn, canDelete && styles.editBtn]}
+              onPress={() => navigation.navigate('KaryawanEdit', { id: item.id })}
+            >
+              <Ionicons name="create-outline" size={15} color="#2563eb" />
+              <Text style={[styles.actionBtnText, { color: '#2563eb' }]}>Edit</Text>
+            </TouchableOpacity>
+          ) : null}
 
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.deleteBtn]}
-            onPress={() => confirmDelete(item)}
-          >
-            <Ionicons name="trash-outline" size={15} color="#dc2626" />
-            <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>Hapus</Text>
-          </TouchableOpacity>
+          {canDelete ? (
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.deleteBtn]}
+              onPress={() => confirmDelete(item)}
+            >
+              <Ionicons name="trash-outline" size={15} color="#dc2626" />
+              <Text style={[styles.actionBtnText, { color: '#dc2626' }]}>Hapus</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       </View>
     );
@@ -256,12 +288,16 @@ export default function KaryawanListScreen(): React.JSX.Element {
           <Ionicons name="menu" size={26} color="#f59e0b" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Karyawan</Text>
-        <TouchableOpacity
-          style={styles.headerBtn}
-          onPress={() => navigation.navigate('KaryawanEdit', undefined)}
-        >
-          <Ionicons name="add" size={26} color="#f59e0b" />
-        </TouchableOpacity>
+        {canCreate ? (
+          <TouchableOpacity
+            style={styles.headerBtn}
+            onPress={() => navigation.navigate('KaryawanEdit', undefined)}
+          >
+            <Ionicons name="add" size={26} color="#f59e0b" />
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       {/* Search Bar */}
@@ -269,7 +305,7 @@ export default function KaryawanListScreen(): React.JSX.Element {
         <Ionicons name="search" size={18} color="#9CA3AF" />
         <TextInput
           style={styles.searchInput}
-          placeholder="Cari karyawan, ID absensi..."
+          placeholder="Cari karyawan, ID absensi, kode BA..."
           value={query}
           onChangeText={setQuery}
           returnKeyType="search"
@@ -382,12 +418,14 @@ export default function KaryawanListScreen(): React.JSX.Element {
       </Modal>
 
       {/* FAB to Add Employee */}
-      <TouchableOpacity
-        style={styles.fab}
-        onPress={() => navigation.navigate('KaryawanEdit', undefined)}
-      >
-        <Ionicons name="add" size={28} color="#fff" />
-      </TouchableOpacity>
+      {canCreate ? (
+        <TouchableOpacity
+          style={styles.fab}
+          onPress={() => navigation.navigate('KaryawanEdit', undefined)}
+        >
+          <Ionicons name="add" size={28} color="#fff" />
+        </TouchableOpacity>
+      ) : null}
     </SafeAreaView>
   );
 }
@@ -456,6 +494,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   badgeText: { fontSize: 11, fontWeight: '600', color: '#0369a1' },
+  kodeText: { fontSize: 11, color: '#6b7280', marginTop: 4 },
   badgeDevice: { backgroundColor: '#f3e8ff' },
   badgeDeviceText: { color: '#6b21a8' },
   badgePinSet: { backgroundColor: '#dcfce7' },

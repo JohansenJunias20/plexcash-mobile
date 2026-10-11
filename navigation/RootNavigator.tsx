@@ -56,7 +56,7 @@ export type AppStackParamList = {
   CustomerList: undefined;
   CustomerEdit: { id: number } | undefined;
   KaryawanList: undefined;
-  KaryawanEdit: { id?: number } | undefined;
+  KaryawanEdit: { id?: number; tab?: string } | undefined;
   Absensi: undefined;
   BayarGaji: undefined;
   OrdersList: undefined;
