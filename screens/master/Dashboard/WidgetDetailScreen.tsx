@@ -56,9 +56,9 @@ function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   );
 }
 
-function ReturCard({ row }: { row: any }) {
+function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
   return (
-    <View style={styles.returCard}>
+    <TouchableOpacity activeOpacity={0.8} onPress={onPress} style={styles.returCard}>
       <View style={styles.returHead}>
         <Text style={styles.returId}>{row.id_online}</Text>
         {row.platform ? <Text style={styles.returPlat}>{row.platform}</Text> : null}
@@ -69,7 +69,8 @@ function ReturCard({ row }: { row: any }) {
       <Text style={styles.returLine}>Status marketplace: {row.status || '-'}</Text>
       <Text style={styles.returLine}>Update retur: {fmt(row.update_time)}</Text>
       {row.no_resi ? <Text style={styles.returLine}>Resi: {row.no_resi}{row.nama_kurir ? ` (${row.nama_kurir})` : ''}</Text> : null}
-    </View>
+      <Text style={styles.linkHint}>Ketuk untuk buka di Retur Online ›</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -221,7 +222,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} />;
-    if (kind === 'retur') return <ReturCard row={item} />;
+    if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
     return (
       <View style={{ marginBottom: 12 }}>
@@ -292,5 +293,6 @@ const styles = StyleSheet.create({
   returId: { fontWeight: '800', color: '#111827' },
   returPlat: { fontSize: 11, color: '#6B7280', backgroundColor: '#F3F4F6', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden' },
   marginBadge: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden', marginLeft: 8 },
+  linkHint: { fontSize: 11, color: '#B45309', fontWeight: '700', marginTop: 6 },
   returLine: { fontSize: 12, color: '#4B5563', marginTop: 3 },
 });

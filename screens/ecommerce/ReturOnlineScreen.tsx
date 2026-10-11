@@ -18,7 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
@@ -369,6 +369,9 @@ function FilterSection({ title, children }: { title: string; children: React.Rea
 
 export default function ReturOnlineScreen() {
   const navigation = useNavigation();
+  // Parameter opsional dari Dashboard: buka layar ini langsung terfilter ke satu pesanan (route.params.search)
+  const route = useRoute<any>();
+  const routeSearch: string | undefined = route.params?.search;
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const detailGuard = useRequestGuard();
 
@@ -428,7 +431,7 @@ export default function ReturOnlineScreen() {
   const [showColVisibilityModal, setShowColVisibilityModal] = useState(false);
 
   // Search (ID Order / Nomor Resi / Invoice / Toko) — dipakai untuk kedua tab, juga dikirim ke server saat CARI
-  const [searchText, setSearchText] = useState('');
+  const [searchText, setSearchText] = useState(routeSearch || '');
 
   // Bulk actions selection
   const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
@@ -607,6 +610,14 @@ export default function ReturOnlineScreen() {
     setData2([]);
     fetchReturnsData();
   }, [Tipe, Reason, PengirimanGagalMethod, fetchShopKey]);
+
+  // Layar sudah terbuka lalu dibuka lagi dari Dashboard dengan pesanan lain: terapkan pencarian barunya
+  useEffect(() => {
+    if (routeSearch) {
+      setSearchText(routeSearch);
+      fetchReturnsData(routeSearch);
+    }
+  }, [routeSearch, route.params?.ts]);
 
   // Progress sinkronisasi toko (Pengiriman Gagal / Dibatalkan)
   useEffect(() => {
