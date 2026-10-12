@@ -9,7 +9,9 @@ import {
   RefreshControl,
   Alert,
   ScrollView,
+  Modal,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import KartuStokModal from '../../../components/KartuStokModal';
 
@@ -72,6 +74,22 @@ export default function SudahPesanTab({
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
   const [showKartuStok, setShowKartuStok] = useState(false);
 
+  // Filter nama / merk / kategori (sisi klien)
+  const insets = useSafeAreaInsets();
+  const [search, setSearch] = useState('');
+  const [merkFilter, setMerkFilter] = useState('');
+  const [kategoriFilter, setKategoriFilter] = useState('');
+  const [pickerType, setPickerType] = useState<'merk' | 'kategori' | null>(null);
+
+  const merkOptions = useMemo(
+    () => Array.from(new Set(items.map(i => (i.merk || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [items]
+  );
+  const kategoriOptions = useMemo(
+    () => Array.from(new Set(items.map(i => (i.kategori || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
+    [items]
+  );
+
   const openKartuStok = (item: ItemSudahPesan) => {
     setKartuStokItemId(item.id);
     setKartuStokItemNama(item.nama);
@@ -97,8 +115,22 @@ export default function SudahPesanTab({
       filtered = filtered.filter(item => item.po_status === 'sudah_po');
     }
 
+    // Filter by nama
+    const term = search.trim().toLowerCase();
+    if (term) {
+      filtered = filtered.filter(item => (item.nama || '').toLowerCase().includes(term));
+    }
+
+    // Filter by merk & kategori
+    if (merkFilter) {
+      filtered = filtered.filter(item => (item.merk || '').trim() === merkFilter);
+    }
+    if (kategoriFilter) {
+      filtered = filtered.filter(item => (item.kategori || '').trim() === kategoriFilter);
+    }
+
     return filtered;
-  }, [items, suppliers, selectedSupplierIndex, poFilterIndex]);
+  }, [items, suppliers, selectedSupplierIndex, poFilterIndex, search, merkFilter, kategoriFilter]);
 
   // Debounced quantity update
   const handleQtyChange = useCallback(
@@ -233,6 +265,90 @@ export default function SudahPesanTab({
           ))}
         </View>
       </View>
+    );
+  };
+
+  const renderFilters = () => (
+    <View style={styles.filterContainer}>
+      <View style={styles.searchBox}>
+        <Ionicons name="search" size={16} color="#9ca3af" />
+        <TextInput
+          style={styles.searchInput}
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Cari nama barang..."
+          placeholderTextColor="#9ca3af"
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={() => setSearch('')}>
+            <Ionicons name="close-circle" size={16} color="#9ca3af" />
+          </TouchableOpacity>
+        )}
+      </View>
+      <View style={styles.filterRow}>
+        {([
+          { type: 'merk' as const, label: 'Merk', value: merkFilter, onClear: () => setMerkFilter('') },
+          { type: 'kategori' as const, label: 'Kategori', value: kategoriFilter, onClear: () => setKategoriFilter('') },
+        ]).map(f => (
+          <TouchableOpacity
+            key={f.type}
+            style={[styles.filterButton, !!f.value && styles.filterButtonActive]}
+            onPress={() => setPickerType(f.type)}
+          >
+            <Text
+              style={[styles.filterButtonText, !!f.value && styles.filterButtonTextActive]}
+              numberOfLines={1}
+            >
+              {f.value || `${f.label}: Semua`}
+            </Text>
+            {f.value ? (
+              <TouchableOpacity onPress={f.onClear} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Ionicons name="close-circle" size={16} color="#f59e0b" />
+              </TouchableOpacity>
+            ) : (
+              <Ionicons name="chevron-down" size={16} color="#6b7280" />
+            )}
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+
+  const renderPickerModal = () => {
+    const isMerk = pickerType === 'merk';
+    const options = isMerk ? merkOptions : kategoriOptions;
+    const current = isMerk ? merkFilter : kategoriFilter;
+    const select = (value: string) => {
+      if (isMerk) setMerkFilter(value);
+      else setKategoriFilter(value);
+      setPickerType(null);
+    };
+
+    return (
+      <Modal
+        visible={pickerType !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPickerType(null)}
+      >
+        <TouchableOpacity style={styles.pickerOverlay} activeOpacity={1} onPress={() => setPickerType(null)}>
+          <View style={[styles.pickerSheet, { paddingBottom: insets.bottom + 8 }]}>
+            <Text style={styles.pickerTitle}>{isMerk ? 'Pilih Merk' : 'Pilih Kategori'}</Text>
+            <FlatList
+              data={['', ...options]}
+              keyExtractor={(opt) => opt || '__semua__'}
+              renderItem={({ item: opt }) => (
+                <TouchableOpacity style={styles.pickerOption} onPress={() => select(opt)}>
+                  <Text style={[styles.pickerOptionText, current === opt && styles.pickerOptionTextActive]}>
+                    {opt || 'Semua'}
+                  </Text>
+                  {current === opt && <Ionicons name="checkmark" size={18} color="#f59e0b" />}
+                </TouchableOpacity>
+              )}
+            />
+          </View>
+        </TouchableOpacity>
+      </Modal>
     );
   };
 
@@ -385,6 +501,7 @@ export default function SudahPesanTab({
     <View style={styles.container}>
       {renderSupplierTabs()}
       {renderPOStatusTabs()}
+      {renderFilters()}
 
       <FlatList
         data={filteredItems}
@@ -413,6 +530,7 @@ export default function SudahPesanTab({
         onClose={() => setShowKartuStok(false)}
       />
 
+      {renderPickerModal()}
       {renderSelectionBar()}
     </View>
   );
@@ -503,6 +621,97 @@ const styles = StyleSheet.create({
     color: '#6b7280',
   },
   poStatusTabTextActive: {
+    color: '#f59e0b',
+    fontWeight: '600',
+  },
+  filterContainer: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#f9fafb',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#1f2937',
+    padding: 0,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    backgroundColor: '#f9fafb',
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#e5e7eb',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  filterButtonActive: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#f59e0b',
+  },
+  filterButtonText: {
+    flex: 1,
+    fontSize: 13,
+    color: '#6b7280',
+  },
+  filterButtonTextActive: {
+    color: '#b45309',
+    fontWeight: '600',
+  },
+  pickerOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.4)',
+  },
+  pickerSheet: {
+    maxHeight: '60%',
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: 16,
+  },
+  pickerTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1f2937',
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#f3f4f6',
+  },
+  pickerOptionText: {
+    fontSize: 15,
+    color: '#1f2937',
+  },
+  pickerOptionTextActive: {
     color: '#f59e0b',
     fontWeight: '600',
   },
