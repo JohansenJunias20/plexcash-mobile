@@ -35,6 +35,15 @@ interface IStore {
   id: number;
   nama: string;
 }
+interface ITopBarang {
+  id_barang: number | null;
+  id_bundling: number | null;
+  sku: string | null;
+  nama: string;
+  is_bundling: boolean;
+  qty: number;
+  omset: number;
+}
 
 interface Props {
   includeKilat: boolean;
@@ -189,6 +198,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [periods, setPeriods] = useState<string[]>([]);
   const [series, setSeries] = useState<ISeries[]>([]);
+  const [topBarang, setTopBarang] = useState<ITopBarang[]>([]);
 
   // Daftar toko (hanya yang APPROVED) + Offline; default semua terpilih
   useEffect(() => {
@@ -218,11 +228,13 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
     if (selectedIds.length === 0) {
       setSeries([]);
       setPeriods([]);
+      setTopBarang([]);
       setErrorMsg(null);
       return;
     }
     setLoading(true);
     setErrorMsg(null);
+    setTopBarang([]); // jangan tampilkan peringkat toko/periode sebelumnya selagi memuat
     try {
       const qs = [
         `start=${moment(dateStart).format('YYYY-MM-DD')}`,
@@ -237,9 +249,11 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
       if (response && response.status && response.data) {
         setPeriods(response.data.periods || []);
         setSeries(response.data.series || []);
+        setTopBarang(response.data.top_barang || []);
       } else {
         setSeries([]);
         setPeriods([]);
+        setTopBarang([]);
         setErrorMsg(response?.reason || 'Gagal memuat data grafik');
       }
     } catch (error: any) {
@@ -554,6 +568,46 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
           {series.length > 1 && renderSumRow('total', 'Total', TOTAL_COLOR, grandTotal, true)}
         </View>
       )}
+
+      {/* Top 10 omset per barang (mengikuti toko & tanggal yang dipilih) */}
+      {topBarang.length > 0 && (
+        <View style={[styles.card, compact && styles.cardCompact]}>
+          <Text style={styles.sectionTitle}>Top 10 Omset per Barang</Text>
+          <Text style={styles.topSubtitle}>
+            {allSelected ? 'Akumulasi semua toko' : `Dari toko terpilih: ${series.map(nameOf).join(', ')}`}
+            {' · '}
+            {moment(dateStart).format('DD MMM YYYY')} - {moment(dateEnd).format('DD MMM YYYY')}
+          </Text>
+          {topBarang.map((b, i) => (
+            <View key={`${b.id_barang ?? 'b'}-${b.id_bundling ?? ''}`} style={styles.sumRow}>
+              <View style={styles.sumTop}>
+                <Text style={styles.topRank}>{i + 1}</Text>
+                <Text style={styles.sumName} numberOfLines={2}>
+                  {b.nama}
+                  {b.is_bundling ? ' (Bundling)' : ''}
+                </Text>
+                <Text style={styles.topOmset} numberOfLines={1}>
+                  {compact ? shortCurrency(b.omset) : currency(b.omset)}
+                </Text>
+              </View>
+              <View style={styles.topBarTrack}>
+                <View
+                  style={[
+                    styles.topBarFill,
+                    { width: `${topBarang[0].omset > 0 ? Math.max(2, (b.omset / topBarang[0].omset) * 100) : 0}%` },
+                  ]}
+                />
+              </View>
+              <Text style={styles.sumColLabel}>
+                {b.sku ? `${b.sku} · ` : ''}Terjual {b.qty}
+              </Text>
+            </View>
+          ))}
+          <Text style={styles.hint}>
+            Omset barang = harga jual × qty pada rincian penjualan (sebelum potongan retur). Barang bundling dihitung sebagai satu barang.
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -661,6 +715,11 @@ const styles = StyleSheet.create({
   sumCol: { flex: 1 },
   sumColLabel: { fontSize: 10, color: '#9ca3af' },
   sumColValue: { fontSize: 12, color: '#4b5563', marginTop: 1 },
+  topSubtitle: { fontSize: 11, color: '#6b7280', marginBottom: 4 },
+  topRank: { width: 22, fontSize: 13, color: '#9ca3af', fontWeight: '600' },
+  topOmset: { fontSize: 14, fontWeight: 'bold', color: '#111827', marginLeft: 8, flexShrink: 0 },
+  topBarTrack: { height: 6, borderRadius: 3, backgroundColor: '#e5e7eb', marginTop: 4, marginLeft: 22 },
+  topBarFill: { height: 6, borderRadius: 3, backgroundColor: '#2563eb' },
   green: { color: '#059669' },
   red: { color: '#dc2626' },
 });
