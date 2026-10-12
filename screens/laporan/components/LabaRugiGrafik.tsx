@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  Image,
   Switch,
   useWindowDimensions,
   GestureResponderEvent,
@@ -87,6 +88,13 @@ const shortCurrency = (num: number) => {
   if (a >= 1e6) return `${s}Rp ${(a / 1e6).toFixed(1).replace('.0', '')} jt`;
   if (a >= 1e3) return `${s}Rp ${Math.round(a / 1e3)} rb`;
   return `${s}Rp ${a}`;
+};
+
+// URL foto marketplace: lengkapi protokol dan pakai host CDN Shopee yang bisa dimuat langsung
+const cleanImageUrl = (url: string) => {
+  let clean = (url || '').trim();
+  if (clean.startsWith('//')) clean = 'https:' + clean;
+  return clean.replace('cf.shopee.co.id', 'down-id.img.susercontent.com');
 };
 
 const BULAN_SINGKAT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -199,6 +207,7 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
   const [periods, setPeriods] = useState<string[]>([]);
   const [series, setSeries] = useState<ISeries[]>([]);
   const [topBarang, setTopBarang] = useState<ITopBarang[]>([]);
+  const [topImages, setTopImages] = useState<Record<string, string>>({}); // sku -> url foto
 
   // Daftar toko (hanya yang APPROVED) + Offline; default semua terpilih
   useEffect(() => {
@@ -229,12 +238,14 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
       setSeries([]);
       setPeriods([]);
       setTopBarang([]);
+      setTopImages({});
       setErrorMsg(null);
       return;
     }
     setLoading(true);
     setErrorMsg(null);
     setTopBarang([]); // jangan tampilkan peringkat toko/periode sebelumnya selagi memuat
+    setTopImages({});
     try {
       const qs = [
         `start=${moment(dateStart).format('YYYY-MM-DD')}`,
@@ -249,11 +260,24 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
       if (response && response.status && response.data) {
         setPeriods(response.data.periods || []);
         setSeries(response.data.series || []);
-        setTopBarang(response.data.top_barang || []);
+        const top: ITopBarang[] = response.data.top_barang || [];
+        setTopBarang(top);
+        // Foto produk (berdasarkan SKU) menyusul; abaikan bila toko/periode sudah berganti
+        const skus = top.map((b) => b.sku).filter(Boolean) as string[];
+        if (skus.length > 0) {
+          try {
+            const imgRes = await ApiService.post('/get/product/images', { skus });
+            if (!isCurrent(requestId)) return;
+            if (imgRes && imgRes.status && imgRes.data) setTopImages(imgRes.data);
+          } catch (e) {
+            // tanpa foto tetap tampil
+          }
+        }
       } else {
         setSeries([]);
         setPeriods([]);
         setTopBarang([]);
+        setTopImages({});
         setErrorMsg(response?.reason || 'Gagal memuat data grafik');
       }
     } catch (error: any) {
@@ -582,15 +606,24 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
             <View key={`${b.id_barang ?? 'b'}-${b.id_bundling ?? ''}`} style={styles.sumRow}>
               <View style={styles.sumTop}>
                 <Text style={styles.topRank}>{i + 1}</Text>
-                <Text style={styles.sumName} numberOfLines={2}>
-                  {b.nama}
-                  {b.is_bundling ? ' (Bundling)' : ''}
-                </Text>
+                <View style={styles.topThumb}>
+                  {b.sku && topImages[b.sku] ? (
+                    <Image source={{ uri: cleanImageUrl(topImages[b.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
+                  ) : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.sumName}>
+                    {b.nama}
+                    {b.is_bundling ? ' (Bundling)' : ''}
+                  </Text>
+                  {b.sku ? <Text style={styles.sumColLabel}>SKU: {b.sku}</Text> : null}
+                  <Text style={styles.sumColLabel}>Terjual {b.qty}</Text>
+                </View>
                 <Text style={styles.topOmset} numberOfLines={1}>
                   {compact ? shortCurrency(b.omset) : currency(b.omset)}
                 </Text>
               </View>
-              <View style={styles.topBarTrack}>
+              <View style={[styles.topBarTrack, { marginLeft: 22 + 48 }]}>
                 <View
                   style={[
                     styles.topBarFill,
@@ -598,9 +631,6 @@ export default function LabaRugiGrafik({ includeKilat, fifo, onChangeKilat, onCh
                   ]}
                 />
               </View>
-              <Text style={styles.sumColLabel}>
-                {b.sku ? `${b.sku} · ` : ''}Terjual {b.qty}
-              </Text>
             </View>
           ))}
           <Text style={styles.hint}>
@@ -718,6 +748,8 @@ const styles = StyleSheet.create({
   topSubtitle: { fontSize: 11, color: '#6b7280', marginBottom: 4 },
   topRank: { width: 22, fontSize: 13, color: '#9ca3af', fontWeight: '600' },
   topOmset: { fontSize: 14, fontWeight: 'bold', color: '#111827', marginLeft: 8, flexShrink: 0 },
+  topThumb: { width: 40, height: 40, borderRadius: 6, backgroundColor: '#f3f4f6', overflow: 'hidden', marginRight: 8 },
+  topThumbImg: { width: 40, height: 40 },
   topBarTrack: { height: 6, borderRadius: 3, backgroundColor: '#e5e7eb', marginTop: 4, marginLeft: 22 },
   topBarFill: { height: 6, borderRadius: 3, backgroundColor: '#2563eb' },
   green: { color: '#059669' },
