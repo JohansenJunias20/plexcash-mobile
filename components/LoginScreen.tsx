@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Platform, TextInput, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Platform, TextInput } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,8 +15,6 @@ import AppleAuthService from '../services/appleAuth';
 import { auth } from '../config/firebase';
 import { useDeveloperMode } from '../context/DeveloperModeContext';
 import { useAuth } from '../context/AuthContext';
-
-const SIGNUP_URL = 'https://app.plexseller.com/login';
 
 const getEmailLoginErrorMessage = (code?: string): string => {
   switch (code) {
@@ -140,12 +138,6 @@ const LoginScreen = (): React.JSX.Element => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleSignUp = () => {
-    Linking.openURL(SIGNUP_URL).catch(() => {
-      Alert.alert('Error', `Tidak dapat membuka ${SIGNUP_URL}`, [{ text: 'OK' }]);
-    });
   };
 
   const handleGoogleLogin = async () => {
@@ -410,12 +402,6 @@ const LoginScreen = (): React.JSX.Element => {
 
                   <TouchableOpacity style={styles.emailLoginButton} onPress={handleEmailLogin} activeOpacity={0.8}>
                     <Text style={styles.emailLoginButtonText}>Masuk</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity onPress={handleSignUp} style={styles.signUpLink}>
-                    <Text style={styles.signUpText}>
-                      Belum punya akun? <Text style={styles.signUpTextBold}>Daftar di web</Text>
-                    </Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -685,18 +671,6 @@ const styles = StyleSheet.create({
   emailLoginButtonText: {
     color: '#FFFFFF',
     fontSize: 18,
-    fontWeight: '700',
-  },
-  signUpLink: {
-    paddingVertical: 8,
-    marginBottom: 16,
-  },
-  signUpText: {
-    fontSize: 14,
-    color: '#4B5563',
-  },
-  signUpTextBold: {
-    color: '#d97706',
     fontWeight: '700',
   },
   buttonContent: {

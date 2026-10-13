@@ -64,7 +64,7 @@ const getBackendLoginErrorMessage = (resp: any): string => {
   }
   return (
     raw ||
-    'Akun Anda belum terdaftar atau belum disiapkan di server. Selesaikan pendaftaran di https://app.plexseller.com/login lalu coba lagi.'
+    'Akun Anda belum terdaftar atau belum disiapkan di server. Hubungi administrator toko Anda untuk meminta akses, lalu coba lagi.'
   );
 };
 

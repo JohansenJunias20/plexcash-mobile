@@ -87,6 +87,14 @@
       ],
       "expo-secure-store",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "PlexSeller mengakses galeri foto dan video Anda hanya saat Anda memilih berkas untuk dilampirkan, misalnya memilih foto nota pembelian untuk dibaca AI Assist, foto produk untuk toko online, foto bukti retur, atau video untuk dikirim ke pembeli lewat chat marketplace. Hanya foto atau video yang Anda pilih yang diunggah.",
+          "cameraPermission": "PlexSeller memakai kamera saat Anda memotret langsung untuk dilampirkan, misalnya foto nota pembelian, foto produk, atau foto bukti retur.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "Lokasi dipakai saat absensi untuk memastikan Anda berada di lokasi kerja (hanya ketika aplikasi digunakan), serta oleh komponen Bluetooth dan jaringan untuk menemukan printer terdekat."

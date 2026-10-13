@@ -23,6 +23,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
+import AIConsentGate from '../../components/AIConsentGate';
 import ChatbotService, {
   ChatSession,
   ChatMessage,
@@ -90,6 +91,14 @@ Saya siap membantu Anda:
 Ada yang bisa saya bantu hari ini?`;
 
 export default function AIAssistScreen(): React.JSX.Element {
+  return (
+    <AIConsentGate>
+      <AIAssistChat />
+    </AIConsentGate>
+  );
+}
+
+function AIAssistChat(): React.JSX.Element {
   const insets = useScreenInsets();
   const navigation = useNavigation<any>();
 
