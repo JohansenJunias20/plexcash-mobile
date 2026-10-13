@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -7,6 +7,7 @@ import moment from 'moment';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
+import ApiService from '../../../services/api';
 
 const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.round(Number(n || 0))).toLocaleString('id-ID')}`;
 const fmt = (s: any) => (s ? moment(String(s).replace(' ', 'T')).format('DD MMM HH:mm') : '-');
@@ -125,16 +126,101 @@ function ChatCard({ row }: { row: any }) {
   );
 }
 
-function BarangCard({ row }: { row: any }) {
-  const color = row.margin < 0 ? '#DC2626' : '#D97706';
+const hitungMargin = (hpp: number, harga: number) => (harga > 0 ? Math.round(((harga - hpp) / harga) * 1000) / 10 : 0);
+
+/** Kartu barang widget Margin Barang: ketuk harga jual untuk mengubahnya langsung di sini. */
+function BarangCard({ row, batas, syncPrice, onSaved }: { row: any; batas: number; syncPrice: boolean | null; onSaved: (id: number, harga: number) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const locked = row.harga_ke === 2 && syncPrice === false;
+  const canEdit = row.id != null && !locked;
+  const preview = Math.round(Number(value.replace(/[^\d]/g, ''))) || 0;
+  const margin = editing && preview > 0 ? hitungMargin(Number(row.hpp), preview) : row.margin;
+  const color = margin < 0 ? '#DC2626' : margin >= batas ? '#16A34A' : '#D97706';
+  const labelHarga = row.harga_ke === 2 ? 'Online' : 'Offline';
+
+  const save = async () => {
+    if (preview <= 0) { setMsg({ ok: false, text: 'Harga jual harus lebih dari 0' }); return; }
+    if (preview === Number(row.harga)) { setEditing(false); return; }
+    const field = row.harga_ke === 2 ? 'hargajual2' : 'hargajual';
+    setSaving(true);
+    setMsg(null);
+    try {
+      const res = await ApiService.patch('/masterbarang', { id: { key: 'id', value: row.id }, data: [{ [field]: preview }] });
+      if (!res?.status) { setMsg({ ok: false, text: typeof res?.reason === 'string' ? res.reason : 'Gagal menyimpan harga' }); return; }
+      onSaved(row.id, preview);
+      setEditing(false);
+      let ok = true;
+      let text = `Tersimpan: ${rupiah(preview)}`;
+      if (field === 'hargajual2') {
+        // Harga Jual Online ikut dikirim ke marketplace, sama seperti edit di Master Barang
+        try {
+          const sync = await ApiService.post('/ecommerce/sync/price', [{ id_barang: row.id }]);
+          if (!sync?.status) ok = false;
+        } catch {
+          ok = false;
+        }
+        if (!ok) text += ' (sinkron ke marketplace gagal, coba lagi nanti)';
+      }
+      setMsg({ ok, text });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.message || 'Gagal menyimpan harga' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <View style={styles.returCard}>
       <View style={styles.returHead}>
         <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>{row.nama}</Text>
-        <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>{row.margin}%</Text>
+        <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>{margin}%</Text>
       </View>
       <Text style={styles.returLine}>SKU: {row.sku || '-'}{row.satuan ? ` (${row.satuan})` : ''} · Stok {Number(row.stok ?? 0).toLocaleString('id-ID')}</Text>
-      <Text style={styles.returLine}>HPP {rupiah(row.hpp)} · Harga Jual {row.harga_ke} {rupiah(row.harga)}</Text>
+      <Text style={styles.returLine}>HPP {rupiah(row.hpp)}</Text>
+      {editing ? (
+        <View style={styles.editRow}>
+          <Text style={styles.returLine}>Harga Jual {labelHarga} Rp</Text>
+          <TextInput
+            style={styles.editInput}
+            value={value}
+            onChangeText={setValue}
+            keyboardType="number-pad"
+            autoFocus
+            editable={!saving}
+            onSubmitEditing={save}
+          />
+          {saving ? (
+            <ActivityIndicator color="#D97706" />
+          ) : (
+            <>
+              <TouchableOpacity onPress={save} style={styles.editBtn}><Ionicons name="checkmark" size={20} color="#16A34A" /></TouchableOpacity>
+              <TouchableOpacity onPress={() => { setEditing(false); setMsg(null); }} style={styles.editBtn}><Ionicons name="close" size={20} color="#6B7280" /></TouchableOpacity>
+            </>
+          )}
+        </View>
+      ) : (
+        <TouchableOpacity
+          activeOpacity={canEdit || locked ? 0.6 : 1}
+          onPress={() => {
+            if (locked) { setMsg({ ok: false, text: 'Harga Jual Online dikunci karena Sync Price mati (aktifkan di Pengaturan)' }); return; }
+            if (!canEdit) return;
+            setValue(String(Math.round(Number(row.harga))));
+            setMsg(null);
+            setEditing(true);
+          }}
+          style={styles.priceRow}
+        >
+          <Text style={[styles.returLine, { marginTop: 0 }]}>Harga Jual {labelHarga} </Text>
+          <Text style={[styles.priceText, locked && { color: '#9CA3AF' }]}>{rupiah(row.harga)}</Text>
+          <Ionicons name={locked ? 'lock-closed-outline' : 'create-outline'} size={14} color={locked ? '#9CA3AF' : '#B45309'} style={{ marginLeft: 4 }} />
+          {canEdit ? <Text style={styles.linkHint}>  Ketuk untuk ubah</Text> : null}
+        </TouchableOpacity>
+      )}
+      {msg ? <Text style={[styles.returLine, { color: msg.ok ? '#16A34A' : '#DC2626', fontWeight: '700' }]}>{msg.text}</Text> : null}
     </View>
   );
 }
@@ -152,6 +238,25 @@ export default function WidgetDetailScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [syncPrice, setSyncPrice] = useState<boolean | null>(null);
+  const batasMargin = Number(config?.batas ?? 20);
+
+  // Setting Sync Price: Harga Jual Online hanya boleh diubah bila menyala (sama dengan Master Barang)
+  useEffect(() => {
+    if (widgetId !== 'margin_barang') return;
+    let cancelled = false;
+    ApiService.get('/get/settings')
+      .then((r: any) => {
+        if (cancelled) return;
+        if (r?.status && Array.isArray(r.data)) setSyncPrice(r.data.find((s: any) => s.setting === 'sync_price')?.value === 'true');
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [widgetId]);
+
+  const onHargaSaved = useCallback((id: number, harga: number) => {
+    setRows(prev => prev.map(r => (r.id === id ? { ...r, harga, margin: hitungMargin(Number(r.hpp), harga) } : r)));
+  }, []);
 
   const load = useCallback(async () => {
     const id = begin();
@@ -239,7 +344,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} />;
-    if (kind === 'barang') return <BarangCard row={item} />;
+    if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
     return (
@@ -313,4 +418,9 @@ const styles = StyleSheet.create({
   marginBadge: { fontSize: 13, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, overflow: 'hidden', marginLeft: 8 },
   linkHint: { fontSize: 11, color: '#B45309', fontWeight: '700', marginTop: 6 },
   returLine: { fontSize: 12, color: '#4B5563', marginTop: 3 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', marginTop: 3 },
+  priceText: { fontSize: 13, fontWeight: '800', color: '#111827' },
+  editRow: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  editInput: { flex: 1, minWidth: 90, borderWidth: 1, borderColor: '#D97706', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, marginLeft: 6, fontSize: 14, fontWeight: '700', color: '#111827' },
+  editBtn: { padding: 6, marginLeft: 2 },
 });
