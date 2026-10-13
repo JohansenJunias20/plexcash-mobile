@@ -1,0 +1,1 @@
+﻿Dashboard: harga jual barang bisa diedit langsung dari widget Margin Barang.
