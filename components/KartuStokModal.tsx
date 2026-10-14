@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../hooks/useScreenInsets';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
+import { useAccess } from '../context/AccessContext';
 
 type TabType = 'Pembelian' | 'ReturPembelian' | 'Penjualan' | 'ReturPenjualan' | 'Booking' | 'Gabungan';
 
@@ -68,12 +69,14 @@ const formatDate = (value: any): string => {
 // ─── Per-tab table renderers ───────────────────────────────────────────────
 
 function PembelianTable({ data }: { data: any[] }) {
+  const { access } = useAccess();
+  const showHpp = !!access?.master?.show_hpp;
   const renderItem = ({ item, index }: { item: any; index: number }) => (
     <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
       <Text style={[tableStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
       <Text style={[tableStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
       <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
-      <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_beli)}</Text>
+      {showHpp && <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_beli)}</Text>}
     </View>
   );
   return (
@@ -82,7 +85,7 @@ function PembelianTable({ data }: { data: any[] }) {
         <Text style={[tableStyles.th, { flex: 0.5 }]}>ID</Text>
         <Text style={[tableStyles.th, { flex: 1.2 }]}>Tanggal</Text>
         <Text style={[tableStyles.th, { flex: 0.7 }]}>Qty</Text>
-        <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Beli</Text>
+        {showHpp && <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Beli</Text>}
       </View>
       <FlatList
         data={data}
@@ -96,12 +99,14 @@ function PembelianTable({ data }: { data: any[] }) {
 }
 
 function ReturPembelianTable({ data }: { data: any[] }) {
+  const { access } = useAccess();
+  const showHpp = !!access?.master?.show_hpp;
   const renderItem = ({ item, index }: { item: any; index: number }) => (
     <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
       <Text style={[tableStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
       <Text style={[tableStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
       <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty_retur ?? '-'}</Text>
-      <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_beli)}</Text>
+      {showHpp && <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_beli)}</Text>}
     </View>
   );
   return (
@@ -110,7 +115,7 @@ function ReturPembelianTable({ data }: { data: any[] }) {
         <Text style={[tableStyles.th, { flex: 0.5 }]}>ID</Text>
         <Text style={[tableStyles.th, { flex: 1.2 }]}>Tanggal</Text>
         <Text style={[tableStyles.th, { flex: 0.7 }]}>Qty Retur</Text>
-        <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Beli</Text>
+        {showHpp && <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Beli</Text>}
       </View>
       <FlatList
         data={data}
@@ -222,7 +227,7 @@ function GabunganTable({ data }: { data: any[] }) {
       <Text style={[tableStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
-      <Text style={[tableStyles.td, { width: 110 }]}>{formatCurrency(item.harga)}</Text>
+      <Text style={[tableStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
     </View>
   );
   return (

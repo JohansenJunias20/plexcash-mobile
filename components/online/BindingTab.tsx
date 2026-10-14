@@ -201,8 +201,10 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
           style: 'destructive',
           onPress: async () => {
             try {
+              // PATCH: unbind dihitung sebagai edit, butuh izin update (backend lama hanya punya GET)
               const response = await ApiService.authenticatedRequest(
-                `/unbind-product?id_online_mb=${platform.id_online_mb}`
+                `/unbind-product?id_online_mb=${platform.id_online_mb}`,
+                { method: 'PATCH' }
               );
               
               if (response?.status) {
@@ -213,7 +215,12 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
               }
             } catch (error) {
               console.error('Error unbinding:', error);
-              Alert.alert('Error', 'Failed to unbind product');
+              Alert.alert(
+                'Error',
+                (error as Error)?.message === 'Forbidden'
+                  ? 'Anda tidak memiliki izin edit (update) untuk unbind produk'
+                  : 'Failed to unbind product'
+              );
             }
           },
         },
@@ -403,7 +410,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
       console.log('🔗 [BIND] Sending bind request:', JSON.stringify(uploadPayload));
 
       const bindResponse = await ApiService.authenticatedRequest('/ecommerce/bind', {
-        method: 'POST',
+        method: 'PATCH', // bind dihitung sebagai edit -> butuh izin update
         body: JSON.stringify(uploadPayload),
       });
 
@@ -428,7 +435,12 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
       Alert.alert('Berhasil', `Produk berhasil di-bind ke ${selectedAccount.platform}`);
     } catch (error) {
       console.error('Error binding product:', error);
-      Alert.alert('Error', 'Gagal melakukan bind produk');
+      Alert.alert(
+        'Error',
+        (error as Error)?.message === 'Forbidden'
+          ? 'Anda tidak memiliki izin edit (update) untuk bind produk'
+          : 'Gagal melakukan bind produk'
+      );
     } finally {
       setBindingInProgress(false);
     }

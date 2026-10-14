@@ -5,6 +5,7 @@ import type { AppStackParamList } from '../../navigation/RootNavigator';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
 import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/AccessContext';
 
 type Route = RouteProp<AppStackParamList, 'Kartustok'>;
 
@@ -26,6 +27,8 @@ const formatDate = (value: any): string => {
 export default function KartustokScreen(): JSX.Element {
   const route = useRoute<Route>();
   const id = route.params.id;
+  const { access } = useAccess();
+  const showHpp = !!access?.master?.show_hpp; // harga beli / HPP hanya untuk user dengan izin Show HPP
   const [tab, setTab] = useState<'Pembelian'|'ReturPembelian'|'Penjualan'|'ReturPenjualan'|'Booking'|'Gabungan'>('Pembelian');
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
@@ -95,7 +98,7 @@ export default function KartustokScreen(): JSX.Element {
           <Text style={[tStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
           <Text style={[tStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
           <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
-          <Text style={[tStyles.td, { flex: 1.7 }]}>{formatCurrency(item.harga_beli)}</Text>
+          {showHpp && <Text style={[tStyles.td, { flex: 1.7 }]}>{formatCurrency(item.harga_beli)}</Text>}
         </View>
       );
       return (
@@ -104,7 +107,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { flex: 0.5 }]}>ID</Text>
             <Text style={[tStyles.th, { flex: 1.2 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { flex: 0.6 }]}>Qty</Text>
-            <Text style={[tStyles.th, { flex: 1.7 }]}>Harga Beli</Text>
+            {showHpp && <Text style={[tStyles.th, { flex: 1.7 }]}>Harga Beli</Text>}
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -116,7 +119,7 @@ export default function KartustokScreen(): JSX.Element {
           <Text style={[tStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
           <Text style={[tStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
           <Text style={[tStyles.td, { flex: 0.8 }]}>{item.qty_retur ?? '-'}</Text>
-          <Text style={[tStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_beli)}</Text>
+          {showHpp && <Text style={[tStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_beli)}</Text>}
         </View>
       );
       return (
@@ -125,7 +128,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { flex: 0.5 }]}>ID</Text>
             <Text style={[tStyles.th, { flex: 1.2 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { flex: 0.8 }]}>Qty Retur</Text>
-            <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Beli</Text>
+            {showHpp && <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Beli</Text>}
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -209,9 +212,9 @@ export default function KartustokScreen(): JSX.Element {
         <Text style={[tStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
-        <Text style={[tStyles.td, { width: 110 }]}>{formatCurrency(item.harga)}</Text>
+        <Text style={[tStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
         {/* DPP Hidden */}
-        <Text style={[tStyles.td, { width: 110 }]}>{formatCurrency(item.hpp)}</Text>
+        {showHpp && <Text style={[tStyles.td, { width: 110 }]}>{formatCurrency(item.hpp)}</Text>}
       </View>
     );
     return (
@@ -226,7 +229,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { width: 70 }]}>Total Qty</Text>
             <Text style={[tStyles.th, { width: 110 }]}>Harga</Text>
             {/* DPP Hidden */}
-            <Text style={[tStyles.th, { width: 110 }]}>HPP</Text>
+            {showHpp && <Text style={[tStyles.th, { width: 110 }]}>HPP</Text>}
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
