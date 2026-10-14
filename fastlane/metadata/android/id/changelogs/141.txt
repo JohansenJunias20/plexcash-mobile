@@ -1,0 +1,1 @@
+﻿Diskon: perbaiki promo dari tab Analisis agar produk masuk ke campaign Shopee (sebelumnya campaign kosong). Bind/unbind produk kini memakai izin update. Harga beli/HPP di kartu stok disembunyikan tanpa izin Show HPP.
