@@ -78,6 +78,7 @@ export default function DiskonScreen({ navigation }: any) {
   const livePromoKey = (item: any) => `${item.discount_id}:${item.id_ecommerce}`;
 
   const openAddModalWithItems = (items: any[], shopId?: number) => {
+    if (items.length === 0) return;
     setPreselectedItems(items);
     if (shopId) {
       const shopObj = shops.find(s => s.id === shopId || s.ID === shopId);
@@ -962,6 +963,8 @@ export default function DiskonScreen({ navigation }: any) {
     const selectAll = () => setAnalisisSelected(new Set(allIds));
     const clearAll = () => setAnalisisSelected(new Set());
 
+    // id / v.id dari endpoint analisis bisa berupa item_id Shopee (produk belum ter-bind),
+    // jadi id master barang HARUS dari id_masterbarang; yang tidak ter-bind dilewati.
     const buildPromoItems = (ids: Set<number>) => {
       const items: any[] = [];
       (analisisItems as any[]).forEach((i: any) => {
@@ -975,7 +978,7 @@ export default function DiskonScreen({ navigation }: any) {
                   : `${i.nama} - ${v.nama}`)
                 : i.nama;
               items.push({
-                id_masterbarang: v.id || v.id_masterbarang || v.id_produk || currentId,
+                id_masterbarang: v.id_masterbarang,
                 nama: fullName,
                 sku: v.sku || i.sku,
                 merk: v.merk || i.merk,
@@ -990,7 +993,7 @@ export default function DiskonScreen({ navigation }: any) {
             });
           } else {
             items.push({
-              id_masterbarang: currentId,
+              id_masterbarang: i.id_masterbarang,
               nama: i.nama,
               sku: i.sku,
               merk: i.merk,
@@ -1005,7 +1008,11 @@ export default function DiskonScreen({ navigation }: any) {
           }
         }
       });
-      return items;
+      const bound = items.filter((it: any) => !!it.id_masterbarang);
+      if (bound.length < items.length) {
+        Alert.alert('Info', `${items.length - bound.length} produk/varian belum ter-bind ke master barang sehingga tidak bisa dipromokan dari sini dan dilewati.`);
+      }
+      return bound;
     };
 
     return (

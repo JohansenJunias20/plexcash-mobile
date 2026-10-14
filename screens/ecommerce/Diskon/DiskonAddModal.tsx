@@ -102,8 +102,9 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     if (item.variants && item.variants.length > 0 && !item.is_single_product) {
       const newItemsToAdd: any[] = [];
       item.variants.forEach((v: any) => {
-        const vId = v.id || v.id_masterbarang || v.id_produk || item.id || item.id_masterbarang || item.ID;
-        if (!selectedItems.find(i => i.id_masterbarang === vId)) {
+        // id dari endpoint analisis bisa item_id Shopee (belum ter-bind) -> hanya pakai id_masterbarang
+        const vId = v.id_masterbarang;
+        if (vId && !selectedItems.find(i => i.id_masterbarang === vId)) {
           const parentName = item.nama || item.NAMA || item.local_nama || '';
           const fullName = v.nama
             ? (v.nama.toLowerCase().includes(parentName.toLowerCase())
@@ -135,7 +136,11 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       setSearchQuery('');
       checkPromoConflicts(selectedShop?.id || selectedShop?.ID, newItems);
     } else {
-      const currentId = item.id || item.id_masterbarang || item.id_produk || item.ID;
+      const currentId = item.id_masterbarang;
+      if (!currentId) {
+        Alert.alert('Info', 'Barang ini belum ter-bind ke master barang sehingga tidak bisa dipromokan.');
+        return;
+      }
       if (selectedItems.find(i => i.id_masterbarang === currentId)) {
         Alert.alert('Info', 'Barang sudah ada di daftar');
         return;
@@ -282,7 +287,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       details: (() => {
         let flattened: any[] = [];
         selectedItems.forEach(i => {
-          const itemMappings = onlineMappings.filter(m => m.id_masterbarang === i.id_masterbarang);
+          const itemMappings = onlineMappings.filter(m => String(m.id_masterbarang) === String(i.id_masterbarang));
           let includedIds = i.included_id_onlines;
           if (!includedIds || includedIds.length === 0) {
             includedIds = itemMappings.map(m => m.id_online);
@@ -307,6 +312,10 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
         return flattened;
       })()
     };
+
+    if (payload.details.length === 0) {
+      return Alert.alert('Error', 'Tidak ada produk yang terhubung ke toko ini, promo tidak dibuat. Pastikan produk sudah ter-bind ke master barang.');
+    }
 
     setSaving(true);
     try {
