@@ -107,6 +107,8 @@ export default function ModalImportWizard({
   const [nomorAkun, setNomorAkun] = useState('');
   const [importStok, setImportStok] = useState(true);
   const [skipEmptySku, setSkipEmptySku] = useState(true);
+  // true = barang yang sudah ada di Master Barang ikut menimpa Harga Jual Online (hargajual2) dengan harga marketplace
+  const [importHarga, setImportHarga] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState<{ processed: number; total: number } | null>(
     null
@@ -327,6 +329,7 @@ export default function ModalImportWizard({
             ids: chunk,
             baganakun: nomorAkun,
             import_stok: importStok,
+            import_harga: importHarga,
             buat_baru: true,
             skip_empty_sku: skipEmptySku,
           });
@@ -620,6 +623,16 @@ export default function ModalImportWizard({
                 style={importStok ? styles.toggleActive : styles.toggleInactive}
               >
                 <View style={importStok ? styles.knobActive : styles.knobInactive} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Import Harga? (timpa Harga Jual Online barang yang sudah ada)</Text>
+              <TouchableOpacity
+                onPress={() => setImportHarga(!importHarga)}
+                style={importHarga ? styles.toggleActive : styles.toggleInactive}
+              >
+                <View style={importHarga ? styles.knobActive : styles.knobInactive} />
               </TouchableOpacity>
             </View>
 

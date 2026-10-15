@@ -787,8 +787,48 @@ export default function ReturOnlineScreen() {
     approve_time: moment().format('YYYY-MM-DD HH:mm:ss'),
   });
 
+  const pendingPatch = () => ({
+    approved: 0,
+    status: 'pending',
+    cancel_by: '',
+    approve_by: '',
+    error_reason: '',
+  });
+
   const reasonToText = (reason: any): string =>
     typeof reason === 'string' ? reason : reason?.message || JSON.stringify(reason);
+
+  // Kembalikan komplain yang sudah ditolak ke Pending (sama dengan website: tombol di tab Ditolak).
+  // Hanya status lokal PlexSeller yang dikembalikan; keputusan yang sudah dikirim ke marketplace tidak ditarik.
+  const reopenKomplainRow = (row: any) => {
+    const key = rowKey(row);
+    Alert.alert('Konfirmasi', 'Kembalikan retur/komplain yang sudah ditolak ini ke Pending?', [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Ya, Kembalikan',
+        onPress: async () => {
+          try {
+            setProcessingRowId(key);
+            const response = await ApiService.post('/ecommerce/returonline/reopen', {
+              id: Number(row.id_database) > 0 ? Number(row.id_database) : undefined,
+              id_online: row.id_online || undefined,
+              id_retur: row.id_reverse || row.id_retur || undefined,
+            });
+            if (response?.status) {
+              patchRows('komplain', new Set([key]), pendingPatch);
+              Alert.alert('Sukses', 'Retur dikembalikan ke Pending');
+            } else {
+              Alert.alert('Gagal', reasonToText(response?.reason || response?.message || 'Gagal mengembalikan ke pending'));
+            }
+          } catch (e: any) {
+            Alert.alert('Error', e?.message || 'Gagal mengembalikan ke pending');
+          } finally {
+            setProcessingRowId(null);
+          }
+        },
+      },
+    ]);
+  };
 
   // Modal rincian hasil persetujuan massal (pesanan gagal + alasannya)
   const showApproveResult = (successCount: number, failList: { id: any; reason: any }[], selectedRows: any[]) => {
@@ -1919,6 +1959,26 @@ export default function ReturOnlineScreen() {
 
           {/* Notes */}
           <NotesField row={item} onSave={saveNotes} onShowHistory={setNotesHistoryRow} />
+
+          {/* Aksi per baris: Komplain ditolak -> kembalikan ke Pending */}
+          {Tipe === 'komplain' && isRejected && (
+            <View style={styles.rowActions}>
+              <TouchableOpacity
+                disabled={processingRowId === key}
+                onPress={() => reopenKomplainRow(item)}
+                style={[styles.rowActionBtn, { backgroundColor: '#d97706' }]}
+              >
+                {processingRowId === key ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="arrow-undo-outline" size={16} color="#fff" />
+                    <Text style={styles.rowActionText}>KEMBALIKAN KE PENDING</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Aksi per baris: Komplain pending (setujui / tolak) */}
           {Tipe === 'komplain' && isPending && (
