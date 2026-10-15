@@ -95,6 +95,12 @@ export default function PesananV2Screen() {
 
   // Pagination
   const [pagination, setPagination] = useState({ page: 1, per_page: 50, total_records: 0, total_pages: 0 });
+  // Ref agar fetchOrders tidak berubah identitas tiap halaman bertambah (kalau berubah, useFocusEffect
+  // & syncLiveOrders ikut jalan ulang -> list di-reset ke halaman 1 = flicker saat scroll load more).
+  const paginationRef = useRef(pagination);
+  paginationRef.current = pagination;
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
 
   // Filters
   const [currentTab, setCurrentTab] = useState('SEMUA');
@@ -194,6 +200,14 @@ export default function PesananV2Screen() {
     if (!params?.isLoadMore && !params?.isRefresh) {
       setLoading(true);
     }
+    if (params?.isLoadMore) {
+      loadingMoreRef.current = true;
+      setLoadingMore(true);
+    } else if (loadingMoreRef.current) {
+      // Fetch non-load-more menggantikan load more yang masih berjalan (hasilnya akan dibuang)
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
 
     const effectiveTags = params?.search_values ?? searchTags;
     const effectiveType = params?.search_type ?? searchType;
@@ -204,8 +218,8 @@ export default function PesananV2Screen() {
     const effectiveFilterResep = params?.filter_resep !== undefined ? params.filter_resep : filterResep;
     const effectiveStatus = params?.status ?? currentTab;
     const effectiveOrderType = params?.order_type ?? orderTypeFilter;
-    const effectivePage = params?.page ?? pagination.page;
-    const effectivePerPage = params?.per_page ?? pagination.per_page;
+    const effectivePage = params?.page ?? paginationRef.current.page;
+    const effectivePerPage = params?.per_page ?? paginationRef.current.per_page;
 
     const queryParams = new URLSearchParams({
         status: effectiveStatus,
@@ -412,9 +426,13 @@ export default function PesananV2Screen() {
         if (thisFetchId === fetchIdRef.current) {
             setLoading(false);
             setRefreshing(false);
+            if (params?.isLoadMore) {
+                loadingMoreRef.current = false;
+                setLoadingMore(false);
+            }
         }
     }
-  }, [currentTab, pagination.page, pagination.per_page, searchTags, searchType, sortMethod, dateType, dateStart, dateEnd, filterCetak, filterScan, filterPengiriman, selectedEcommerces, hasPenjualan, kurirFilters, platformFilter, filterResep, orderTypeFilter, ecommerceList]);
+  }, [currentTab, searchTags, searchType, sortMethod, dateType, dateStart, dateEnd, filterCetak, filterScan, filterPengiriman, selectedEcommerces, hasPenjualan, kurirFilters, platformFilter, filterResep, orderTypeFilter, ecommerceList]);
 
   // Live Sync (matches Web's behavior for syncing Instant/Kilat orders from Marketplace)
   const syncLiveOrders = useCallback(async () => {
@@ -454,7 +472,7 @@ export default function PesananV2Screen() {
       kilatAllOrdersRef.current = allKilatOrders;
 
       // After syncing, if we are still on the same sync run, refresh the local database view 
-      if (currentSyncId === syncIdRef.current) {
+      if (currentSyncId === syncIdRef.current && !loadingMoreRef.current) {
         fetchOrders({ isRefresh: true });
       }
     } catch (err) {
@@ -509,7 +527,7 @@ export default function PesananV2Screen() {
   };
 
   const loadMore = () => {
-    if (loading || refreshing || pagination.page >= pagination.total_pages) return;
+    if (loading || refreshing || loadingMoreRef.current || pagination.page >= pagination.total_pages) return;
     fetchOrders({ page: pagination.page + 1, isLoadMore: true });
   };
 
@@ -1499,7 +1517,7 @@ export default function PesananV2Screen() {
               onEndReached={loadMore}
               onEndReachedThreshold={0.5}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#D97706']} />}
-              ListFooterComponent={<View style={{ padding: 20 }}>{(loading || refreshing) && orders.length > 0 && <ActivityIndicator color="#D97706" />}</View>}
+              ListFooterComponent={<View style={{ padding: 20 }}>{(loading || refreshing || loadingMore) && orders.length > 0 && <ActivityIndicator color="#D97706" />}</View>}
           />
       )}
 
