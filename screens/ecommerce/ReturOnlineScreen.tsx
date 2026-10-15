@@ -378,7 +378,6 @@ export default function ReturOnlineScreen() {
   // Tab & state filters
   const [Tipe, setTipe] = useState<'komplain' | 'lainnya'>('komplain');
   const [Reason, setReason] = useState<'pengiriman_gagal' | 'dibatalkan'>('pengiriman_gagal');
-  const [MenuIndex, setMenuIndex] = useState<'pending' | 'disetujui' | 'ditolak'>('pending');
 
   // E-Commerce Shop Filters
   const [CurrentEcommerce, setCurrentEcommerce] = useState<{ id: number; name: string; platform: string }>({
@@ -560,9 +559,6 @@ export default function ReturOnlineScreen() {
             error_reason: '',
           }));
           setData(mapped);
-          if (search && mapped.length > 0 && mapped.some((m: any) => getRowStatus(m) === 'approved')) {
-            setMenuIndex('disetujui');
-          }
         } else {
           Alert.alert('Error', (typeof res?.reason === 'string' && res.reason) || 'Gagal memuat data komplain');
         }
@@ -1628,11 +1624,6 @@ export default function ReturOnlineScreen() {
             if (tgl.isValid() && (tgl.isBefore(startBound) || tgl.isAfter(endBound))) return false;
           }
         }
-        if (!q) {
-          if (MenuIndex === 'pending' && st !== 'pending') return false;
-          if (MenuIndex === 'disetujui' && st !== 'approved') return false;
-          if (MenuIndex === 'ditolak' && st !== 'rejected') return false;
-        }
       } else {
         const dateVal = dt.tanggal || dt.tanggal_order || dt.approve_time;
         if (st !== 'pending' && dateVal && !q) {
@@ -1687,7 +1678,9 @@ export default function ReturOnlineScreen() {
 
   const filteredRows = getFilteredData();
   const selectedItemsArr = filteredRows.filter((r) => selectedRowIds.has(rowKey(r)));
-  const hasPendingKomplain = Tipe === 'komplain' && MenuIndex === 'pending' && selectedItemsArr.length > 0;
+  // Aksi massal komplain hanya berlaku untuk baris berstatus Pending (tanpa sub-tab, pilihan bisa campur status)
+  const selectedPendingKomplain = Tipe === 'komplain' ? selectedItemsArr.filter((r) => getRowStatus(r) === 'pending') : [];
+  const hasPendingKomplain = selectedPendingKomplain.length > 0;
   const hasSelectionLainnya = Tipe === 'lainnya' && selectedItemsArr.length > 0;
 
   // RENDER CARD COMPONENT
@@ -2123,7 +2116,6 @@ export default function ReturOnlineScreen() {
             style={[styles.segmentBtn, Tipe === 'komplain' && styles.segmentBtnActive]}
             onPress={() => {
               setTipe('komplain');
-              setMenuIndex('pending');
             }}
           >
             <Text style={[styles.segmentText, Tipe === 'komplain' && styles.segmentTextActive]}>Komplain</Text>
@@ -2141,24 +2133,9 @@ export default function ReturOnlineScreen() {
       </LinearGradient>
 
       {/* 2. Sub tabs */}
+      {Tipe === 'lainnya' && (
       <View style={styles.subTabBar}>
-        {Tipe === 'komplain' && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.subTabScroll}>
-            {['pending', 'disetujui', 'ditolak'].map((status) => (
-              <TouchableOpacity
-                key={status}
-                style={[styles.subTabItem, MenuIndex === status && styles.subTabItemActive]}
-                onPress={() => setMenuIndex(status as any)}
-              >
-                <Text style={[styles.subTabText, MenuIndex === status && styles.subTabTextActive]}>
-                  {status === 'pending' ? 'Pending' : status === 'disetujui' ? 'Disetujui' : 'Ditolak'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        )}
-
-        {Tipe === 'lainnya' && (
+        {(
           <View style={styles.reasonTabContainer}>
             <TouchableOpacity
               style={[styles.reasonTab, Reason === 'pengiriman_gagal' && styles.reasonTabActive]}
@@ -2179,6 +2156,7 @@ export default function ReturOnlineScreen() {
           </View>
         )}
       </View>
+      )}
 
       {/* 3. Horizontal Scrollable Ecommerce Shop Filters */}
       <View style={styles.shopFilterBar}>
@@ -2303,7 +2281,7 @@ export default function ReturOnlineScreen() {
 
                 <TouchableOpacity
                   disabled={processingBulk}
-                  onPress={() => rejectKomplainRows(selectedItemsArr)}
+                  onPress={() => rejectKomplainRows(selectedPendingKomplain)}
                   style={[styles.bulkApproveBtn, { backgroundColor: '#ef4444', marginLeft: 8 }]}
                 >
                   <Ionicons name="close-circle" size={18} color="#fff" />
@@ -2312,7 +2290,7 @@ export default function ReturOnlineScreen() {
 
                 <TouchableOpacity
                   disabled={processingBulk}
-                  onPress={() => approveKomplainRows(selectedItemsArr)}
+                  onPress={() => approveKomplainRows(selectedPendingKomplain)}
                   style={[styles.bulkApproveBtn, { marginLeft: 8 }]}
                 >
                   {processingBulk ? (
