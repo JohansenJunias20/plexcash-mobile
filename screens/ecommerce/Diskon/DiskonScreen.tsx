@@ -580,7 +580,7 @@ export default function DiskonScreen({ navigation }: any) {
                   { label: 'Margin < 80% dari HPP', preset: 'margin_80_hpp' },
                   { label: 'Margin < 90% dari HPP', preset: 'margin_90_hpp' },
                   { label: 'Promo < HPP (Rugi)', preset: 'promo_lt_hpp' },
-                  { label: 'Diskon > 50% dari HJ-2', preset: 'disc_gt_50_hj2' },
+                  { label: 'Diskon > 50% dari Harga Online', preset: 'disc_gt_50_hj2' },
                 ].map(t => (
                   <TouchableOpacity key={t.preset} style={styles.bulkCheckPresetChip} onPress={() => handleSelectCheckPreset(t.preset)}>
                     <Text style={styles.bulkCheckPresetChipText}>{t.label}</Text>
@@ -593,7 +593,7 @@ export default function DiskonScreen({ navigation }: any) {
                 {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
                   <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceA === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceA(v)}>
                     <Text style={[styles.filterChipText, bulkCheckPriceA === v && styles.filterChipTextActive]}>
-                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
+                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'Harga Online' : 'HPP'}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -604,7 +604,7 @@ export default function DiskonScreen({ navigation }: any) {
                 {(['current_promo', 'hj2', 'hpp'] as const).map(v => (
                   <TouchableOpacity key={v} style={[styles.filterChip, bulkCheckPriceB === v && styles.filterChipActive]} onPress={() => setBulkCheckPriceB(v)}>
                     <Text style={[styles.filterChipText, bulkCheckPriceB === v && styles.filterChipTextActive]}>
-                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'HJ-2' : 'HPP'}
+                      {v === 'current_promo' ? 'Harga Promo' : v === 'hj2' ? 'Harga Online' : 'HPP'}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -636,9 +636,9 @@ export default function DiskonScreen({ navigation }: any) {
 
               <View style={{ backgroundColor: '#eff6ff', borderRadius: 8, padding: 10, marginTop: 12, marginBottom: 4 }}>
                 <Text style={{ fontSize: 12, color: '#1e3a8a' }}>
-                  Aturan: {bulkCheckPriceA === 'current_promo' ? 'Harga Promo' : bulkCheckPriceA === 'hj2' ? 'HJ-2' : 'HPP'}
+                  Aturan: {bulkCheckPriceA === 'current_promo' ? 'Harga Promo' : bulkCheckPriceA === 'hj2' ? 'Harga Online' : 'HPP'}
                   {' '}{bulkCheckOperator === 'lt' ? '<' : bulkCheckOperator === 'lte' ? '≤' : bulkCheckOperator === 'gt' ? '>' : bulkCheckOperator === 'gte' ? '≥' : '='}{' '}
-                  {bulkCheckPriceB === 'current_promo' ? 'Harga Promo' : bulkCheckPriceB === 'hj2' ? 'HJ-2' : 'HPP'}
+                  {bulkCheckPriceB === 'current_promo' ? 'Harga Promo' : bulkCheckPriceB === 'hj2' ? 'Harga Online' : 'HPP'}
                   {' '}{(parseFloat(bulkCheckVal || '0') >= 0 ? '+' : '')}{bulkCheckVal || '0'}%
                 </Text>
               </View>
@@ -1104,7 +1104,7 @@ export default function DiskonScreen({ navigation }: any) {
                       <Text style={styles.cardDetail}>SKU: {item.sku}{item.merk ? ` · ${item.merk}` : ''}</Text>
                       <View style={styles.rowBetween}>
                         <Text style={styles.cardDetail}>HPP: Rp {Number(item.hpp).toLocaleString('id-ID')}</Text>
-                        <Text style={styles.cardDetail}>HJ2: Rp {Number(item.harga_jual_2).toLocaleString('id-ID')}</Text>
+                        <Text style={styles.cardDetail}>Harga Online: Rp {Number(item.harga_jual_2).toLocaleString('id-ID')}</Text>
                       </View>
                       
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
@@ -1155,7 +1155,7 @@ export default function DiskonScreen({ navigation }: any) {
                                   <Text style={{ fontSize: 11, color: '#64748b' }}>{v.sku}</Text>
                                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
                                     <Text style={{ fontSize: 12, color: '#475569' }}>HPP: Rp {Number(v.hpp).toLocaleString('id-ID')}</Text>
-                                    <Text style={{ fontSize: 12, color: '#475569' }}>HJ2: Rp {Number(v.harga_jual_2).toLocaleString('id-ID')}</Text>
+                                    <Text style={{ fontSize: 12, color: '#475569' }}>Harga Online: Rp {Number(v.harga_jual_2).toLocaleString('id-ID')}</Text>
                                   </View>
                                 </View>
                               ))}
@@ -1375,7 +1375,7 @@ export default function DiskonScreen({ navigation }: any) {
                       <Text style={{ fontSize: 12, fontWeight: '600' }}>Rp {Number(item.hpp).toLocaleString('id-ID')}</Text>
                     </View>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-                      <Text style={{ fontSize: 12, color: '#64748b' }}>Base (HJ2)</Text>
+                      <Text style={{ fontSize: 12, color: '#64748b' }}>Base (Harga Online)</Text>
                       <Text style={{ fontSize: 12, fontWeight: '600' }}>Rp {Number(item.harga_jual_2 ?? item.harga_base ?? item.hargajual2 ?? 0).toLocaleString('id-ID')}</Text>
                     </View>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4, paddingTop: 4, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>

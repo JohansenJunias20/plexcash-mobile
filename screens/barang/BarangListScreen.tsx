@@ -49,6 +49,10 @@ interface SyncPlatformResult {
   shop_name: string;
   success: boolean;
   error?: string;
+  // Field tambahan dari laporan sync harga (server lama tidak mengirimnya)
+  queued?: boolean;
+  skipped?: boolean;
+  warnings?: string[];
 }
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'BarangList'>;
@@ -84,7 +88,14 @@ export default function BarangListScreen(): JSX.Element {
   const [syncResultData, setSyncResultData] = useState<SyncPlatformResult[] | null>(null);
   const [syncResultDisabled, setSyncResultDisabled] = useState(false);
   const [syncResultDisabledReason, setSyncResultDisabledReason] = useState('');
-  const [syncPriceResult, setSyncPriceResult] = useState<{ success: boolean; error?: string } | null>(null);
+  const [syncPriceResult, setSyncPriceResult] = useState<{
+    success: boolean;
+    error?: string;
+    disabled?: boolean;          // Sync Price Automatis mati -> warning saja
+    platforms?: SyncPlatformResult[];  // laporan per toko (server baru)
+  } | null>(null);
+  // Hindari hasil sync produk sebelumnya menimpa modal produk yang baru (aturan stale response)
+  const syncRunRef = React.useRef(0);
 
   const PAGE_SIZE = 30;
 
@@ -229,6 +240,8 @@ export default function BarangListScreen(): JSX.Element {
   const handleSyncStock = async () => {
     if (!selectedItem) return;
     setShowActionSheet(false);
+    const runId = ++syncRunRef.current;
+    const isCurrent = () => runId === syncRunRef.current;
 
     // Reset result state and show modal
     setSyncResultProductName(selectedItem.nama || selectedItem.sku);
@@ -257,6 +270,7 @@ export default function BarangListScreen(): JSX.Element {
             body,
           });
           const stockData = await stockRes.json();
+          if (!isCurrent()) return;
 
           if (stockData.status) {
             const syncData = stockData.data;
@@ -279,6 +293,7 @@ export default function BarangListScreen(): JSX.Element {
             ]);
           }
         } catch (err) {
+          if (!isCurrent()) return;
           setSyncResultData([
             {
               platform: 'ERROR',
@@ -300,13 +315,25 @@ export default function BarangListScreen(): JSX.Element {
             body,
           });
           const priceData = await priceRes.json();
-          setSyncPriceResult({ success: priceData.status, error: priceData.status ? undefined : (priceData.reason || 'Sync harga gagal') });
+          if (!isCurrent()) return;
+          if (!priceData.status) {
+            setSyncPriceResult({ success: false, error: priceData.reason || 'Sync harga gagal' });
+          } else if (priceData.data?.disabled) {
+            setSyncPriceResult({ success: true, disabled: true, error: priceData.data.reason || 'Sync harga dinonaktifkan di pengaturan.' });
+          } else if (Array.isArray(priceData.data?.platforms)) {
+            const platforms: SyncPlatformResult[] = priceData.data.platforms;
+            setSyncPriceResult({ success: platforms.every(p => p.success || p.skipped), platforms });
+          } else {
+            // Server lama: tidak ada laporan per toko
+            setSyncPriceResult({ success: true });
+          }
         } catch (err) {
+          if (!isCurrent()) return;
           setSyncPriceResult({ success: false, error: String(err) });
         }
       }
     } finally {
-      setSyncResultLoading(false);
+      if (isCurrent()) setSyncResultLoading(false);
     }
   };
 
@@ -355,31 +382,37 @@ export default function BarangListScreen(): JSX.Element {
   );
 
   // Render per-platform row in sync result modal
-  const renderPlatformRow = (p: SyncPlatformResult, idx: number) => (
-    <View key={idx} style={[styles.platformRow, p.success ? styles.platformRowSuccess : styles.platformRowError]}>
-      <View style={styles.platformRowLeft}>
-        <View style={[styles.platformBadge, { backgroundColor: getPlatformColor(p.platform) }]}>
-          <Text style={styles.platformBadgeText}>{p.platform}</Text>
+  const renderPlatformRow = (p: SyncPlatformResult, idx: number) => {
+    const warn = p.skipped || p.queued;
+    const color = warn ? '#d97706' : p.success ? '#059669' : '#dc2626';
+    const label = p.skipped ? 'Dilewati' : p.queued ? 'Antrian' : p.success ? 'Berhasil' : 'Gagal';
+    return (
+      <View key={idx} style={[styles.platformRow, p.success || warn ? styles.platformRowSuccess : styles.platformRowError]}>
+        <View style={styles.platformRowLeft}>
+          <View style={[styles.platformBadge, { backgroundColor: getPlatformColor(p.platform) }]}>
+            <Text style={styles.platformBadgeText}>{p.platform}</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.shopName} numberOfLines={1}>{p.shop_name || p.shop_id || '-'}</Text>
+            {!p.success && !warn && p.error && (
+              <Text style={styles.errorText} numberOfLines={4}>{p.error}</Text>
+            )}
+            {(p.warnings || []).map((w, i) => (
+              <Text key={i} style={[styles.errorText, { color: '#b45309' }]} numberOfLines={3}>⚠️ {w}</Text>
+            ))}
+          </View>
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.shopName} numberOfLines={1}>{p.shop_name || p.shop_id || '-'}</Text>
-          {!p.success && p.error && (
-            <Text style={styles.errorText} numberOfLines={2}>{p.error}</Text>
-          )}
+        <View style={[styles.statusBadge, p.success || warn ? styles.statusSuccess : styles.statusError]}>
+          <Ionicons
+            name={warn ? 'alert-circle' : p.success ? 'checkmark-circle' : 'close-circle'}
+            size={18}
+            color={color}
+          />
+          <Text style={[styles.statusText, { color }]}>{label}</Text>
         </View>
       </View>
-      <View style={[styles.statusBadge, p.success ? styles.statusSuccess : styles.statusError]}>
-        <Ionicons
-          name={p.success ? 'checkmark-circle' : 'close-circle'}
-          size={18}
-          color={p.success ? '#059669' : '#dc2626'}
-        />
-        <Text style={[styles.statusText, { color: p.success ? '#059669' : '#dc2626' }]}>
-          {p.success ? 'Berhasil' : 'Gagal'}
-        </Text>
-      </View>
-    </View>
-  );
+    );
+  };
 
   const getPlatformColor = (platform: string): string => {
     const colors: Record<string, string> = {
@@ -583,7 +616,23 @@ export default function BarangListScreen(): JSX.Element {
               {/* Price Sync Result */}
               {!syncResultLoading && syncPriceEnabled && syncPriceResult !== null && (
                 <View style={styles.priceResultSection}>
-                  <Text style={styles.sectionLabel}>💰 Hasil Sync Harga</Text>
+                  <Text style={styles.sectionLabel}>💰 Hasil Sync Harga (Harga Online)</Text>
+                  {syncPriceResult.disabled ? (
+                    <View style={styles.disabledContainer}>
+                      <Ionicons name="warning-outline" size={32} color="#d97706" />
+                      <Text style={styles.disabledTitle}>Sync Harga Dinonaktifkan</Text>
+                      <Text style={styles.disabledText}>{syncPriceResult.error}</Text>
+                    </View>
+                  ) : syncPriceResult.platforms ? (
+                    syncPriceResult.platforms.length === 0 ? (
+                      <View style={styles.emptyContainer}>
+                        <Ionicons name="storefront-outline" size={28} color="#9ca3af" />
+                        <Text style={styles.emptyText}>Tidak ada marketplace yang terhubung, harga tidak dikirim</Text>
+                      </View>
+                    ) : (
+                      syncPriceResult.platforms.map((p, idx) => renderPlatformRow(p, idx))
+                    )
+                  ) : (
                   <View style={[
                     styles.priceResultRow,
                     syncPriceResult.success ? styles.platformRowSuccess : styles.platformRowError,
@@ -604,6 +653,7 @@ export default function BarangListScreen(): JSX.Element {
                       </View>
                     </View>
                   </View>
+                  )}
                 </View>
               )}
 
