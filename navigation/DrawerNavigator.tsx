@@ -241,6 +241,7 @@ const OrdersStackScreen = () => (
     <OrdersStack.Screen name="OrdersListMain" component={OrdersListScreen} />
     <OrdersStack.Screen name="OrderDetail" component={OrderDetailScreen} />
     <OrdersStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
+    <OrdersStack.Screen name="NewOnline" component={NewOnlineScreen} />
     <OrdersStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
   </OrdersStack.Navigator>
 );
@@ -269,6 +270,7 @@ const PesananV2StackScreen = () => (
     <PesananV2Stack.Screen name="PesananV2Main" component={PesananV2Screen} />
     <PesananV2Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
     <PesananV2Stack.Screen name="LabelPreview" component={LabelPreviewScreen} />
+    <PesananV2Stack.Screen name="NewOnline" component={NewOnlineScreen} />
     <PesananV2Stack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
   </PesananV2Stack.Navigator>
 );
@@ -292,6 +294,7 @@ const ScanSearchStackScreen = () => (
       }}
     />
     <ScanSearchStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
+    <ScanSearchStack.Screen name="NewOnline" component={NewOnlineScreen} />
   </ScanSearchStack.Navigator>
 );
 
@@ -314,6 +317,7 @@ const EcommerceChatStackScreen = () => (
         title: 'Detail Pesanan',
       }}
     />
+    <EcommerceChatStack.Screen name="NewOnline" component={NewOnlineScreen} />
   </EcommerceChatStack.Navigator>
 );
 
