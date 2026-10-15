@@ -25,6 +25,7 @@ import ApiService from '../../services/api';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import NewOnlineModal from '../../components/NewOnlineModal';
 import PlatformPriceModal, { PlatformPriceTarget } from '../../components/online/PlatformPriceModal';
+import ItemVariantsModal, { ItemVariantsTarget, VariantPromo } from '../../components/online/ItemVariantsModal';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -97,7 +98,42 @@ export default function NewOnlineScreen(): JSX.Element {
   // Ubah harga marketplace + status setting Sync Price (null = belum/gagal dimuat)
   const [priceTarget, setPriceTarget] = useState<PlatformPriceTarget | null>(null);
   const [syncPriceEnabled, setSyncPriceEnabled] = useState<boolean | null>(null);
+  // Semua varian satu produk Shopee di satu toko + status Flash Sale/Diskon per varian (kunci: id_ecommerce:model_id)
+  const [variantsTarget, setVariantsTarget] = useState<ItemVariantsTarget | null>(null);
+  const [promoBadges, setPromoBadges] = useState<Record<string, VariantPromo | null>>({});
   const { begin, isCurrent, invalidate } = useRequestGuard();
+
+  // Tandai varian Shopee yang harganya turun: apakah karena Flash Sale atau Diskon toko.
+  // Hanya untuk kartu yang harganya sedang turun supaya tidak membebani panggilan ke Shopee.
+  const loadPromoBadges = useCallback(
+    async (list: PlatformItem[], requestId: number) => {
+      const seen = new Set<string>();
+      for (const p of list) {
+        if (p.platform !== 'SHOPEE' || p.disconnected || !p.isVariant || !p.id_parent || !p.id_ecommerce) continue;
+        if (!(Number(p.price_marketplace) > 0 && Number(p.original_price_marketplace) > Number(p.price_marketplace))) continue;
+        const itemKey = `${p.id_ecommerce}:${p.id_parent}`;
+        if (seen.has(itemKey)) continue;
+        seen.add(itemKey);
+        try {
+          const res = await ApiService.get(
+            `/get/ecommerce/shopee/item-variants?id_ecommerce=${p.id_ecommerce}&item_id=${encodeURIComponent(p.id_parent)}`
+          );
+          if (!isCurrent(requestId)) return;
+          if (res?.status && Array.isArray(res.data?.models)) {
+            const found: Record<string, VariantPromo | null> = {};
+            res.data.models.forEach((m: any) => {
+              found[`${p.id_ecommerce}:${m.model_id}`] = m.promo || null;
+            });
+            setPromoBadges((prev) => ({ ...prev, ...found }));
+          }
+        } catch (err) {
+          if (!isCurrent(requestId)) return;
+          console.warn('Gagal memeriksa status flash sale/diskon:', err);
+        }
+      }
+    },
+    [isCurrent]
+  );
 
   // Update productId when route parameter changes
   useEffect(() => {
@@ -147,6 +183,9 @@ export default function NewOnlineScreen(): JSX.Element {
         if (!isCurrent(requestId)) return;
         if (platformRes?.status && Array.isArray(platformRes.data)) {
           setPlatforms(platformRes.data);
+          setPromoBadges({});
+          // Tidak ditunggu: badge muncul menyusul tanpa menahan layar
+          loadPromoBadges(platformRes.data, requestId);
         }
       } catch (err) {
         console.warn('Gagal memuat data platform online:', err);
@@ -175,7 +214,7 @@ export default function NewOnlineScreen(): JSX.Element {
         setRefreshing(false);
       }
     }
-  }, [productId, begin, isCurrent, invalidate]);
+  }, [productId, begin, isCurrent, invalidate, loadPromoBadges]);
 
   useEffect(() => {
     loadProductData();
@@ -550,15 +589,51 @@ export default function NewOnlineScreen(): JSX.Element {
                       </Text>
                     </View>
 
-                    {!p.disconnected && p.id_ecommerce ? (
-                      <TouchableOpacity
-                        style={styles.editPriceBtn}
-                        onPress={() => setPriceTarget({ ...p, product_name: p.product_name || (p as any).nama })}
-                      >
-                        <Ionicons name="pricetag-outline" size={14} color="#d97706" />
-                        <Text style={styles.editPriceBtnText}>Ubah Harga</Text>
-                      </TouchableOpacity>
-                    ) : null}
+                    {(() => {
+                      const promo = promoBadges[`${p.id_ecommerce}:${p.id}`];
+                      if (!promo) return null;
+                      return (
+                        <View style={[styles.promoBadge, promo.type === 'flash' ? styles.promoBadgeFlash : styles.promoBadgeDiscount]}>
+                          <Ionicons
+                            name={promo.type === 'flash' ? 'flash' : 'pricetag'}
+                            size={12}
+                            color={promo.type === 'flash' ? '#c2410c' : '#6d28d9'}
+                          />
+                          <Text style={[styles.promoBadgeText, { color: promo.type === 'flash' ? '#c2410c' : '#6d28d9' }]}>
+                            {promo.type === 'flash' ? 'Sedang Flash Sale' : `Sedang Diskon${promo.name ? ` · ${promo.name}` : ''}`}
+                          </Text>
+                        </View>
+                      );
+                    })()}
+
+                    <View style={styles.cardActionRow}>
+                      {!p.disconnected && p.id_ecommerce ? (
+                        <TouchableOpacity
+                          style={styles.editPriceBtn}
+                          onPress={() => setPriceTarget({ ...p, product_name: p.product_name || (p as any).nama })}
+                        >
+                          <Ionicons name="pricetag-outline" size={14} color="#d97706" />
+                          <Text style={styles.editPriceBtnText}>Ubah Harga</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {p.platform === 'SHOPEE' && !p.disconnected && p.isVariant && p.id_parent && p.id_ecommerce ? (
+                        <TouchableOpacity
+                          style={styles.editPriceBtn}
+                          onPress={() =>
+                            setVariantsTarget({
+                              id_ecommerce: p.id_ecommerce as number,
+                              item_id: String(p.id_parent),
+                              shop_name: p.shop_name,
+                              current_model_id: p.id ? String(p.id) : undefined,
+                              product_name: p.product_name,
+                            })
+                          }
+                        >
+                          <Ionicons name="layers-outline" size={14} color="#d97706" />
+                          <Text style={styles.editPriceBtnText}>Semua Varian</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
 
                     {p.tiktok_status && (
                       <View style={styles.tiktokStatusBadge}>
@@ -611,6 +686,21 @@ export default function NewOnlineScreen(): JSX.Element {
           }}
         />
       ) : null}
+
+      <ItemVariantsModal
+        visible={!!variantsTarget}
+        target={variantsTarget}
+        syncPriceEnabled={syncPriceEnabled}
+        onClose={() => setVariantsTarget(null)}
+        onChanged={() => {
+          setRefreshing(true);
+          loadProductData();
+        }}
+        onOpenSettings={() => {
+          setVariantsTarget(null);
+          navigation.navigate('Settingscreen');
+        }}
+      />
 
       {/* Lightbox Fullscreen Modal */}
       <Modal
@@ -1080,6 +1170,24 @@ const styles = StyleSheet.create({
     color: '#9ca3af',
     fontSize: 12,
   },
+  cardActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  promoBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  promoBadgeFlash: { backgroundColor: '#ffedd5' },
+  promoBadgeDiscount: { backgroundColor: '#ede9fe' },
+  promoBadgeText: { fontSize: 12, fontWeight: '700' },
   editPriceBtn: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
