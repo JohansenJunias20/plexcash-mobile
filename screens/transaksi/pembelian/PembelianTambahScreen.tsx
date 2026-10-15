@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native';
 import moment from 'moment';
 import { API_BASE_URL } from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { getTokenAuth } from '../../../services/token';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
@@ -129,15 +130,20 @@ export default function PembelianTambahScreen() {
   }, [route.params]);
 
   // Fetch pending DP Beli when supplier changes
+  const dpGuard = useRequestGuard();
+  const isDpCurrent = dpGuard.isCurrent;
   useEffect(() => {
     const fetchPendingDPBeli = async () => {
+      const requestId = dpGuard.begin();
+      setPendingDPBeli([]);
       if (idSupplier === 0) {
-        setPendingDPBeli([]);
+        setLoadingDPBeli(false);
         return;
       }
       try {
         setLoadingDPBeli(true);
         const token = await getTokenAuth();
+        if (!isDpCurrent(requestId)) return;
         if (!token) return;
 
         const start = '2020-01-01';
@@ -146,9 +152,10 @@ export default function PembelianTambahScreen() {
           headers: { Authorization: `Bearer ${token}` }
         });
         const dpData = await dpResponse.json();
-        
+        if (!isDpCurrent(requestId)) return;
+
         if (dpData.status && dpData.data) {
-          const dpPending = dpData.data.filter((item: any) => 
+          const dpPending = dpData.data.filter((item: any) =>
             String(item.id_supplier) === String(idSupplier) && Number(item.dp) > Number(item.terpakai)
           );
           setPendingDPBeli(dpPending);
@@ -156,7 +163,7 @@ export default function PembelianTambahScreen() {
       } catch (error) {
         console.error('Error fetching pending DP Beli:', error);
       } finally {
-        setLoadingDPBeli(false);
+        if (isDpCurrent(requestId)) setLoadingDPBeli(false);
       }
     };
 
@@ -846,13 +853,14 @@ export default function PembelianTambahScreen() {
                 <Ionicons name="cash-outline" size={20} color="#10b981" />
                 <View style={{ flex: 1, marginLeft: 8 }}>
                   <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#065f46' }}>
-                    DP Beli Pending ({pendingDPBeli.length})
+                    DP Beli & DP Beli Valas belum terpakai ({pendingDPBeli.length})
                   </Text>
                   {pendingDPBeli.map((dpItem, idx) => {
                     const sisa = Number(dpItem.dp) - Number(dpItem.terpakai);
+                    const label = dpItem.source_type === 'valas_dp_pembelian' ? 'DP Valas' : 'DP Beli';
                     return (
                       <Text key={idx} style={{ fontSize: 13, color: '#064e3b', marginTop: 2 }}>
-                        • {dpItem.tanggal.substring(0,10)}: Rp {sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
+                        • {label} {String(dpItem.tanggal).substring(0,10)}: Rp {sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
                       </Text>
                     );
                   })}
