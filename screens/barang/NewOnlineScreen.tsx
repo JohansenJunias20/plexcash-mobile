@@ -25,7 +25,8 @@ import ApiService from '../../services/api';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import NewOnlineModal from '../../components/NewOnlineModal';
 import PlatformPriceModal, { PlatformPriceTarget } from '../../components/online/PlatformPriceModal';
-import ItemVariantsModal, { ItemVariantsTarget, VariantPromo } from '../../components/online/ItemVariantsModal';
+import ItemVariantsModal, { ItemVariantsTarget, VariantPromos } from '../../components/online/ItemVariantsModal';
+import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -96,33 +97,43 @@ export default function NewOnlineScreen(): JSX.Element {
   const [showOnlineModal, setShowOnlineModal] = useState<boolean>(false);
 
   // Ubah harga marketplace + status setting Sync Price (null = belum/gagal dimuat)
-  const [priceTarget, setPriceTarget] = useState<PlatformPriceTarget | null>(null);
+  // Disimpan sebagai kunci (bukan salinan data) supaya modal selalu memakai harga terbaru setelah data dimuat ulang
+  const [priceTargetKey, setPriceTargetKey] = useState<string | null>(null);
   const [syncPriceEnabled, setSyncPriceEnabled] = useState<boolean | null>(null);
   // Semua varian satu produk Shopee di satu toko + status Flash Sale/Diskon per varian (kunci: id_ecommerce:model_id)
   const [variantsTarget, setVariantsTarget] = useState<ItemVariantsTarget | null>(null);
-  const [promoBadges, setPromoBadges] = useState<Record<string, VariantPromo | null>>({});
+  const [promoBadges, setPromoBadges] = useState<Record<string, VariantPromos>>({});
   const { begin, isCurrent, invalidate } = useRequestGuard();
 
-  // Tandai varian Shopee yang harganya turun: apakah karena Flash Sale atau Diskon toko.
-  // Hanya untuk kartu yang harganya sedang turun supaya tidak membebani panggilan ke Shopee.
+  // Tandai produk/varian Shopee yang harganya turun: apakah karena Diskon, Flash Sale, atau keduanya.
+  // Hanya untuk kartu yang harganya sedang turun, dan memakai mode promo_only (tanpa daftar varian) agar ringan.
   const loadPromoBadges = useCallback(
     async (list: PlatformItem[], requestId: number) => {
+      const dropped = (p: PlatformItem) =>
+        p.platform === 'SHOPEE' &&
+        !p.disconnected &&
+        !!p.id_ecommerce &&
+        Number(p.price_marketplace) > 0 &&
+        Number(p.original_price_marketplace) > Number(p.price_marketplace);
+      const itemOf = (p: PlatformItem) => String(p.isVariant ? p.id_parent : p.id);
       const seen = new Set<string>();
       for (const p of list) {
-        if (p.platform !== 'SHOPEE' || p.disconnected || !p.isVariant || !p.id_parent || !p.id_ecommerce) continue;
-        if (!(Number(p.price_marketplace) > 0 && Number(p.original_price_marketplace) > Number(p.price_marketplace))) continue;
-        const itemKey = `${p.id_ecommerce}:${p.id_parent}`;
-        if (seen.has(itemKey)) continue;
+        if (!dropped(p)) continue;
+        const itemId = itemOf(p);
+        const itemKey = `${p.id_ecommerce}:${itemId}`;
+        if (!itemId || seen.has(itemKey)) continue;
         seen.add(itemKey);
         try {
           const res = await ApiService.get(
-            `/get/ecommerce/shopee/item-variants?id_ecommerce=${p.id_ecommerce}&item_id=${encodeURIComponent(p.id_parent)}`
+            `/get/ecommerce/shopee/item-variants?id_ecommerce=${p.id_ecommerce}&item_id=${encodeURIComponent(itemId)}&promo_only=1`
           );
           if (!isCurrent(requestId)) return;
-          if (res?.status && Array.isArray(res.data?.models)) {
-            const found: Record<string, VariantPromo | null> = {};
-            res.data.models.forEach((m: any) => {
-              found[`${p.id_ecommerce}:${m.model_id}`] = m.promo || null;
+          if (res?.status && res.data?.by_model) {
+            const byModel = res.data.by_model;
+            const found: Record<string, VariantPromos> = {};
+            list.filter((q) => dropped(q) && q.id_ecommerce === p.id_ecommerce && itemOf(q) === itemId).forEach((q) => {
+              const entry = byModel[q.isVariant ? String(q.id) : '0'] || byModel['0'];
+              found[`${q.id_ecommerce}:${q.id}`] = { flash: entry?.flash || null, discount: entry?.discount || null };
             });
             setPromoBadges((prev) => ({ ...prev, ...found }));
           }
@@ -219,6 +230,22 @@ export default function NewOnlineScreen(): JSX.Element {
   useEffect(() => {
     loadProductData();
   }, [loadProductData]);
+
+  const { access } = useAccess();
+  const canSeeHpp = !!access?.master?.show_hpp;
+
+  // Kartu toko yang sedang dibuka di modal Ubah Harga (diambil dari data terbaru)
+  const priceTarget: PlatformPriceTarget | null = useMemo(() => {
+    if (!priceTargetKey) return null;
+    const found = platforms.find((p) => `${p.id_ecommerce}:${p.id}` === priceTargetKey);
+    return found ? { ...found, product_name: found.product_name || (found as any).nama } : null;
+  }, [priceTargetKey, platforms]);
+
+  // Setelah harga berubah: muat ulang data layar tanpa menutup modal
+  const reloadAfterPriceChange = () => {
+    setRefreshing(true);
+    loadProductData();
+  };
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -591,17 +618,23 @@ export default function NewOnlineScreen(): JSX.Element {
 
                     {(() => {
                       const promo = promoBadges[`${p.id_ecommerce}:${p.id}`];
-                      if (!promo) return null;
+                      if (!promo || (!promo.flash && !promo.discount)) return null;
                       return (
-                        <View style={[styles.promoBadge, promo.type === 'flash' ? styles.promoBadgeFlash : styles.promoBadgeDiscount]}>
-                          <Ionicons
-                            name={promo.type === 'flash' ? 'flash' : 'pricetag'}
-                            size={12}
-                            color={promo.type === 'flash' ? '#c2410c' : '#6d28d9'}
-                          />
-                          <Text style={[styles.promoBadgeText, { color: promo.type === 'flash' ? '#c2410c' : '#6d28d9' }]}>
-                            {promo.type === 'flash' ? 'Sedang Flash Sale' : `Sedang Diskon${promo.name ? ` · ${promo.name}` : ''}`}
-                          </Text>
+                        <View style={styles.promoBadgeRow}>
+                          {promo.discount ? (
+                            <View style={[styles.promoBadge, styles.promoBadgeDiscount]}>
+                              <Ionicons name="pricetag" size={12} color="#6d28d9" />
+                              <Text style={[styles.promoBadgeText, { color: '#6d28d9' }]}>
+                                {`Sedang Diskon${promo.discount.name ? ` · ${promo.discount.name}` : ''}`}
+                              </Text>
+                            </View>
+                          ) : null}
+                          {promo.flash ? (
+                            <View style={[styles.promoBadge, styles.promoBadgeFlash]}>
+                              <Ionicons name="flash" size={12} color="#c2410c" />
+                              <Text style={[styles.promoBadgeText, { color: '#c2410c' }]}>Sedang Flash Sale</Text>
+                            </View>
+                          ) : null}
                         </View>
                       );
                     })()}
@@ -610,7 +643,7 @@ export default function NewOnlineScreen(): JSX.Element {
                       {!p.disconnected && p.id_ecommerce ? (
                         <TouchableOpacity
                           style={styles.editPriceBtn}
-                          onPress={() => setPriceTarget({ ...p, product_name: p.product_name || (p as any).nama })}
+                          onPress={() => setPriceTargetKey(`${p.id_ecommerce}:${p.id}`)}
                         >
                           <Ionicons name="pricetag-outline" size={14} color="#d97706" />
                           <Text style={styles.editPriceBtnText}>Ubah Harga</Text>
@@ -666,22 +699,20 @@ export default function NewOnlineScreen(): JSX.Element {
           productId={productId}
           productName={product.nama}
           hargaOnline={Number(product.hargajual2) || 0}
+          hpp={canSeeHpp ? Number(product.hpp) || 0 : null}
           syncPriceEnabled={syncPriceEnabled}
-          onClose={() => setPriceTarget(null)}
-          onSaved={() => {
-            setRefreshing(true);
-            loadProductData();
-          }}
+          onClose={() => setPriceTargetKey(null)}
+          onSaved={reloadAfterPriceChange}
           onOpenSettings={() => {
-            setPriceTarget(null);
+            setPriceTargetKey(null);
             navigation.navigate('Settingscreen');
           }}
           onOpenDiskon={() => {
-            setPriceTarget(null);
+            setPriceTargetKey(null);
             navigation.navigate('DiskonScreen');
           }}
           onOpenFlashSale={() => {
-            setPriceTarget(null);
+            setPriceTargetKey(null);
             navigation.navigate('FlashSale');
           }}
         />
@@ -692,13 +723,18 @@ export default function NewOnlineScreen(): JSX.Element {
         target={variantsTarget}
         syncPriceEnabled={syncPriceEnabled}
         onClose={() => setVariantsTarget(null)}
-        onChanged={() => {
-          setRefreshing(true);
-          loadProductData();
-        }}
+        onChanged={reloadAfterPriceChange}
         onOpenSettings={() => {
           setVariantsTarget(null);
           navigation.navigate('Settingscreen');
+        }}
+        onOpenDiskon={() => {
+          setVariantsTarget(null);
+          navigation.navigate('DiskonScreen');
+        }}
+        onOpenFlashSale={() => {
+          setVariantsTarget(null);
+          navigation.navigate('FlashSale');
         }}
       />
 
@@ -1174,6 +1210,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  promoBadgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   promoBadge: {
     alignSelf: 'flex-start',
