@@ -23,6 +23,7 @@ import { getTokenAuth } from '../../services/token';
 import SearchSupplierModal, { SupplierItem } from '../../components/pembelian/SearchSupplierModal';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import AttachmentUploader, { DriveFile } from '../../components/AttachmentUploader';
+import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../components/EkspedisiPickerModal';
 
 interface PreOrderItem {
   id_masterbarang: number;
@@ -45,6 +46,8 @@ interface PreOrderData {
   id_pembelian?: number;
   merged_into_id?: number;
   status?: string;
+  ekspedisi?: string; // nama ekspedisi digabung koma (dari server)
+  ekspedisi_ids?: number[];
 }
 
 interface FilterState {
@@ -52,6 +55,7 @@ interface FilterState {
   dateTo: string;
   status: 'all' | 'pending' | 'converted' | 'merged';
   supplierId: number | null;
+  ekspedisiId: number | null;
 }
 
 export const getPreOrderStatus = (po: PreOrderData): 'pending' | 'converted' | 'merged' => {
@@ -95,6 +99,7 @@ export default function PreOrderScreen() {
     dateTo: moment().add(2, 'months').format('YYYY-MM-DD'),
     status: 'all',
     supplierId: null,
+    ekspedisiId: null,
   });
 
   const [tempFilters, setTempFilters] = useState<FilterState>({
@@ -102,7 +107,12 @@ export default function PreOrderScreen() {
     dateTo: '',
     status: 'all',
     supplierId: null,
+    ekspedisiId: null,
   });
+
+  // Master ekspedisi + pemilih (untuk form PO dan filter)
+  const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
+  const [ekspedisiPicker, setEkspedisiPicker] = useState<'form' | 'filter' | null>(null);
 
   const [showFilterDateFromPicker, setShowFilterDateFromPicker] = useState(false);
   const [showFilterDateToPicker, setShowFilterDateToPicker] = useState(false);
@@ -124,6 +134,7 @@ export default function PreOrderScreen() {
       dateTo: '',
       status: 'all',
       supplierId: null,
+      ekspedisiId: null,
     });
   };
 
@@ -158,6 +169,7 @@ export default function PreOrderScreen() {
   useEffect(() => {
     fetchPreOrders();
     fetchSuppliers();
+    fetchEkspedisiList().then(setEkspedisiList).catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -315,6 +327,11 @@ export default function PreOrderScreen() {
       // Filter by supplier
       if (filters.supplierId !== null) {
         if (po.id_supplier !== filters.supplierId) return false;
+      }
+
+      // Filter by ekspedisi (PO yang memakai ekspedisi tsb, salah satu dari banyak)
+      if (filters.ekspedisiId !== null) {
+        if (!(po.ekspedisi_ids || []).includes(filters.ekspedisiId)) return false;
       }
 
       return true;
@@ -599,6 +616,13 @@ export default function PreOrderScreen() {
       return;
     }
 
+    // Pre order yang digabung ke satu pembelian harus memakai ekspedisi yang sama (terbind)
+    const ekspKey = (po: PreOrderData) => [...(po.ekspedisi_ids || [])].sort((a, b) => a - b).join(',');
+    if (!selectedPOs.every(po => ekspKey(po) === ekspKey(selectedPOs[0]))) {
+      Alert.alert('Error', 'Semua pre-order harus memiliki ekspedisi yang sama');
+      return;
+    }
+
     // Validate that none of the selected pre-orders are already converted or merged
     const hasConverted = selectedPOs.some(po => getPreOrderStatus(po) === 'converted');
     if (hasConverted) {
@@ -663,6 +687,12 @@ export default function PreOrderScreen() {
             <Ionicons name="business-outline" size={16} color="#6B7280" />
             <Text style={styles.infoText}>{item.supplier_nama || 'Unknown Supplier'}</Text>
           </View>
+          {item.ekspedisi ? (
+            <View style={styles.infoRow}>
+              <Ionicons name="bus-outline" size={16} color="#6B7280" />
+              <Text style={styles.infoText}>{item.ekspedisi}</Text>
+            </View>
+          ) : null}
           <View style={styles.infoRow}>
             <Ionicons name="calendar-outline" size={16} color="#6B7280" />
             <Text style={styles.infoText}>
@@ -724,7 +754,8 @@ export default function PreOrderScreen() {
     (filters.dateFrom ? 1 : 0) +
     (filters.dateTo ? 1 : 0) +
     (filters.status !== 'all' ? 1 : 0) +
-    (filters.supplierId !== null ? 1 : 0);
+    (filters.supplierId !== null ? 1 : 0) +
+    (filters.ekspedisiId !== null ? 1 : 0);
 
   if (loading && preOrders.length === 0) {
     return (
@@ -839,6 +870,33 @@ export default function PreOrderScreen() {
                   </Text>
                   <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
                 </TouchableOpacity>
+              </View>
+
+              {/* Ekspedisi (boleh lebih dari satu; terkunci bila PO sudah dikonversi ke pembelian) */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Ekspedisi</Text>
+                <TouchableOpacity
+                  style={[styles.selectButton, currentPreOrder.id_pembelian ? { opacity: 0.6 } : null]}
+                  disabled={!!currentPreOrder.id_pembelian}
+                  onPress={() => setEkspedisiPicker('form')}
+                >
+                  <Text style={[
+                    styles.selectButtonText,
+                    !(currentPreOrder.ekspedisi_ids || []).length && styles.selectButtonPlaceholder
+                  ]}>
+                    {(currentPreOrder.ekspedisi_ids || []).length
+                      ? (currentPreOrder.ekspedisi_ids || [])
+                        .map(id => ekspedisiList.find(e => e.id === id)?.nama || `Ekspedisi #${id}`)
+                        .join(', ')
+                      : 'Pilih Ekspedisi (boleh lebih dari satu)'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                </TouchableOpacity>
+                {currentPreOrder.id_pembelian ? (
+                  <Text style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+                    Terkunci: PO sudah dikonversi ke Pembelian #{currentPreOrder.id_pembelian}
+                  </Text>
+                ) : null}
               </View>
 
               {/* PO Date */}
@@ -1019,6 +1077,16 @@ export default function PreOrderScreen() {
             onClose={() => setShowSupplierModal(false)}
             onSelect={handleSelectSupplier}
           />
+          <EkspedisiPickerModal
+            visible={ekspedisiPicker === 'form'}
+            title="Pilih Ekspedisi"
+            selectedIds={currentPreOrder.ekspedisi_ids || []}
+            onClose={() => setEkspedisiPicker(null)}
+            onConfirm={ids => {
+              setCurrentPreOrder({ ...currentPreOrder, ekspedisi_ids: ids });
+              setEkspedisiPicker(null);
+            }}
+          />
           <SearchBarangModal
             visible={showBarangModal}
             onClose={() => setShowBarangModal(false)}
@@ -1152,6 +1220,37 @@ export default function PreOrderScreen() {
                 </View>
               </View>
 
+              {/* Ekspedisi Filter */}
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Ekspedisi</Text>
+                <View style={styles.selectButtonContainer}>
+                  <TouchableOpacity
+                    style={[styles.selectButton, { flex: 1 }]}
+                    onPress={() => setEkspedisiPicker('filter')}
+                  >
+                    <Text
+                      style={[
+                        styles.selectButtonText,
+                        !tempFilters.ekspedisiId && styles.selectButtonPlaceholder,
+                      ]}
+                    >
+                      {tempFilters.ekspedisiId
+                        ? ekspedisiList.find(e => e.id === tempFilters.ekspedisiId)?.nama || 'Ekspedisi terpilih'
+                        : 'Semua Ekspedisi'}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                  </TouchableOpacity>
+                  {tempFilters.ekspedisiId !== null && (
+                    <TouchableOpacity
+                      onPress={() => setTempFilters({ ...tempFilters, ekspedisiId: null })}
+                      style={styles.clearFilterButton}
+                    >
+                      <Ionicons name="close-circle" size={24} color="#EF4444" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
               {/* Date From Filter */}
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Tanggal Awal</Text>
@@ -1245,6 +1344,17 @@ export default function PreOrderScreen() {
             onClose={() => setShowFilterSupplierModal(false)}
             onSelect={handleSelectFilterSupplier}
             title="Pilih Supplier untuk Filter"
+          />
+          <EkspedisiPickerModal
+            visible={ekspedisiPicker === 'filter'}
+            multiple={false}
+            title="Filter Ekspedisi"
+            selectedIds={tempFilters.ekspedisiId ? [tempFilters.ekspedisiId] : []}
+            onClose={() => setEkspedisiPicker(null)}
+            onConfirm={ids => {
+              setTempFilters({ ...tempFilters, ekspedisiId: ids.length > 0 ? ids[0] : null });
+              setEkspedisiPicker(null);
+            }}
           />
         </View>
       </Modal>

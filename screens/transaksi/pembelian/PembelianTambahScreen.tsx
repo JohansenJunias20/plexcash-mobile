@@ -18,6 +18,7 @@ import { API_BASE_URL } from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { getTokenAuth } from '../../../services/token';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
+import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import TambahBarangModal, { NewBarangData } from '../../../components/pembelian/TambahBarangModal';
@@ -60,7 +61,11 @@ interface PreOrderData {
   items: PreOrderItem[];
   id_pembelian?: number;
   merged_into_id?: number;
+  ekspedisi_ids?: number[];
 }
+
+// Kunci pembanding set ekspedisi sebuah PO (urut naik)
+const ekspedisiKey = (po: PreOrderData): string => [...(po.ekspedisi_ids || [])].sort((a, b) => a - b).join(',');
 
 // Helper function to format datetime for MySQL
 const formatDateTimeForMySQL = (date: Date | string): string => {
@@ -103,6 +108,10 @@ export default function PembelianTambahScreen() {
 
   // Pre-order related state
   const [selectedPreOrders, setSelectedPreOrders] = useState<PreOrderData[]>([]);
+  // Ekspedisi pembelian (boleh banyak); terkunci mengikuti Pre Order bila dibuat dari PO
+  const [ekspedisiIds, setEkspedisiIds] = useState<number[]>([]);
+  const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
+  const [showEkspedisiPicker, setShowEkspedisiPicker] = useState(false);
   const [preOrders, setPreOrders] = useState<PreOrderData[]>([]);
   const [showPreOrderSearch, setShowPreOrderSearch] = useState(false);
   const [loadingPreOrders, setLoadingPreOrders] = useState(false);
@@ -117,6 +126,7 @@ export default function PembelianTambahScreen() {
 
   useEffect(() => {
     loadInitialData();
+    fetchEkspedisiList().then(setEkspedisiList).catch(() => { });
   }, []);
 
   // Handle po_ids from navigation params (from PreOrder screen)
@@ -324,6 +334,12 @@ export default function PembelianTambahScreen() {
           return;
         }
 
+        // Pre order yang digabung ke satu pembelian harus memakai ekspedisi yang sama
+        if (!preOrders.every((po: PreOrderData) => ekspedisiKey(po) === ekspedisiKey(preOrders[0]))) {
+          Alert.alert('Error', 'Semua pre-order harus memiliki ekspedisi yang sama');
+          return;
+        }
+
         // Validate not converted or merged
         const anyConvertedOrMerged = preOrders.some((po: PreOrderData) => po.id_pembelian || po.merged_into_id);
         if (anyConvertedOrMerged) {
@@ -384,6 +400,7 @@ export default function PembelianTambahScreen() {
 
     // Set selected pre-orders
     setSelectedPreOrders(preOrders);
+    setEkspedisiIds(preOrders[0]?.ekspedisi_ids || []);
 
     // Set notes
     const notes = preOrders.map(po => `PO #${po.id}: ${po.notes}`).join('\n');
@@ -436,6 +453,10 @@ export default function PembelianTambahScreen() {
         const firstSupplierId = selectedPreOrders[0].id_supplier;
         if (preOrder.id_supplier !== firstSupplierId) {
           Alert.alert('Error', 'Semua pre-order harus memiliki supplier yang sama');
+          return;
+        }
+        if (ekspedisiKey(preOrder) !== ekspedisiKey(selectedPreOrders[0])) {
+          Alert.alert('Error', 'Semua pre-order harus memiliki ekspedisi yang sama');
           return;
         }
       }
@@ -711,7 +732,8 @@ export default function PembelianTambahScreen() {
           },
           detailpembelian,
           // Include pre-order IDs for conversion
-          preOrderIds: selectedPreOrders.map(po => po.id).filter(id => id !== undefined)
+          preOrderIds: selectedPreOrders.map(po => po.id).filter(id => id !== undefined),
+          ekspedisiIds,
         },
       };
 
@@ -745,6 +767,7 @@ export default function PembelianTambahScreen() {
 
               // Reset pre-order state
               setSelectedPreOrders([]);
+              setEkspedisiIds([]);
               setPendingPreOrdersCount(0);
 
               // Reset date to now
@@ -915,6 +938,30 @@ export default function PembelianTambahScreen() {
               )}
             </View>
           )}
+
+          {/* Ekspedisi (boleh lebih dari satu; terkunci bila dibuat dari Pre Order) */}
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Ekspedisi (Optional)</Text>
+            <TouchableOpacity
+              style={[styles.selectButton, selectedPreOrders.length > 0 ? { opacity: 0.6 } : null]}
+              onPress={() => setShowEkspedisiPicker(true)}
+              disabled={saving || selectedPreOrders.length > 0}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={ekspedisiIds.length > 0 ? styles.selectValue : styles.selectPlaceholder}>
+                  {ekspedisiIds.length > 0
+                    ? ekspedisiIds.map(id => ekspedisiList.find(e => e.id === id)?.nama || `Ekspedisi #${id}`).join(', ')
+                    : 'Pilih Ekspedisi (boleh lebih dari satu)'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+            </TouchableOpacity>
+            {selectedPreOrders.length > 0 && (
+              <Text style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+                Terkunci mengikuti ekspedisi Pre Order
+              </Text>
+            )}
+          </View>
 
           {/* Keterangan */}
           <View style={styles.formGroup}>
@@ -1301,6 +1348,16 @@ export default function PembelianTambahScreen() {
       </View>
 
       {/* Modals */}
+      <EkspedisiPickerModal
+        visible={showEkspedisiPicker}
+        title="Pilih Ekspedisi"
+        selectedIds={ekspedisiIds}
+        onClose={() => setShowEkspedisiPicker(false)}
+        onConfirm={ids => {
+          setEkspedisiIds(ids);
+          setShowEkspedisiPicker(false);
+        }}
+      />
       <SearchSupplierModal
         visible={showSupplier}
         onClose={() => setShowSupplier(false)}

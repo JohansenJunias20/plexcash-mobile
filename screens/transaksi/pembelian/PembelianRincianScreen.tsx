@@ -19,6 +19,7 @@ import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembeli
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import TambahBarangModal, { NewBarangData } from '../../../components/pembelian/TambahBarangModal';
 import EditItemModal, { ItemDetail } from '../../../components/pembelian/EditItemModal';
+import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
 
 type RootStackParamList = {
   PembelianRincian: { id: number };
@@ -78,6 +79,12 @@ export default function PembelianRincianScreen() {
 
   // Modal state
   const [showSupplierModal, setShowSupplierModal] = useState(false);
+  // Ekspedisi pembelian; terkunci (terbind) bila pembelian tertaut Pre Order. Hanya dikirim bila sudah termuat.
+  const [ekspedisiIds, setEkspedisiIds] = useState<number[]>([]);
+  const [ekspedisiLocked, setEkspedisiLocked] = useState(false);
+  const [ekspedisiLoaded, setEkspedisiLoaded] = useState(false);
+  const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
+  const [showEkspedisiPicker, setShowEkspedisiPicker] = useState(false);
   const [showBaganAkunModal, setShowBaganAkunModal] = useState(false);
   const [showBarangModal, setShowBarangModal] = useState(false);
   const [showTambahBarangModal, setShowTambahBarangModal] = useState(false);
@@ -180,6 +187,22 @@ export default function PembelianRincianScreen() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const warehouseData = await warehouseRes.json();
+
+      // Ekspedisi pembelian + master (gagal dimuat tidak boleh menggagalkan layar; ekspedisi tidak dikirim saat simpan)
+      try {
+        const [eRes, listRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/api/pembelian-ekspedisi/${pembelianId}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+          fetchEkspedisiList(),
+        ]);
+        setEkspedisiList(listRes);
+        if (eRes.status) {
+          setEkspedisiIds(eRes.data.ids || []);
+          setEkspedisiLocked(!!eRes.data.locked);
+          setEkspedisiLoaded(true);
+        }
+      } catch (e) {
+        console.error('Error loading ekspedisi:', e);
+      }
 
       if (pembelianData.status && itemData.status) {
         const pembelian = pembelianData.data[0];
@@ -475,6 +498,8 @@ export default function PembelianRincianScreen() {
         tanggal_invoice: data.tanggal_invoice?.replace('T', ' '),
         bayarKontan: parseFloat(data.bayarKontan),
         kodeBAbayar: parseFloat(data.bayarKontan) === 0 ? null : data.kodeBA,
+        // Kirim hanya bila sudah termuat & tidak terkunci agar tidak menimpa ekspedisi yang ada
+        ...(ekspedisiLoaded && !ekspedisiLocked ? { ekspedisiIds } : {}),
       };
 
       const res = await fetch(`${API_BASE_URL}/rincianpembelian`, {
@@ -615,6 +640,27 @@ export default function PembelianRincianScreen() {
               <Ionicons name="search" size={18} color="white" />
             </TouchableOpacity>
           </View>
+        </View>
+
+        {/* Ekspedisi - boleh lebih dari satu, terkunci bila tertaut Pre Order */}
+        <View style={styles.formGroup}>
+          <Text style={styles.formLabel}>Ekspedisi</Text>
+          <TouchableOpacity
+            style={[styles.input, ekspedisiLocked || !ekspedisiLoaded ? { opacity: 0.6 } : null]}
+            disabled={ekspedisiLocked || !ekspedisiLoaded}
+            onPress={() => setShowEkspedisiPicker(true)}
+          >
+            <Text style={{ color: ekspedisiIds.length > 0 ? '#111827' : '#9CA3AF' }}>
+              {ekspedisiIds.length > 0
+                ? ekspedisiIds.map(id => ekspedisiList.find(e => e.id === id)?.nama || `Ekspedisi #${id}`).join(', ')
+                : 'Pilih Ekspedisi (boleh lebih dari satu)'}
+            </Text>
+          </TouchableOpacity>
+          {ekspedisiLocked && (
+            <Text style={{ fontSize: 12, color: '#6B7280', marginTop: 4 }}>
+              Terkunci mengikuti ekspedisi Pre Order yang ditautkan
+            </Text>
+          )}
         </View>
 
         {/* Keterangan - Editable */}
@@ -952,6 +998,16 @@ export default function PembelianRincianScreen() {
     </ScrollView>
 
     {/* Modals */}
+    <EkspedisiPickerModal
+      visible={showEkspedisiPicker}
+      title="Pilih Ekspedisi"
+      selectedIds={ekspedisiIds}
+      onClose={() => setShowEkspedisiPicker(false)}
+      onConfirm={ids => {
+        setEkspedisiIds(ids);
+        setShowEkspedisiPicker(false);
+      }}
+    />
     <SearchSupplierModal
       visible={showSupplierModal}
       onClose={() => setShowSupplierModal(false)}
