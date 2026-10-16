@@ -112,7 +112,24 @@ export default function PreOrderScreen() {
 
   // Master ekspedisi + pemilih (untuk form PO dan filter)
   const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
-  const [ekspedisiPicker, setEkspedisiPicker] = useState<'form' | 'filter' | null>(null);
+  const [ekspedisiPicker, setEkspedisiPicker] = useState<'form' | 'filter' | 'bulk' | null>(null);
+
+  // Edit massal: hanya field yang dicentang yang dikirim ke server
+  const [showBulkEdit, setShowBulkEdit] = useState(false);
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkSupplierModal, setBulkSupplierModal] = useState(false);
+  const [bulkPicker, setBulkPicker] = useState<'po' | 'sampai' | null>(null);
+  const [bulkForm, setBulkForm] = useState({
+    useSupplier: false,
+    supplierId: 0,
+    supplierNama: '',
+    useEkspedisi: false,
+    ekspedisiIds: [] as number[],
+    useTanggalPo: false,
+    tanggalPo: moment().format('YYYY-MM-DDTHH:mm:ss'),
+    useTanggalSampai: false,
+    tanggalSampai: moment().add(7, 'days').format('YYYY-MM-DD'),
+  });
 
   const [showFilterDateFromPicker, setShowFilterDateFromPicker] = useState(false);
   const [showFilterDateToPicker, setShowFilterDateToPicker] = useState(false);
@@ -641,6 +658,102 @@ export default function PreOrderScreen() {
     (navigation as any).navigate('PembelianTambah', { po_ids: poIds });
   };
 
+  const handleOpenBulkEdit = () => {
+    if (selectedPreOrders.length === 0) {
+      Alert.alert('Info', 'Silakan pilih minimal 1 pre-order');
+      return;
+    }
+    setBulkForm({
+      useSupplier: false,
+      supplierId: 0,
+      supplierNama: '',
+      useEkspedisi: false,
+      ekspedisiIds: [],
+      useTanggalPo: false,
+      tanggalPo: moment().format('YYYY-MM-DDTHH:mm:ss'),
+      useTanggalSampai: false,
+      tanggalSampai: moment().add(7, 'days').format('YYYY-MM-DD'),
+    });
+    setBulkPicker(null);
+    setShowBulkEdit(true);
+  };
+
+  const handleSaveBulkEdit = async () => {
+    const filteredPreOrders = getFilteredPreOrders();
+    const selectedPOs = selectedPreOrders
+      .map(idx => filteredPreOrders[idx])
+      .filter(po => po !== undefined && !!po.id);
+    if (selectedPOs.length === 0) {
+      Alert.alert('Error', 'Pre-order terpilih tidak ditemukan');
+      return;
+    }
+
+    const body: any = { ids: selectedPOs.map(po => po.id) };
+    if (bulkForm.useSupplier) {
+      if (!bulkForm.supplierId) {
+        Alert.alert('Validasi', 'Silakan pilih supplier');
+        return;
+      }
+      body.id_supplier = bulkForm.supplierId;
+    }
+    if (bulkForm.useEkspedisi) body.ekspedisi_ids = bulkForm.ekspedisiIds;
+    if (bulkForm.useTanggalPo) body.tanggal_po = bulkForm.tanggalPo;
+    if (bulkForm.useTanggalSampai) body.tanggal_perkiraan_sampai = bulkForm.tanggalSampai;
+    if (Object.keys(body).length === 1) {
+      Alert.alert('Validasi', 'Centang minimal satu field yang akan diubah');
+      return;
+    }
+
+    Alert.alert(
+      'Edit Massal',
+      `Ubah ${selectedPOs.length} pre-order sekaligus?`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ubah',
+          onPress: async () => {
+            try {
+              setBulkSaving(true);
+              const token = await getTokenAuth();
+              const response = await fetch(`${API_BASE_URL}/api/preorder/bulk-update`, {
+                method: 'POST',
+                headers: {
+                  'Authorization': `Bearer ${token}`,
+                  'Accept': 'application/json',
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(body),
+              });
+              const data = await response.json();
+              if (data.status) {
+                Alert.alert('Sukses', `${selectedPOs.length} pre-order berhasil diubah`);
+                setShowBulkEdit(false);
+                setSelectedPreOrders([]);
+                fetchPreOrders();
+              } else {
+                Alert.alert('Error', typeof data.reason === 'string' ? data.reason : 'Gagal edit massal pre-order');
+              }
+            } catch (error) {
+              console.error('Error bulk editing pre-orders:', error);
+              Alert.alert('Error', 'Gagal edit massal pre-order');
+            } finally {
+              setBulkSaving(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderBulkCheck = (checked: boolean, label: string, onToggle: () => void) => (
+    <TouchableOpacity style={styles.bulkCheckRow} onPress={onToggle} activeOpacity={0.7}>
+      <View style={[styles.checkbox, checked && styles.checkboxSelected]}>
+        {checked && <Ionicons name="checkmark" size={16} color="white" />}
+      </View>
+      <Text style={styles.formLabel}>{label}</Text>
+    </TouchableOpacity>
+  );
+
   const renderPreOrderItem = ({ item, index }: { item: PreOrderData; index: number }) => {
     const isSelected = selectedPreOrders.includes(index);
     const poStatus = getPreOrderStatus(item);
@@ -799,6 +912,17 @@ export default function PreOrderScreen() {
           <Ionicons name="add-circle-outline" size={20} color="white" />
           <Text style={styles.primaryButtonText}>Buat Pre Order</Text>
         </TouchableOpacity>
+        {selectedPreOrders.length > 0 && (
+          <TouchableOpacity
+            style={styles.secondaryButton}
+            onPress={handleOpenBulkEdit}
+          >
+            <Ionicons name="create-outline" size={20} color="#f59e0b" />
+            <Text style={styles.secondaryButtonText}>
+              Edit ({selectedPreOrders.length})
+            </Text>
+          </TouchableOpacity>
+        )}
         {selectedPreOrders.length > 0 && (
           <TouchableOpacity
             style={styles.secondaryButton}
@@ -1096,6 +1220,164 @@ export default function PreOrderScreen() {
             onAddNewItem={() => {
               setShowBarangModal(false);
               (navigation as any).navigate('BarangEdit', { returnTo: 'PreOrderMain' });
+            }}
+          />
+        </View>
+      </Modal>
+
+      {/* Edit Massal Pre Order Modal */}
+      <Modal
+        visible={showBulkEdit}
+        animationType="slide"
+        transparent
+        onRequestClose={() => !bulkSaving && setShowBulkEdit(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Massal ({selectedPreOrders.length} PO)</Text>
+              <TouchableOpacity onPress={() => !bulkSaving && setShowBulkEdit(false)}>
+                <Ionicons name="close" size={24} color="#111827" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalContent}>
+              <Text style={styles.bulkHint}>
+                Centang field yang ingin diubah. Field yang tidak dicentang tidak akan disentuh.
+              </Text>
+
+              {/* Supplier */}
+              <View style={styles.formGroup}>
+                {renderBulkCheck(bulkForm.useSupplier, 'Supplier', () =>
+                  setBulkForm(f => ({ ...f, useSupplier: !f.useSupplier })))}
+                <TouchableOpacity
+                  style={[styles.selectButton, !bulkForm.useSupplier && { opacity: 0.5 }]}
+                  disabled={!bulkForm.useSupplier}
+                  onPress={() => setBulkSupplierModal(true)}
+                >
+                  <Text style={[styles.selectButtonText, !bulkForm.supplierNama && styles.selectButtonPlaceholder]}>
+                    {bulkForm.supplierNama || 'Pilih Supplier'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Ekspedisi */}
+              <View style={styles.formGroup}>
+                {renderBulkCheck(bulkForm.useEkspedisi, 'Ekspedisi (menggantikan yang lama)', () =>
+                  setBulkForm(f => ({ ...f, useEkspedisi: !f.useEkspedisi })))}
+                <TouchableOpacity
+                  style={[styles.selectButton, !bulkForm.useEkspedisi && { opacity: 0.5 }]}
+                  disabled={!bulkForm.useEkspedisi}
+                  onPress={() => setEkspedisiPicker('bulk')}
+                >
+                  <Text style={[styles.selectButtonText, !bulkForm.ekspedisiIds.length && styles.selectButtonPlaceholder]}>
+                    {bulkForm.ekspedisiIds.length
+                      ? bulkForm.ekspedisiIds
+                        .map(id => ekspedisiList.find(e => e.id === id)?.nama || `Ekspedisi #${id}`)
+                        .join(', ')
+                      : 'Kosong (hapus ekspedisi) - ketuk untuk memilih'}
+                  </Text>
+                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Tanggal PO */}
+              <View style={styles.formGroup}>
+                {renderBulkCheck(bulkForm.useTanggalPo, 'Tanggal PO', () =>
+                  setBulkForm(f => ({ ...f, useTanggalPo: !f.useTanggalPo })))}
+                <TouchableOpacity
+                  style={[styles.datePickerButton, !bulkForm.useTanggalPo && { opacity: 0.5 }]}
+                  disabled={!bulkForm.useTanggalPo}
+                  onPress={() => setBulkPicker('po')}
+                >
+                  <Ionicons name="calendar-outline" size={18} color="#6B7280" />
+                  <Text style={styles.datePickerText}>
+                    {moment(bulkForm.tanggalPo).format('DD/MM/YYYY HH:mm')}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color="#9CA3AF" />
+                </TouchableOpacity>
+                {bulkPicker === 'po' && (
+                  <DateTimePicker
+                    value={new Date(bulkForm.tanggalPo)}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    onChange={(_: DateTimePickerEvent, selectedDate?: Date) => {
+                      setBulkPicker(null);
+                      if (selectedDate) {
+                        setBulkForm(f => ({ ...f, tanggalPo: moment(selectedDate).format('YYYY-MM-DDTHH:mm:ss') }));
+                      }
+                    }}
+                  />
+                )}
+              </View>
+
+              {/* Tanggal Sampai */}
+              <View style={styles.formGroup}>
+                {renderBulkCheck(bulkForm.useTanggalSampai, 'Tanggal Sampai', () =>
+                  setBulkForm(f => ({ ...f, useTanggalSampai: !f.useTanggalSampai })))}
+                <TouchableOpacity
+                  style={[styles.datePickerButton, !bulkForm.useTanggalSampai && { opacity: 0.5 }]}
+                  disabled={!bulkForm.useTanggalSampai}
+                  onPress={() => setBulkPicker('sampai')}
+                >
+                  <Ionicons name="calendar-outline" size={18} color="#6B7280" />
+                  <Text style={styles.datePickerText}>
+                    {moment(bulkForm.tanggalSampai).format('DD/MM/YYYY')}
+                  </Text>
+                  <Ionicons name="chevron-down" size={16} color="#9CA3AF" />
+                </TouchableOpacity>
+                {bulkPicker === 'sampai' && (
+                  <DateTimePicker
+                    value={new Date(bulkForm.tanggalSampai)}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    onChange={(_: DateTimePickerEvent, selectedDate?: Date) => {
+                      setBulkPicker(null);
+                      if (selectedDate) {
+                        setBulkForm(f => ({ ...f, tanggalSampai: moment(selectedDate).format('YYYY-MM-DD') }));
+                      }
+                    }}
+                  />
+                )}
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={styles.cancelButton}
+                disabled={bulkSaving}
+                onPress={() => setShowBulkEdit(false)}
+              >
+                <Text style={styles.cancelButtonText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.saveButton, bulkSaving && { opacity: 0.6 }]}
+                disabled={bulkSaving}
+                onPress={handleSaveBulkEdit}
+              >
+                <Text style={styles.saveButtonText}>{bulkSaving ? 'Menyimpan...' : 'Simpan'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Modal anak harus nested di dalam modal induk agar tampil di iOS */}
+          <SearchSupplierModal
+            visible={bulkSupplierModal}
+            onClose={() => setBulkSupplierModal(false)}
+            onSelect={(supplier: SupplierItem) => {
+              setBulkForm(f => ({ ...f, supplierId: supplier.id, supplierNama: supplier.nama }));
+              setBulkSupplierModal(false);
+            }}
+          />
+          <EkspedisiPickerModal
+            visible={ekspedisiPicker === 'bulk'}
+            title="Pilih Ekspedisi"
+            selectedIds={bulkForm.ekspedisiIds}
+            onClose={() => setEkspedisiPicker(null)}
+            onConfirm={ids => {
+              setBulkForm(f => ({ ...f, ekspedisiIds: ids }));
+              setEkspedisiPicker(null);
             }}
           />
         </View>
@@ -1727,6 +2009,17 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7EB',
     fontSize: 14,
     color: '#111827',
+  },
+  bulkCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  bulkHint: {
+    fontSize: 13,
+    color: '#6B7280',
+    marginBottom: 16,
   },
   modalFooter: {
     flexDirection: 'row',
