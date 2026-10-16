@@ -598,6 +598,11 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                     {Number(item.harga_promo) > 0 && Number(item.harga_promo) < item.hpp && (
                       <Text style={styles.errorText}>Di bawah HPP!</Text>
                     )}
+                    {Number(item.harga_promo) > 0 && Number(item.base_price_online || item.harga_jual_2) > 0 && Number(item.harga_promo) >= Number(item.base_price_online || item.harga_jual_2) && (
+                      <Text style={styles.errorText}>
+                        Harus {'<'} Base (Rp {Number(item.base_price_online || item.harga_jual_2).toLocaleString('id-ID')})
+                      </Text>
+                    )}
                   </View>
                   <View style={styles.inputCol}>
                     <Text style={styles.inputLabel}>Diskon (%)</Text>
