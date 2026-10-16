@@ -1,0 +1,1 @@
+﻿Online: tombol Semua Varian, badge Flash Sale/Diskon, harga diskon dan flash sale bisa diatur bersamaan. Retur Online: retur ditolak bisa dikembalikan ke Pending. Import Massal: opsi Import Harga. Pre Order & Pembelian: kolom dan filter Ekspedisi. Tambah Pembelian: info DP. Hasil sinkronisasi harga per toko. Perbaikan scroll Pesanan dan tombol Kelola online di detail pesanan.
