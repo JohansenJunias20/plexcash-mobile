@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, RefreshControl, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import UrutanHargaEditorModal from './UrutanHargaEditorModal';
 
 interface IToko { id_ecommerce: number; nama_toko: string; platform: string; jumlah: number }
 interface IItem {
@@ -16,6 +17,7 @@ interface IPasangan {
   sesudah: { tipe: string; id_item: number; nama: string | null; harga: number };
   selisih: number; harga_minimal: number;
 }
+interface IGrupNonaktif { id: number; nama: string; basis: 'online' | 'offline'; strict: boolean; aktif: boolean; jumlah_item: number }
 interface IGrup {
   id: number; nama: string; basis: 'online' | 'offline'; strict: boolean; items: IItem[]; pelanggaran: IPasangan[];
   harga_kosong: { nama: string | null }[]; item_hilang: any[];
@@ -25,8 +27,8 @@ const rupiah = (v: number | null | undefined) => (v === null || v === undefined 
 const basisLabel = (b: string) => (b === 'offline' ? 'Harga Jual Offline' : 'Harga Jual Online');
 
 /**
- * Tools > Urutan Harga Variasi (hanya lihat). Aturan urutan dibuat di website
- * (ECommerce > Tools > Urutan Harga Variasi); layar ini memantau pasangan yang harganya tidak urut.
+ * Tools > Urutan Harga Variasi. Aturan urutan bisa dibuat/diubah/dihapus di sini maupun di website
+ * (ECommerce > Tools > Urutan Harga Variasi); layar ini juga memantau pasangan yang harganya tidak urut.
  */
 export default function UrutanHargaScreen(): React.JSX.Element {
   const navigation = useNavigation();
@@ -38,17 +40,23 @@ export default function UrutanHargaScreen(): React.JSX.Element {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [hanyaMelanggar, setHanyaMelanggar] = useState(false);
+  const [nonaktif, setNonaktif] = useState<IGrupNonaktif[]>([]);
+  const [editor, setEditor] = useState<{ visible: boolean; id: number | null }>({ visible: false, id: null });
 
   const load = useCallback(async (pull = false) => {
     const requestId = begin();
     if (pull) setRefreshing(true); else setLoading(true);
     setError('');
     try {
-      const res = await ApiService.get('/api/urutan-harga/pelanggaran');
+      const [res, daftar] = await Promise.all([
+        ApiService.get('/api/urutan-harga/pelanggaran'),
+        ApiService.get('/api/urutan-harga').catch(() => null),
+      ]);
       if (!isCurrent(requestId)) return;
       if (res?.status) {
         setGrups(res.data.grup || []);
         setTotal(res.data.total_pelanggaran || 0);
+        setNonaktif(daftar?.status ? (daftar.data || []).filter((g: IGrupNonaktif) => !g.aktif) : []);
       } else {
         setError(res?.reason || 'Gagal memeriksa urutan harga');
       }
@@ -61,6 +69,26 @@ export default function UrutanHargaScreen(): React.JSX.Element {
 
   useEffect(() => { load(); }, [load]);
 
+  const bukaEditor = (id: number | null) => setEditor({ visible: true, id });
+  const tutupEditor = () => setEditor(e => ({ ...e, visible: false }));
+
+  const konfirmasiHapus = (id: number, nama: string) => {
+    Alert.alert('Hapus aturan?', `Aturan "${nama}" akan dihapus. Harga barang tidak berubah.`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus', style: 'destructive',
+        onPress: async () => {
+          try {
+            const res = await ApiService.delete(`/api/urutan-harga/${id}`, {});
+            if (res?.status) load(); else Alert.alert('Gagal', res?.reason || 'Gagal menghapus aturan');
+          } catch (e: any) {
+            Alert.alert('Gagal', e?.message || 'Gagal menghapus aturan');
+          }
+        },
+      },
+    ]);
+  };
+
   const melanggar = (g: IGrup) => g.pelanggaran.length > 0;
   const tampil = [...grups]
     .filter(g => !hanyaMelanggar || melanggar(g))
@@ -72,6 +100,12 @@ export default function UrutanHargaScreen(): React.JSX.Element {
         <View style={styles.cardHead}>
           <Ionicons name={melanggar(g) ? 'alert-circle' : 'checkmark-circle'} size={22} color={melanggar(g) ? '#DC2626' : '#16A34A'} />
           <Text style={styles.cardTitle}>{g.nama}</Text>
+          <TouchableOpacity style={styles.cardBtn} onPress={() => bukaEditor(g.id)}>
+            <Ionicons name="create-outline" size={21} color="#374151" />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.cardBtn} onPress={() => konfirmasiHapus(g.id, g.nama)}>
+            <Ionicons name="trash-outline" size={20} color="#DC2626" />
+          </TouchableOpacity>
         </View>
         <Text style={styles.cardSub}>
           {basisLabel(g.basis)}{g.strict ? ' • harga sama dianggap melanggar' : ''}
@@ -94,7 +128,7 @@ export default function UrutanHargaScreen(): React.JSX.Element {
         )}
         {g.item_hilang.length > 0 && (
           <View style={styles.alertWarn}>
-            <Text style={styles.alertText}>{g.item_hilang.length} barang di aturan ini sudah dihapus dari master. Rapikan lewat website.</Text>
+            <Text style={styles.alertText}>{g.item_hilang.length} barang di aturan ini sudah dihapus dari master. Buka tombol ubah untuk merapikannya.</Text>
           </View>
         )}
 
@@ -127,6 +161,9 @@ export default function UrutanHargaScreen(): React.JSX.Element {
           <Ionicons name="menu" size={28} color="#f59e0b" />
         </TouchableOpacity>
         <Text style={styles.topHeaderTitle}>Urutan Harga Variasi</Text>
+        <TouchableOpacity style={styles.hamburgerButton} onPress={() => bukaEditor(null)}>
+          <Ionicons name="add-circle" size={28} color="#f59e0b" />
+        </TouchableOpacity>
         <TouchableOpacity style={styles.hamburgerButton} onPress={() => load()} disabled={loading || refreshing}>
           <Ionicons name="refresh" size={24} color="#6B7280" />
         </TouchableOpacity>
@@ -143,9 +180,10 @@ export default function UrutanHargaScreen(): React.JSX.Element {
 
           {!error && grups.length === 0 && (
             <View style={styles.alertInfo}>
-              <Text style={styles.alertText}>
-                Belum ada aturan aktif. Buat aturan di website: ECommerce &gt; Tools &gt; Urutan Harga Variasi.
-              </Text>
+              <Text style={styles.alertText}>Belum ada aturan aktif. Buat aturan untuk memantau urutan harga antar ukuran atau variasi.</Text>
+              <TouchableOpacity style={styles.primaryBtn} onPress={() => bukaEditor(null)}>
+                <Text style={styles.primaryBtnText}>Buat Aturan</Text>
+              </TouchableOpacity>
             </View>
           )}
 
@@ -165,8 +203,35 @@ export default function UrutanHargaScreen(): React.JSX.Element {
               {tampil.map(renderGrup)}
             </>
           )}
+
+          {!error && nonaktif.length > 0 && (
+            <View style={{ marginTop: 8 }}>
+              <Text style={styles.sectionTitle}>Aturan nonaktif (tidak diperiksa)</Text>
+              {nonaktif.map(g => (
+                <View key={g.id} style={styles.nonaktifRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.itemName}>{g.nama}</Text>
+                    <Text style={styles.itemPrice}>{g.jumlah_item} barang  •  {basisLabel(g.basis)}</Text>
+                  </View>
+                  <TouchableOpacity style={styles.cardBtn} onPress={() => bukaEditor(g.id)}>
+                    <Ionicons name="create-outline" size={21} color="#374151" />
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.cardBtn} onPress={() => konfirmasiHapus(g.id, g.nama)}>
+                    <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          )}
         </ScrollView>
       )}
+
+      <UrutanHargaEditorModal
+        visible={editor.visible}
+        grupId={editor.id}
+        onClose={tutupEditor}
+        onSaved={() => { tutupEditor(); load(); }}
+      />
     </View>
   );
 }
@@ -191,6 +256,11 @@ const styles = StyleSheet.create({
   alertOk: { backgroundColor: '#F0FDF4', borderRadius: 8, padding: 10, marginBottom: 8, borderWidth: 1, borderColor: '#BBF7D0' },
   alertInfo: { backgroundColor: '#EFF6FF', borderRadius: 8, padding: 10, borderWidth: 1, borderColor: '#BFDBFE' },
   alertText: { fontSize: 13, color: '#374151', lineHeight: 19 },
+  cardBtn: { padding: 6 },
+  primaryBtn: { marginTop: 10, backgroundColor: '#f59e0b', borderRadius: 8, paddingVertical: 10, alignItems: 'center' },
+  primaryBtnText: { color: 'white', fontWeight: '700', fontSize: 14 },
+  sectionTitle: { fontSize: 13, fontWeight: '700', color: '#6B7280', marginBottom: 8 },
+  nonaktifRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', paddingVertical: 8, paddingLeft: 12, paddingRight: 4, marginBottom: 8 },
   filterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 10 },
   filterText: { fontSize: 14, color: '#374151' },
   itemRow: { flexDirection: 'row', paddingVertical: 8, paddingHorizontal: 6, borderTopWidth: 1, borderTopColor: '#F3F4F6', gap: 8 },
