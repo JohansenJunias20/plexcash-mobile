@@ -382,6 +382,13 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {checkAccess(a?.ecommerce?.pack) && <DrawerItem label="Pack" icon="cube-outline" onPress={() => navigation.navigate('Pack')} active={currentRoute === 'Pack'} />}
       {checkAccess(a?.ecommerce?.kesehatan_toko) && <DrawerItem label="Kesehatan Toko" icon="heart-half-outline" onPress={() => navigation.navigate('KesehatanToko')} active={currentRoute === 'KesehatanToko'} />}
 
+      {/* Tools: Urutan Harga Variasi (aturan dibuat di website, di sini hanya memantau) */}
+      {checkAccess(a?.ecommerce?.urutan_harga) && (
+        <CollapsibleSection title="Tools" icon="construct">
+          <DrawerItem label="Urutan Harga Variasi" icon="swap-vertical" onPress={() => navigation.navigate('UrutanHarga')} active={currentRoute === 'UrutanHarga'} nested />
+        </CollapsibleSection>
+      )}
+
       {/* Ecommerce Tools - Collapsible */}
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.ecommerce?.ecommerce_tools?.product) && (
         <CollapsibleSection title="Tools" icon="construct">

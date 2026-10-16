@@ -94,6 +94,7 @@ import ProsesOtomatisScreen from '../screens/ecommerce/ProsesOtomatisScreen';
 import ProsesOtomatisConfigScreen from '../screens/ecommerce/ProsesOtomatisConfigScreen';
 import PackScreen from '../screens/ecommerce/Pack/PackScreen';
 import KesehatanTokoScreen from '../screens/ecommerce/KesehatanTokoScreen';
+import UrutanHargaScreen from '../screens/ecommerce/tools/UrutanHargaScreen';
 import FlashSaleScreen from '../screens/ecommerce/FlashSale/FlashSaleScreen';
 import CreateFlashSaleScreen from '../screens/ecommerce/FlashSale/CreateFlashSaleScreen';
 
@@ -486,6 +487,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="ProsesOtomatis" component={ProsesOtomatisStackScreen} />
       <Drawer.Screen name="Pack" component={PackScreen} />
       <Drawer.Screen name="KesehatanToko" component={KesehatanTokoScreen} />
+      <Drawer.Screen name="UrutanHarga" component={UrutanHargaScreen} />
 
       {/* LAPORAN Section - Using Stack Navigator for Perangkat */}
       <Drawer.Screen name="Neraca" component={NeracaScreen} />
