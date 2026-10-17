@@ -2144,6 +2144,47 @@ class ApiService {
       return { success: false, message: error?.message };
     }
   }
+
+  /**
+   * Ambil pengaturan notifikasi push perangkat ini (Pesanan & Chat). Default keduanya aktif.
+   */
+  static async getNotificationSettings(): Promise<{ success: boolean; order: boolean; chat: boolean; message?: string }> {
+    try {
+      const deviceId = await this.getOrCreateDeviceId();
+      const response = await this.authenticatedRequest('/api/device/notification-settings/get', {
+        method: 'POST',
+        body: JSON.stringify({ deviceId }),
+      });
+      if (response?.status !== true) {
+        return { success: false, order: true, chat: true, message: response?.reason };
+      }
+      return {
+        success: true,
+        order: response.settings?.order !== false,
+        chat: response.settings?.chat !== false,
+      };
+    } catch (error: any) {
+      return { success: false, order: true, chat: true, message: error?.message };
+    }
+  }
+
+  /**
+   * Simpan pengaturan notifikasi push perangkat ini. Hanya field yang dikirim yang diubah.
+   */
+  static async updateNotificationSettings(
+    patch: { order?: boolean; chat?: boolean }
+  ): Promise<{ success: boolean; message?: string }> {
+    try {
+      const deviceId = await this.getOrCreateDeviceId();
+      const response = await this.authenticatedRequest('/api/device/notification-settings', {
+        method: 'POST',
+        body: JSON.stringify({ deviceId, ...patch }),
+      });
+      return { success: response?.status === true, message: response?.reason || response?.message };
+    } catch (error: any) {
+      return { success: false, message: error?.message };
+    }
+  }
 }
 
 export default ApiService;

@@ -21,6 +21,7 @@ import { SCAN_DETAIL_SETTING_KEY } from '../hooks/useScanDetailSetting';
 import AppDateTimePicker from '../components/AppDateTimePicker';
 import SyncReportsModal from '../components/settings/SyncReportsModal';
 import SecurityTab from '../components/settings/SecurityTab';
+import NotificationSettingsCard from '../components/settings/NotificationSettingsCard';
 // import { useAppUpdate } from '../hooks/useAppUpdate';
 // import UpdateModal from '../components/UpdateModal';
 
@@ -644,6 +645,9 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
   const renderGeneralTab = () => (
     <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
+      {/* Notifikasi push per perangkat (Pesanan & Chat), tersimpan langsung saat toggle diubah */}
+      <NotificationSettingsCard />
+
       {/* App Version & Update - Temporarily disabled */}
       {/* <View style={styles.card}>
         <Text style={styles.cardTitle}>App Version</Text>
