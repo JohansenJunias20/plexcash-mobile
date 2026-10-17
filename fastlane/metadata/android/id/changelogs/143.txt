@@ -1,0 +1,1 @@
+﻿Menu baru Tools > Urutan Harga Variasi: pantau dan atur urutan harga antar ukuran/variasi dari HP. Pengaturan notifikasi di Setting > Umum: aktifkan/nonaktifkan notifikasi Pesanan dan Chat per perangkat. Pre Order: edit massal (ekspedisi, supplier, tanggal). Diskon: peringatan merah bila Harga Promo melebihi Harga Normal.
