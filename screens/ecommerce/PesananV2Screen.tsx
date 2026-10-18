@@ -124,6 +124,11 @@ export default function PesananV2Screen() {
   const [hasPenjualan, setHasPenjualan] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const [kurirFilters, setKurirFilters] = useState<string[]>([]);
   const [filterResep, setFilterResep] = useState(false);
+  // Filter SKU (multi-pilih, cocok persis, logika OR — sama seperti web). Disimpan juga di ref agar fetchOrders
+  // tidak berubah identitas tiap SKU dipilih (lihat catatan paginationRef); nilainya baru berlaku saat "Terapkan Filter".
+  const [skuFilter, setSkuFilterState] = useState<string[]>([]);
+  const skuFilterRef = useRef<string[]>([]);
+  const setSkuFilter = useCallback((list: string[]) => { skuFilterRef.current = list; setSkuFilterState(list); }, []);
   
   const [ecommerceList, setEcommerceList] = useState<any[]>([]);
   const [selectedEcommerces, setSelectedEcommerces] = useState<number[]>([]);
@@ -238,6 +243,7 @@ export default function PesananV2Screen() {
         filter_cetak: params?.filter_cetak ?? filterCetak,
         filter_scan: params?.filter_scan ?? filterScan,
         filter_pengiriman: params?.filter_pengiriman ?? filterPengiriman,
+        sku_filter: (params?.sku_filter ?? skuFilterRef.current).join(','),
         filter_resep: String(effectiveFilterResep),
     });
 
@@ -601,6 +607,7 @@ export default function PesananV2Screen() {
           filter_cetak: filterCetak,
           filter_scan: filterScan,
           filter_pengiriman: filterPengiriman,
+          sku_filter: skuFilterRef.current.join(','),
           filter_resep: String(filterResep),
           skip_counts: 'true',
         });
@@ -1356,6 +1363,9 @@ export default function PesananV2Screen() {
           </View>
           <TouchableOpacity style={styles.filterButton} onPress={() => setFilterOpen(true)}>
               <Ionicons name="filter" size={18} color="#4B5563" />
+              {skuFilter.length > 0 && (
+                  <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{skuFilter.length}</Text></View>
+              )}
           </TouchableOpacity>
       </View>
       {/* Search Tags */}
@@ -1525,8 +1535,8 @@ export default function PesananV2Screen() {
       <PesananV2FilterModal
           visible={filterOpen}
           onClose={() => setFilterOpen(false)}
-          state={{ searchType, sortMethod, dateType, dateStart, dateEnd, orderTypeFilter, hasPenjualan, kurirFilters, platformFilter, filterCetak, filterScan, filterPengiriman, currentTab, filterResep, selectedEcommerces }}
-          setters={{ setSearchType, setSortMethod, setDateType, setDateStart, setDateEnd, setOrderTypeFilter, setHasPenjualan, setKurirFilters, setPlatformFilter, setFilterCetak, setFilterScan, setFilterPengiriman, setFilterResep, setSelectedEcommerces }}
+          state={{ searchType, sortMethod, dateType, dateStart, dateEnd, orderTypeFilter, hasPenjualan, kurirFilters, platformFilter, filterCetak, filterScan, filterPengiriman, currentTab, filterResep, selectedEcommerces, skuFilter }}
+          setters={{ setSearchType, setSortMethod, setDateType, setDateStart, setDateEnd, setOrderTypeFilter, setHasPenjualan, setKurirFilters, setPlatformFilter, setFilterCetak, setFilterScan, setFilterPengiriman, setFilterResep, setSelectedEcommerces, setSkuFilter }}
           onApply={() => { setFilterOpen(false); fetchOrders({ page: 1 }); }}
           filterCounts={filterCounts}
           ecommerceList={ecommerceList}
@@ -1609,6 +1619,8 @@ const styles = StyleSheet.create({
   searchContainer: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#F3F4F6', borderRadius: 8, height: 40, marginRight: 12 },
   searchInput: { flex: 1, paddingHorizontal: 8, fontSize: 14, color: '#1F2937' },
   filterButton: { width: 40, height: 40, borderRadius: 8, backgroundColor: '#F3F4F6', justifyContent: 'center', alignItems: 'center' },
+  filterBadge: { position: 'absolute', top: -4, right: -4, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 4, backgroundColor: '#D97706', justifyContent: 'center', alignItems: 'center' },
+  filterBadgeText: { color: '#FFF', fontSize: 10, fontWeight: '700' },
   searchTagsScroll: { maxHeight: 40, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   searchTagsContainer: { paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center' },
   searchTag: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#FEF3C7', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, marginRight: 8, borderWidth: 1, borderColor: '#FDE68A' },

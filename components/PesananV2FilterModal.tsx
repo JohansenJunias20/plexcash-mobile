@@ -1,6 +1,11 @@
-import React from 'react';
-import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, TextInput, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, Modal, TouchableOpacity, ScrollView, TextInput, Platform, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import ApiService from '../services/api';
+import { useRequestGuard } from '../hooks/useRequestGuard';
+
+// Jumlah maksimum chip SKU yang ditampilkan sekaligus (sisanya dipersempit lewat kolom cari)
+const SKU_SHOW_LIMIT = 60;
 
 interface Props {
     visible: boolean;
@@ -14,7 +19,60 @@ interface Props {
 
 export default function PesananV2FilterModal({ visible, onClose, state, setters, onApply, filterCounts, ecommerceList }: Props) {
     const { searchType, sortMethod, dateType, orderTypeFilter, hasPenjualan, platformFilter, filterCetak, filterScan, filterResep, selectedEcommerces, kurirFilters, filterPengiriman, currentTab } = state;
-    const { setSearchType, setSortMethod, setDateType, setOrderTypeFilter, setHasPenjualan, setPlatformFilter, setFilterCetak, setFilterScan, setFilterResep, setSelectedEcommerces, setKurirFilters, setFilterPengiriman } = setters;
+    const { setSearchType, setSortMethod, setDateType, setOrderTypeFilter, setHasPenjualan, setPlatformFilter, setFilterCetak, setFilterScan, setFilterResep, setSelectedEcommerces, setKurirFilters, setFilterPengiriman, setSkuFilter } = setters;
+    const { skuFilter, dateStart, dateEnd } = state;
+
+    // Filter SKU: pilihan dikerjakan di draft lokal dan baru berlaku saat "Terapkan Filter"
+    const [skuDraft, setSkuDraft] = useState<string[]>([]);
+    const [skuQuery, setSkuQuery] = useState('');
+    const [skuOptions, setSkuOptions] = useState<string[]>([]);
+    const [skuTruncated, setSkuTruncated] = useState(false);
+    const [skuLoading, setSkuLoading] = useState(false);
+    const { begin, isCurrent } = useRequestGuard();
+    const ecommerceKey = (selectedEcommerces || []).join(',');
+
+    // Saat modal dibuka, draft diisi dari filter SKU yang sedang aktif
+    useEffect(() => {
+        if (visible) {
+            setSkuDraft(skuFilter || []);
+            setSkuQuery('');
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visible]);
+
+    // Daftar SKU mengikuti tab/tanggal/toko/platform yang sedang dipilih; permintaan lama diabaikan (aturan 35)
+    useEffect(() => {
+        if (!visible) return;
+        const requestId = begin();
+        setSkuOptions([]);
+        setSkuTruncated(false);
+        setSkuLoading(true);
+        const qs = new URLSearchParams({
+            status: currentTab,
+            date_type: dateType,
+            date_start: String(dateStart).replace('T', ' '),
+            date_end: String(dateEnd).replace('T', ' '),
+            ecommerce_ids: ecommerceKey,
+            platform: platformFilter || '',
+        });
+        (async () => {
+            try {
+                const res: any = await ApiService.authenticatedRequest(`/get/pesanan-v2/sku-options?${qs.toString()}`);
+                if (!isCurrent(requestId)) return;
+                if (res?.status) {
+                    setSkuOptions(res.data || []);
+                    setSkuTruncated(!!res.truncated);
+                }
+            } catch (e) {
+                // daftar SKU opsional; biarkan kosong bila gagal
+            } finally {
+                if (isCurrent(requestId)) setSkuLoading(false);
+            }
+        })();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visible, currentTab, dateType, dateStart, dateEnd, ecommerceKey, platformFilter]);
+
+    const skuMatching = skuOptions.filter(s => !skuDraft.includes(s) && s.toLowerCase().includes(skuQuery.trim().toLowerCase()));
 
 
     const OptionChip = ({ label, selected, onPress }: { label: string, selected: boolean, onPress: () => void }) => (
@@ -150,7 +208,59 @@ export default function PesananV2FilterModal({ visible, onClose, state, setters,
                                 </View>
                             </>
                         )}
-                        
+
+                        {/* Filter SKU — multi-pilih, cocok persis (OR), sama seperti web */}
+                        <Text style={styles.sectionTitle}>Filter SKU{skuDraft.length > 0 ? ` (${skuDraft.length} dipilih)` : ''}</Text>
+                        {skuDraft.length > 0 && (
+                            <View style={styles.rowWrap}>
+                                {skuDraft.map(sku => (
+                                    <OptionChip key={`sel-${sku}`} label={`${sku}  ✕`} selected onPress={() => setSkuDraft(skuDraft.filter(s => s !== sku))} />
+                                ))}
+                            </View>
+                        )}
+                        <TextInput
+                            style={styles.skuInput}
+                            placeholder="Cari SKU..."
+                            placeholderTextColor="#9CA3AF"
+                            value={skuQuery}
+                            onChangeText={setSkuQuery}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                        />
+                        {skuLoading ? (
+                            <ActivityIndicator color="#D97706" style={{ marginVertical: 8 }} />
+                        ) : (
+                            <>
+                                <View style={styles.rowWrap}>
+                                    {skuMatching.length > 0 && (
+                                        <TouchableOpacity style={styles.skuActionBtn} onPress={() => setSkuDraft(Array.from(new Set([...skuDraft, ...skuMatching])))}>
+                                            <Text style={styles.skuActionText}>{`✓ Pilih semua${skuQuery.trim() ? ' hasil cari' : ''} (${skuMatching.length})`}</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                    {skuDraft.length > 0 && (
+                                        <TouchableOpacity style={styles.skuActionBtn} onPress={() => setSkuDraft([])}>
+                                            <Text style={styles.skuActionText}>Kosongkan pilihan</Text>
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                                {skuMatching.length === 0 ? (
+                                    <Text style={styles.skuHint}>{skuOptions.length === 0 ? 'Tidak ada SKU pada tab, tanggal, dan toko ini.' : 'Tidak ada SKU yang cocok.'}</Text>
+                                ) : (
+                                    <View style={styles.rowWrap}>
+                                        {skuMatching.slice(0, SKU_SHOW_LIMIT).map(sku => (
+                                            <OptionChip key={sku} label={sku} selected={false} onPress={() => setSkuDraft([...skuDraft, sku])} />
+                                        ))}
+                                    </View>
+                                )}
+                                {skuMatching.length > SKU_SHOW_LIMIT && (
+                                    <Text style={styles.skuHint}>{`Menampilkan ${SKU_SHOW_LIMIT} dari ${skuMatching.length} SKU. Ketik di kolom cari untuk mempersempit.`}</Text>
+                                )}
+                                {skuTruncated && (
+                                    <Text style={styles.skuHint}>Daftar SKU dibatasi 1000 pertama. Persempit rentang tanggal atau toko untuk melihat SKU lainnya.</Text>
+                                )}
+                            </>
+                        )}
+
                         <View style={{ height: 40 }} />
                     </ScrollView>
 
@@ -166,10 +276,12 @@ export default function PesananV2FilterModal({ visible, onClose, state, setters,
                             setFilterResep(false);
                             setSelectedEcommerces([]);
                             setKurirFilters([]);
+                            setSkuDraft([]);
+                            setSkuQuery('');
                         }}>
                             <Text style={styles.resetBtnText}>Reset</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity style={styles.applyBtn} onPress={onApply}>
+                        <TouchableOpacity style={styles.applyBtn} onPress={() => { setSkuFilter?.(skuDraft); onApply(); }}>
                             <Text style={styles.applyBtnText}>Terapkan Filter</Text>
                         </TouchableOpacity>
                     </View>
@@ -191,6 +303,10 @@ const styles = StyleSheet.create({
     chipSelected: { backgroundColor: '#FEF3C7', borderColor: '#FDE68A' },
     chipText: { fontSize: 13, color: '#4B5563', fontWeight: '500' },
     chipTextSelected: { color: '#B45309', fontWeight: '700' },
+    skuInput: { borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937', marginBottom: 8 },
+    skuActionBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#D97706', marginRight: 8, marginBottom: 8 },
+    skuActionText: { fontSize: 12, color: '#B45309', fontWeight: '600' },
+    skuHint: { fontSize: 12, color: '#9CA3AF', marginBottom: 8 },
     footer: { flexDirection: 'row', padding: 16, borderTopWidth: 1, borderTopColor: '#F3F4F6', paddingBottom: Platform.OS === 'ios' ? 32 : 16 },
     resetBtn: { flex: 1, paddingVertical: 12, alignItems: 'center', marginRight: 8, borderRadius: 8, borderWidth: 1, borderColor: '#D1D5DB' },
     resetBtnText: { color: '#4B5563', fontWeight: '600' },
