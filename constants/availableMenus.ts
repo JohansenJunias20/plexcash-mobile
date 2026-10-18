@@ -106,6 +106,9 @@ export const DEFAULT_QUICK_ACTIONS: string[] = [
 
 export const MAX_QUICK_ACTIONS = 8;
 
+// Di tablet, pengguna boleh menambah quick action cadangan; seluruhnya tampil sebagai kotak saat landscape.
+export const MAX_QUICK_ACTIONS_TABLET = 16;
+
 /**
  * Resolve a dot-notation access key against the access object.
  * e.g. "master.barang" → access?.master?.barang

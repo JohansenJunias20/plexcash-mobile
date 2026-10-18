@@ -11,12 +11,20 @@ import { useNavigation, DrawerActions } from '@react-navigation/native';
 import ApiService from '../services/api';
 import { useDeveloperMode } from '../context/DeveloperModeContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AVAILABLE_MENUS, DEFAULT_QUICK_ACTIONS, MAX_QUICK_ACTIONS, MenuItem, resolveAccessKey } from '../constants/availableMenus';
+import { AVAILABLE_MENUS, DEFAULT_QUICK_ACTIONS, MAX_QUICK_ACTIONS, MAX_QUICK_ACTIONS_TABLET, MenuItem, resolveAccessKey } from '../constants/availableMenus';
+import { useOrientation } from '../hooks/useOrientation';
 
 const STORAGE_KEY = '@quick_actions_config';
 
 const MainScreen = (): React.JSX.Element => {
   const insets = useScreenInsets();
+  const { isTablet, isLandscape, width: screenWidth } = useOrientation();
+  const maxQuickActions = isTablet ? MAX_QUICK_ACTIONS_TABLET : MAX_QUICK_ACTIONS;
+  // Tablet landscape: quick action tampil sebagai kotak persegi (grid banyak kolom)
+  const squareMode = isTablet && isLandscape;
+  const SQUARE_GAP = 12;
+  const squareCols = Math.max(4, Math.floor((screenWidth - 40 + SQUARE_GAP) / (150 + SQUARE_GAP)));
+  const squareSize = Math.floor((screenWidth - 40 - SQUARE_GAP * (squareCols - 1)) / squareCols);
   const { user, isTokenReady } = useAuth();
   const { access, role } = useAccess();
   const [showSettings, setShowSettings] = useState(false);
@@ -229,8 +237,8 @@ const MainScreen = (): React.JSX.Element => {
       }
     } else {
       // Add to selection
-      if (selectedMenuIds.size >= MAX_QUICK_ACTIONS) {
-        Alert.alert('Limit Reached', `You can only have up to ${MAX_QUICK_ACTIONS} Quick Actions`);
+      if (selectedMenuIds.size >= maxQuickActions) {
+        Alert.alert('Limit Reached', `You can only have up to ${maxQuickActions} Quick Actions`);
         return;
       }
 
@@ -345,16 +353,23 @@ const MainScreen = (): React.JSX.Element => {
                 <Text style={styles.customizeButtonText}>Customize</Text>
               </TouchableOpacity>
             </View>
-            <View style={styles.actionGrid}>
-              {quickActions.map((item) => (
+            <View style={[styles.actionGrid, squareMode && styles.actionGridSquare]}>
+              {quickActions.map((item, index) => (
                 <TouchableOpacity
                   key={item.id}
-                  style={styles.actionCard}
+                  style={squareMode ? [
+                    styles.actionCardSquare,
+                    {
+                      width: squareSize,
+                      height: squareSize,
+                      marginRight: (index + 1) % squareCols === 0 ? 0 : SQUARE_GAP,
+                    },
+                  ] : styles.actionCard}
                   onPress={() => navigation.navigate(item.route as any)}
                 >
-                  <Ionicons name={item.icon} size={32} color="white" />
-                  <Text style={styles.actionTitle}>{item.label}</Text>
-                  <Text style={styles.actionSubtitle}>{item.subtitle}</Text>
+                  <Ionicons name={item.icon} size={squareMode ? 36 : 32} color="white" />
+                  <Text style={styles.actionTitle} numberOfLines={squareMode ? 2 : undefined}>{item.label}</Text>
+                  <Text style={styles.actionSubtitle} numberOfLines={squareMode ? 1 : undefined}>{item.subtitle}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -529,10 +544,11 @@ const MainScreen = (): React.JSX.Element => {
               {/* Current Quick Actions with Reorder */}
               <View style={styles.menuCategory}>
                 <Text style={styles.menuCategoryTitle}>
-                  CURRENT QUICK ACTIONS ({quickActions.length}/{MAX_QUICK_ACTIONS})
+                  CURRENT QUICK ACTIONS ({quickActions.length}/{maxQuickActions})
                 </Text>
                 <Text style={styles.menuListHint}>
                   Use ↑↓ buttons to reorder
+                  {isTablet ? `\nTablet: bisa sampai ${MAX_QUICK_ACTIONS_TABLET} (tampil sebagai kotak persegi saat landscape).` : ''}
                 </Text>
                 {quickActions.map((item, index) => (
                   <View key={item.id} style={[styles.menuItem, styles.menuItemSelected]}>
@@ -737,6 +753,8 @@ const styles = StyleSheet.create({
   customizeButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.2)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, gap: 6 },
   customizeButtonText: { color: 'white', fontSize: 14, fontWeight: '600' },
   actionGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  actionGridSquare: { justifyContent: 'flex-start' },
+  actionCardSquare: { backgroundColor: 'rgba(255,255,255,0.15)', padding: 10, borderRadius: 16, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
   actionCard: { width: '48%', backgroundColor: 'rgba(255,255,255,0.15)', padding: 20, borderRadius: 16, alignItems: 'center', marginBottom: 15 },
   actionTitle: { color: 'white', fontSize: 16, fontWeight: '600', marginTop: 10 },
   actionSubtitle: { color: 'rgba(255,255,255,0.7)', fontSize: 12, textAlign: 'center', marginTop: 5 },
