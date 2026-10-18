@@ -45,7 +45,34 @@ export interface JobStatusResponse {
   reason?: string;
 }
 
+export type ChatCapabilityAction = 'read' | 'create' | 'update' | 'delete';
+
+export interface ChatCapability {
+  tool: string;
+  menu: string;
+  action: ChatCapabilityAction;
+  actionLabel: string;
+  label: string;
+  allowed: boolean;
+  reason?: string;
+}
+
 class ChatbotService {
+  /**
+   * Daftar kemampuan bot sesuai izin akun (menu + lihat/buat/ubah/hapus). Untuk tombol Info.
+   */
+  static async getCapabilities(): Promise<{ status: boolean; data?: { items: ChatCapability[] }; reason?: string }> {
+    try {
+      const res = await ApiService.authenticatedRequest('/api/chatbot/capabilities', {
+        method: 'GET',
+      });
+      return res || { status: false };
+    } catch (err: any) {
+      console.error('[ChatbotService.getCapabilities] Error:', err);
+      return { status: false, reason: err?.message || String(err) };
+    }
+  }
+
   /**
    * Fetch all active chat sessions (up to 7-day TTL)
    */

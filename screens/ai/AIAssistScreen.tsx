@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -28,7 +29,16 @@ import ChatbotService, {
   ChatSession,
   ChatMessage,
   JobStep,
+  ChatCapability,
+  ChatCapabilityAction,
 } from '../../services/chatbotService';
+
+const ACTION_CHIP_COLORS: Record<ChatCapabilityAction, { bg: string; fg: string }> = {
+  read: { bg: '#dbeafe', fg: '#1e40af' },
+  create: { bg: '#dcfce7', fg: '#166534' },
+  update: { bg: '#fef3c7', fg: '#92400e' },
+  delete: { bg: '#fee2e2', fg: '#991b1b' },
+};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -75,6 +85,8 @@ const QUICK_PROMPTS = [
   '📊 Cek mutasi rekening BCA bulan ini',
   'Cek stok barang di toko',
   'Buat barang baru (stok 0)',
+  '✏️ Ubah data / harga barang di master barang',
+  '✏️ Edit Pre Order (supplier, tanggal, barang)',
   'Buat penjualan kasir baru',
   'Lihat daftar supplier',
 ];
@@ -116,6 +128,31 @@ function AIAssistChat(): React.JSX.Element {
   // Modals
   const [showSessionsModal, setShowSessionsModal] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
+
+  // Info kemampuan bot sesuai izin akun
+  const [showInfoModal, setShowInfoModal] = useState(false);
+  const [capabilities, setCapabilities] = useState<ChatCapability[] | null>(null);
+  const [capabilitiesError, setCapabilitiesError] = useState('');
+  const capabilitiesGuard = useRequestGuard();
+
+  const openInfo = async () => {
+    const requestId = capabilitiesGuard.begin();
+    setShowInfoModal(true);
+    setCapabilities(null);
+    setCapabilitiesError('');
+    const res = await ChatbotService.getCapabilities();
+    if (!capabilitiesGuard.isCurrent(requestId)) return;
+    if (res.status && res.data && Array.isArray(res.data.items)) {
+      setCapabilities(res.data.items);
+    } else {
+      setCapabilitiesError(res.reason || 'Gagal memuat daftar kemampuan.');
+    }
+  };
+
+  const closeInfo = () => {
+    capabilitiesGuard.invalidate();
+    setShowInfoModal(false);
+  };
 
   const scrollViewRef = useRef<ScrollView>(null);
   const messageQueueRef = useRef<QueuedMessageItem[]>([]);
@@ -986,6 +1023,14 @@ function AIAssistChat(): React.JSX.Element {
         <View style={styles.navbarRight}>
           <TouchableOpacity
             style={styles.navActionIcon}
+            onPress={openInfo}
+            accessibilityLabel="Info kemampuan AI Assist"
+          >
+            <Ionicons name="information-circle-outline" size={22} color="#fff" />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.navActionIcon}
             onPress={() => setShowSessionsModal(true)}
             accessibilityLabel="Riwayat Chat"
           >
@@ -1630,6 +1675,82 @@ function AIAssistChat(): React.JSX.Element {
                     </TouchableOpacity>
                   </TouchableOpacity>
                 ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Info Kemampuan AI Assist (sesuai izin akun) */}
+      <Modal
+        visible={showInfoModal}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={closeInfo}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.sessionsModalSheet}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.modalTitle}>Kemampuan AI Assist</Text>
+                <Text style={styles.modalSubtitle}>
+                  Disesuaikan dengan izin akun Anda: hanya aksi yang boleh Anda lakukan di menu terkait.
+                </Text>
+              </View>
+              <TouchableOpacity onPress={closeInfo} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color="#6b7280" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.sessionsListScroll}>
+              {capabilitiesError ? (
+                <Text style={styles.capErrorText}>{capabilitiesError}</Text>
+              ) : !capabilities ? (
+                <ActivityIndicator style={{ margin: 24 }} color="#2563eb" />
+              ) : (
+                <>
+                  <View style={styles.capSummaryRow}>
+                    {(['read', 'create', 'update', 'delete'] as const).map((act) => {
+                      const inAct = capabilities.filter((c) => c.action === act);
+                      return (
+                        <View
+                          key={act}
+                          style={[styles.capChip, { backgroundColor: ACTION_CHIP_COLORS[act].bg }]}
+                        >
+                          <Text style={[styles.capChipText, { color: ACTION_CHIP_COLORS[act].fg }]}>
+                            {(inAct[0]?.actionLabel || act)}: {inAct.filter((c) => c.allowed).length}/{inAct.length}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {Array.from(new Set(capabilities.map((c) => c.menu))).map((menu) => (
+                    <View key={menu} style={{ marginBottom: 12 }}>
+                      <Text style={styles.capMenuTitle}>{menu}</Text>
+                      {capabilities
+                        .filter((c) => c.menu === menu)
+                        .map((c) => (
+                          <View key={c.tool} style={[styles.capRow, !c.allowed && { opacity: 0.5 }]}>
+                            <View
+                              style={[styles.capActionTag, { backgroundColor: ACTION_CHIP_COLORS[c.action].bg }]}
+                            >
+                              <Text style={[styles.capActionTagText, { color: ACTION_CHIP_COLORS[c.action].fg }]}>
+                                {c.actionLabel}
+                              </Text>
+                            </View>
+                            <Text style={[styles.capRowLabel, !c.allowed && { color: '#64748b' }]}>{c.label}</Text>
+                            {!c.allowed && <Ionicons name="lock-closed-outline" size={14} color="#9ca3af" />}
+                          </View>
+                        ))}
+                    </View>
+                  ))}
+
+                  <Text style={styles.capFootnote}>
+                    Baris bergembok tidak tersedia karena akun Anda belum diberi izin (menu atau aksi
+                    Lihat/Buat/Ubah/Hapus). Hubungi admin/owner untuk menambah izin.
+                  </Text>
+                </>
               )}
             </ScrollView>
           </View>
@@ -2531,6 +2652,62 @@ const styles = StyleSheet.create({
   sessionsListScroll: {
     paddingHorizontal: 14,
     marginTop: 8,
+  },
+  capErrorText: {
+    padding: 24,
+    fontSize: 13,
+    color: '#dc2626',
+    textAlign: 'center',
+  },
+  capSummaryRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 12,
+  },
+  capChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  capChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  capMenuTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748b',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 4,
+  },
+  capRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  capActionTag: {
+    width: 48,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignItems: 'center',
+  },
+  capActionTagText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  capRowLabel: {
+    flex: 1,
+    fontSize: 13,
+    color: '#0f172a',
+  },
+  capFootnote: {
+    fontSize: 11,
+    color: '#94a3b8',
+    marginTop: 4,
+    marginBottom: 12,
   },
   emptySessions: {
     padding: 24,
