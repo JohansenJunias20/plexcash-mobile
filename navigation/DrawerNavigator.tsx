@@ -29,6 +29,7 @@ import BundlingListScreen from '../screens/bundling/BundlingListScreen';
 import BundlingEditScreenBase from '../screens/bundling/BundlingEditScreen';
 import StokOpnameScreen from '../screens/stokopname/StokOpnameScreen';
 import Settingscreen from '../screens/Settingscreen';
+import UpdateLogScreen from '../screens/UpdateLogScreen';
 import ManageSubscriptionScreen from '../screens/subscription/ManageSubscriptionScreen';
 import MySubscriptionScreen from '../screens/subscription/MySubscriptionScreen';
 
@@ -498,6 +499,7 @@ const DrawerNavigatorContent = () => {
 
       {/* SETTING Section */}
       <Drawer.Screen name="Setting" component={Settingscreen} />
+      <Drawer.Screen name="UpdateLog" component={UpdateLogScreen} />
       <Drawer.Screen name="ManageSubscription" component={ManageSubscriptionScreen} />
       <Drawer.Screen name="MySubscription" component={MySubscriptionScreen} />
 

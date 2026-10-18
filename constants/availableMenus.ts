@@ -56,6 +56,7 @@ export const AVAILABLE_MENUS: MenuItem[] = [
 
   // TRANSAKSI - Others
   { id: 'MutasiAkun', label: 'Mutasi Akun', subtitle: 'Account Mutation', icon: 'swap-horizontal-outline', route: 'MutasiAkun', category: 'TRANSAKSI', accessKey: 'transaksi.detailbaganakun' },
+  { id: 'KonversiValas', label: 'Konversi Valas', subtitle: 'Foreign Currency', icon: 'globe-outline', route: 'KonversiValas', category: 'TRANSAKSI', accessKey: 'transaksi.konversi_valas' },
   { id: 'StokOpname', label: 'Stok Opname', subtitle: 'Stock Taking', icon: 'clipboard-outline', route: 'StokOpname', category: 'TRANSAKSI', accessKey: 'transaksi.stokopname' },
   { id: 'PesanBarang', label: 'Pesan Barang', subtitle: 'Order Items', icon: 'cube-outline', route: 'PesanBarang', category: 'TRANSAKSI', accessKey: 'transaksi.pesanbarang' },
 
