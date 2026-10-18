@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,8 +6,10 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  Image,
   Platform,
-  Alert
+  Alert,
+  useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '../../../components/AppDateTimePicker';
@@ -17,6 +19,7 @@ import * as FileSystem from 'expo-file-system'; // Expo standard, usually availa
 import * as Sharing from 'expo-sharing';
 
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
 
@@ -33,6 +36,21 @@ function getDatesBetween(startDate: Moment, endDate: Moment): string[] {
 function getUniqueValuesByKey(array: any[], key: string): any[] {
   return [...new Set(array.map(item => item[key]))];
 }
+
+interface ITopItem {
+  key: string;
+  nama: string;
+  sku: string;
+  qty: number;
+  isBundling: boolean;
+}
+
+// URL foto marketplace: lengkapi protokol dan pakai host CDN Shopee yang bisa dimuat langsung
+const cleanImageUrl = (url: string) => {
+  let clean = (url || '').trim();
+  if (clean.startsWith('//')) clean = 'https:' + clean;
+  return clean.replace('cf.shopee.co.id', 'down-id.img.susercontent.com');
+};
 
 export default function GrafikPenjualanTab() {
   const [startDate, setStartDate] = useState(moment().subtract(7, 'days').toDate());
@@ -58,7 +76,13 @@ export default function GrafikPenjualanTab() {
   const [chartDataAll, setChartDataAll] = useState<{ [id_ecommerce: number]: number[] }>({});
   const [chartDataSingle, setChartDataSingle] = useState<{ [sku: string]: number[] }>({});
 
+  const [topImages, setTopImages] = useState<Record<string, string>>({}); // sku -> url foto
+
   const webViewRef = useRef<WebView>(null);
+  const { width: screenWidth } = useWindowDimensions();
+  const chartHeight = Math.round(Math.min(380, Math.max(260, screenWidth * 0.9)));
+  const fetchGuard = useRequestGuard();
+  const imageGuard = useRequestGuard();
 
   useEffect(() => {
     ApiService.get("/get/ecommerce").then(response => {
@@ -70,7 +94,9 @@ export default function GrafikPenjualanTab() {
 
   const fetchData = async () => {
     if (!startDate || !endDate) return;
-    
+
+    // Ganti tanggal/barang saat permintaan lama berjalan: hasil lama diabaikan
+    const requestId = fetchGuard.begin();
     setIsLoading(true);
     try {
       const startStr = moment(startDate).startOf('day').format("YYYY-MM-DD HH:mm:ss");
@@ -80,6 +106,7 @@ export default function GrafikPenjualanTab() {
 
       const url = `/get/detailpenjualanonline?id_barang=${idBarang}&id_bundling=${idBundling}&startDate=${startStr}&endDate=${endStr}`;
       const response = await ApiService.get(url);
+      if (!fetchGuard.isCurrent(requestId)) return;
 
       if (response && response.status) {
         setDataEcer(response.data || []);
@@ -88,9 +115,10 @@ export default function GrafikPenjualanTab() {
         setDataOfflineBundling(response.data2_offline || []);
       }
     } catch (error) {
+      if (!fetchGuard.isCurrent(requestId)) return;
       console.error(error);
     } finally {
-      setIsLoading(false);
+      if (fetchGuard.isCurrent(requestId)) setIsLoading(false);
     }
   };
 
@@ -142,10 +170,13 @@ export default function GrafikPenjualanTab() {
       // All items grouped by Ecommerce
       var finalAll = xaxis.reduce((a, b) => {
         if (!a[0]) a[0] = [];
-        var find_offline = combinedData.find(dt => dt.tanggal == b && dt.id_ecommerce == 0);
+        // Mode semua barang: satu tanggal punya banyak baris (satu per barang), jadi dijumlahkan semua
+        var find_offline_qty = combinedData
+          .filter(dt => dt.tanggal == b && dt.id_ecommerce == 0)
+          .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0);
         var finds2_offline = combinedBundling.filter(dt => dt.tanggal == b && dt.id_ecommerce == 0);
 
-        a[0].push(find_offline ? find_offline.tot_qty : 0);
+        a[0].push(find_offline_qty);
         var len_offline = a[0].length;
         if (finds2_offline.length) {
           a[0][len_offline - 1] += finds2_offline.reduce((acc, bd) => {
@@ -156,11 +187,13 @@ export default function GrafikPenjualanTab() {
 
         for (let i = 0; i < ecommerceList.length; i++) {
           const elist = ecommerceList[i];
-          var find = combinedData.find(dt => dt.tanggal == b && dt.id_ecommerce == elist.id);
+          var find_qty = combinedData
+            .filter(dt => dt.tanggal == b && dt.id_ecommerce == elist.id)
+            .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0);
           var finds2 = combinedBundling.filter(dt => dt.tanggal == b && dt.id_ecommerce == elist.id);
 
           if (!a[elist.id]) a[elist.id] = [];
-          a[elist.id].push(find ? find.tot_qty : 0);
+          a[elist.id].push(find_qty);
           
           var len = a[elist.id].length;
           if (finds2.length) {
@@ -174,6 +207,48 @@ export default function GrafikPenjualanTab() {
       setChartDataSingle({});
     }
   }, [currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate, currentBarang, ecommerceList]);
+
+  // Top 10 barang terlaris (berdasarkan qty terjual). Hanya untuk mode "Semua Barang"; mengikuti
+  // tab toko (SEMUA = semua marketplace + offline) dan rentang tanggal. Barang bundling dihitung terpisah
+  // sebagai satu barang (jumlah paket), sama seperti Laba Rugi.
+  const topItems = useMemo<ITopItem[]>(() => {
+    if (currentBarang) return [];
+    const match = (r: any) => currentEcommerce === 0 || r.id_ecommerce == currentEcommerce;
+    const agg = new Map<string, ITopItem>();
+    const add = (rows: any[], isBundling: boolean) => {
+      rows.filter(match).forEach((r) => {
+        const qty = Number(r.tot_qty) || 0;
+        if (qty <= 0) return;
+        const key = `${isBundling ? 'b' : 'e'}:${r.sku || r.nama}`;
+        const cur = agg.get(key);
+        if (cur) cur.qty += qty;
+        else agg.set(key, { key, nama: r.nama || r.sku || '(Tanpa nama)', sku: r.sku || '', qty, isBundling });
+      });
+    };
+    add([...dataEcer, ...dataOfflineEcer], false);
+    add([...dataBundling, ...dataOfflineBundling], true);
+    return Array.from(agg.values()).sort((x, y) => y.qty - x.qty).slice(0, 10);
+  }, [currentBarang, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling]);
+
+  // Foto produk (berdasarkan SKU) menyusul; abaikan bila peringkat sudah berganti
+  useEffect(() => {
+    const requestId = imageGuard.begin();
+    setTopImages({});
+    const skus = topItems.map((t) => t.sku).filter(Boolean);
+    if (skus.length === 0) return;
+    ApiService.post('/get/product/images', { skus })
+      .then((imgRes: any) => {
+        if (!imageGuard.isCurrent(requestId)) return;
+        if (imgRes && imgRes.status && imgRes.data) setTopImages(imgRes.data);
+      })
+      .catch(() => {
+        // tanpa foto tetap tampil
+      });
+  }, [topItems, imageGuard]);
+
+  const currentEcommerceName = currentEcommerce === 0
+    ? 'Semua toko + offline'
+    : (ecommerceList.find((e) => e.id === currentEcommerce)?.name || `Toko #${currentEcommerce}`);
 
   const onStartChange = (event: any, selectedDate?: Date) => {
     setShowStartPicker(false);
@@ -383,21 +458,66 @@ export default function GrafikPenjualanTab() {
         </ScrollView>
       </View>
 
-      {/* Chart View */}
-      <View style={styles.chartContainer}>
-        {isLoading && (
-          <View style={styles.loaderOverlay}>
-            <ActivityIndicator size="large" color="#3b82f6" />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
+        {/* Chart View */}
+        <View style={[styles.chartContainer, { height: chartHeight }]}>
+          {isLoading && (
+            <View style={styles.loaderOverlay}>
+              <ActivityIndicator size="large" color="#3b82f6" />
+            </View>
+          )}
+          <WebView
+            ref={webViewRef}
+            source={{ html: generateChartHtml() }}
+            style={styles.webview}
+            javaScriptEnabled={true}
+            scalesPageToFit={true}
+            scrollEnabled={false}
+            nestedScrollEnabled
+          />
+        </View>
+
+        {/* Top 10 barang terlaris (mengikuti tab toko & tanggal; hanya mode Semua Barang) */}
+        {!currentBarang && !isLoading && topItems.length > 0 && (
+          <View style={styles.topCard}>
+            <Text style={styles.topTitle}>Top 10 Barang Terlaris</Text>
+            <Text style={styles.topSubtitle}>
+              {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
+            </Text>
+            {topItems.map((t, i) => (
+              <View key={t.key} style={styles.topRow}>
+                <View style={styles.topRowMain}>
+                  <Text style={styles.topRank}>{i + 1}</Text>
+                  <View style={styles.topThumb}>
+                    {t.sku && topImages[t.sku] ? (
+                      <Image source={{ uri: cleanImageUrl(topImages[t.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
+                    ) : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.topName} numberOfLines={2}>
+                      {t.nama}
+                      {t.isBundling ? ' (Bundling)' : ''}
+                    </Text>
+                    {t.sku ? <Text style={styles.topSku}>SKU: {t.sku}</Text> : null}
+                  </View>
+                  <Text style={styles.topQty}>{t.qty.toLocaleString('id-ID')} pcs</Text>
+                </View>
+                <View style={styles.topBarTrack}>
+                  <View
+                    style={[
+                      styles.topBarFill,
+                      { width: `${topItems[0].qty > 0 ? Math.max(2, (t.qty / topItems[0].qty) * 100) : 0}%` },
+                    ]}
+                  />
+                </View>
+              </View>
+            ))}
+            <Text style={styles.topHint}>
+              Diurutkan dari qty terjual terbanyak. Pesanan dibatalkan tidak dihitung. Barang bundling dihitung sebagai satu barang (jumlah paket).
+            </Text>
           </View>
         )}
-        <WebView 
-          ref={webViewRef}
-          source={{ html: generateChartHtml() }} 
-          style={styles.webview} 
-          javaScriptEnabled={true}
-          scalesPageToFit={true}
-        />
-      </View>
+      </ScrollView>
 
       {/* Modals */}
       <SearchBarangModal 
@@ -444,7 +564,21 @@ const styles = StyleSheet.create({
   ecomTabActive: { borderColor: '#3b82f6' },
   ecomTabText: { fontSize: 12, fontWeight: 'bold', color: '#6b7280' },
   ecomTabTextActive: { color: '#3b82f6' },
-  chartContainer: { flex: 1, backgroundColor: 'white', position: 'relative' },
+  chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
+  topCard: { backgroundColor: 'white', margin: 12, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: '#e5e7eb' },
+  topTitle: { fontWeight: 'bold', fontSize: 15, color: '#1f2937' },
+  topSubtitle: { fontSize: 11, color: '#6b7280', marginTop: 2, marginBottom: 6 },
+  topRow: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#f3f4f6' },
+  topRowMain: { flexDirection: 'row', alignItems: 'center' },
+  topRank: { width: 22, fontSize: 13, color: '#9ca3af', fontWeight: '600' },
+  topThumb: { width: 40, height: 40, borderRadius: 6, backgroundColor: '#f3f4f6', overflow: 'hidden', marginRight: 8 },
+  topThumbImg: { width: 40, height: 40 },
+  topName: { fontSize: 14, fontWeight: '600', color: '#374151' },
+  topSku: { fontSize: 10, color: '#9ca3af', marginTop: 1 },
+  topQty: { fontSize: 14, fontWeight: 'bold', color: '#111827', marginLeft: 8 },
+  topBarTrack: { height: 6, borderRadius: 3, backgroundColor: '#e5e7eb', marginTop: 4, marginLeft: 22 + 48 },
+  topBarFill: { height: 6, borderRadius: 3, backgroundColor: '#2563eb' },
+  topHint: { fontSize: 11, color: '#6b7280', marginTop: 8 },
   loaderOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.7)', zIndex: 10, alignItems: 'center', justifyContent: 'center' },
   webview: { flex: 1, opacity: 0.99, overflow: 'hidden' }
 });
