@@ -46,6 +46,9 @@ export function transformErrorMessage(errorMessage: any): string {
     const stockInsufficientMatch = cleanMessage.match(/stok barang\s+([^\s]+)\s+tidak mencukupi/i);
     if (stockInsufficientMatch) {
         const sku = stockInsufficientMatch[1].trim();
+        // Listing terhubung ganda (barang + bundling/resep): tampilkan penyebab sebenarnya dari server
+        const listingGanda = cleanMessage.match(/\[LISTING-GANDA:\s*([^\]]+)\]/);
+        if (listingGanda) return `Stok ${sku} tidak mencukupi. ${listingGanda[1].trim()}`;
         return `Stok ${sku} tidak mencukupi. Silakan update stok terlebih dahulu.`;
     }
 
