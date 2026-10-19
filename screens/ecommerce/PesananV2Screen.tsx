@@ -328,6 +328,21 @@ export default function PesananV2Screen() {
                 return effectiveKurirs.some((k: string) => k.toLowerCase() === courierName);
             };
 
+            // Baris kilat datang dari API marketplace, bukan /get/pesanan-v2/orders, jadi filter server-side tidak berlaku;
+            // terapkan Penjualan, SKU (cocok persis, OR) dan Platform di sini dengan semantik yang sama seperti server.
+            const filterPenjualanSkuPlatform = (o: any) => {
+                if (effectiveHasPenjualan === 'sudah' && !o.has_penjualan) return false;
+                if (effectiveHasPenjualan === 'belum' && o.has_penjualan) return false;
+                const skuList: string[] = params?.sku_filter ?? skuFilterRef.current;
+                if (skuList.length > 0) {
+                    const wanted = new Set(skuList);
+                    if (!(o.items || []).some((it: any) => it.sku && wanted.has(String(it.sku).trim()))) return false;
+                }
+                const platform = (effectivePlatform || '').trim().toLowerCase();
+                if (platform && !String(o.platform || '').toLowerCase().includes(platform)) return false;
+                return true;
+            };
+
             const filterScanLocal = (o: any) => {
                 const effectiveFilterScan = params?.filter_scan ?? filterScan;
                 const effectiveFilterCetak = params?.filter_cetak ?? filterCetak;
@@ -378,7 +393,7 @@ export default function PesananV2Screen() {
                     })),
                     orderType: 'PENGIRIMAN KILAT',
                 }))
-                .filter(o => filterTab(o) && filterSearch(o) && filterKurir(o));
+                .filter(o => filterTab(o) && filterSearch(o) && filterKurir(o) && filterPenjualanSkuPlatform(o));
                 
             // Ensure standard booleans for kilat as well using flexible checks
             preFilteredKilat.forEach((o: any) => {
@@ -475,6 +490,31 @@ export default function PesananV2Screen() {
       if (res?.status && Array.isArray(res.bookings)) {
         allKilatOrders = res.bookings;
       }
+
+      // Booking dari marketplace tidak punya status penjualan/retur/lunas; ambil dari server (sama dengan web).
+      // Gagal → dianggap belum (perilaku lama). Dijaga syncId agar hasil sync lama tidak menimpa yang baru.
+      if (allKilatOrders.length > 0) {
+        try {
+          const statusRes = await ApiService.authenticatedRequest('/get/pesanan-v2/kilat-status', {
+            method: 'POST',
+            body: JSON.stringify({
+              items: allKilatOrders
+                .filter((b: any) => b.booking_sn || b.order_sn)
+                .map((b: any) => ({ booking_sn: b.booking_sn || '', order_sn: b.order_sn || '' })),
+            }),
+          });
+          if (currentSyncId !== syncIdRef.current) return;
+          if (statusRes?.status && statusRes.data) {
+            allKilatOrders = allKilatOrders.map((b: any) => {
+              const st = statusRes.data[b.booking_sn || b.order_sn];
+              return st ? { ...b, has_penjualan: !!st.has_penjualan, isReturned: !!st.has_retur, lunas: !!st.has_lunas, id_penjualan: st.id_penjualan ?? null } : b;
+            });
+          }
+        } catch (statusErr) {
+          console.warn('[PesananV2] kilat-status gagal:', statusErr);
+        }
+      }
+      if (currentSyncId !== syncIdRef.current) return;
       kilatAllOrdersRef.current = allKilatOrders;
 
       // After syncing, if we are still on the same sync run, refresh the local database view 
