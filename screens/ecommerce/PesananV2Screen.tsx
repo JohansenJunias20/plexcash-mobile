@@ -166,6 +166,8 @@ export default function PesananV2Screen() {
 
   // Tolak Pesanan (Seller Order Cancellation)
   const [tolakPesananModalVisible, setTolakPesananModalVisible] = useState(false);
+  // Diisi bila Tolak dipicu dari tombol di kartu (satu pesanan); null = pesanan yang dicentang
+  const [tolakSingleOrder, setTolakSingleOrder] = useState<any | null>(null);
   const [isTolakPesananLoading, setIsTolakPesananLoading] = useState(false);
 
   // Instant Order Delayed Acceptance
@@ -1201,14 +1203,27 @@ export default function PesananV2Screen() {
   const bulkTolakPesanan = () => {
     if (!userInfo.canUpdate) return Alert.alert('Permission Error', 'Anda tidak memiliki akses.');
     if (selectedOrders.size === 0) return;
+    setTolakSingleOrder(null);
     setTolakPesananModalVisible(true);
   };
 
+  const rejectSingleOrder = (order: any) => {
+    if (!userInfo.canUpdate) return Alert.alert('Permission Error', 'Anda tidak memiliki akses.');
+    setTolakSingleOrder(order);
+    setTolakPesananModalVisible(true);
+  };
+
+  const closeTolakPesananModal = () => {
+    setTolakPesananModalVisible(false);
+    setTolakSingleOrder(null);
+  };
+
   const executeTolakPesanan = async (reasonsByPlatform: Record<string, string>) => {
-    const selectedArr = Array.from(selectedOrders);
-    const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
+    const ordersToProcess = tolakSingleOrder
+      ? [tolakSingleOrder]
+      : selectionPool.filter(o => selectedOrders.has(o.id_online));
     if (ordersToProcess.length === 0) {
-      setTolakPesananModalVisible(false);
+      closeTolakPesananModal();
       return;
     }
 
@@ -1234,7 +1249,7 @@ export default function PesananV2Screen() {
         });
       }
 
-      setTolakPesananModalVisible(false);
+      closeTolakPesananModal();
 
       if (failedItems.length > 0) {
         const failedDetails = failedItems.slice(0, 5).map(f => `• ${f.order_id}: ${f.reason}`).join('\n');
@@ -1516,6 +1531,7 @@ export default function PesananV2Screen() {
                       isAccepting={acceptingOrderId === item.id_online}
                       scheduledInfo={scheduledOrdersMap[item.id_online]}
                       onCancelSchedule={handleCancelSchedule}
+                      onRejectOrder={rejectSingleOrder}
                       onPress={() => {
                            navigation.navigate('OrderDetail', {
                               // For kilat orders: pass booking_sn so detail screen can use it
@@ -1620,9 +1636,9 @@ export default function PesananV2Screen() {
       {/* Tolak Pesanan — Seller Cancellation Reason Modal */}
       <TolakPesananModal
         visible={tolakPesananModalVisible}
-        orders={selectionPool.filter(o => selectedOrders.has(o.id_online))}
+        orders={tolakSingleOrder ? [tolakSingleOrder] : selectionPool.filter(o => selectedOrders.has(o.id_online))}
         loading={isTolakPesananLoading}
-        onClose={() => !isTolakPesananLoading && setTolakPesananModalVisible(false)}
+        onClose={() => !isTolakPesananLoading && closeTolakPesananModal()}
         onConfirm={executeTolakPesanan}
       />
 

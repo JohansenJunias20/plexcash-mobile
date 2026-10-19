@@ -7,6 +7,7 @@ import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 import { showMessage } from 'react-native-flash-message';
 import { sendPaymentReminder } from '../services/ecommerce/paymentReminderService';
+import { SUPPORTED_CANCEL_PLATFORMS } from '../services/ecommerce/orderService';
 import * as Clipboard from 'expo-clipboard';
 
 const C = {
@@ -80,6 +81,7 @@ interface Props {
   isAccepting?: boolean;
   scheduledInfo?: { scheduled_at: string; delay_minutes: number; status?: string };
   onCancelSchedule?: (order: any) => void;
+  onRejectOrder?: (order: any) => void;
 }
 
 export default function PesananV2OrderCard({
@@ -96,6 +98,7 @@ export default function PesananV2OrderCard({
   isAccepting = false,
   scheduledInfo,
   onCancelSchedule,
+  onRejectOrder,
 }: Props) {
   const { access } = useAccess();
   const [showHpp, setShowHpp] = useState(false);
@@ -621,6 +624,18 @@ export default function PesananV2OrderCard({
               </Text>
             </TouchableOpacity>
           )}
+          {/* Tolak Pesanan — hanya Shopee/TikTok (sama dengan web); alasan dipilih di modal */}
+          {onRejectOrder && scheduledInfo?.status !== 'PENDING' && SUPPORTED_CANCEL_PLATFORMS.includes(String(order.platform || order.from || '').toUpperCase()) && (
+            <TouchableOpacity
+              style={styles.rejectOrderButton}
+              onPress={() => onRejectOrder(order)}
+              disabled={isAccepting}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="close-circle-outline" size={16} color="#DC2626" style={{ marginRight: 4 }} />
+              <Text style={styles.rejectOrderButtonText}>Tolak</Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 
@@ -832,6 +847,22 @@ const styles = StyleSheet.create({
   },
   acceptOrderButtonText: {
     color: '#FFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rejectOrderButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFF',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+  },
+  rejectOrderButtonText: {
+    color: '#DC2626',
     fontSize: 13,
     fontWeight: '700',
   },
