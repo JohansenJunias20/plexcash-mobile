@@ -15,6 +15,11 @@ import { useScreenInsets } from '../hooks/useScreenInsets';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 import { useAccess } from '../context/AccessContext';
+import { useRequestGuard } from '../hooks/useRequestGuard';
+import { useKartuStokNavigation, KartuStokRowKind, KartuStokTarget } from '../hooks/useKartuStokNavigation';
+import KartuStokIdCell from './KartuStokIdCell';
+
+type GetTarget = (row: any, kind: KartuStokRowKind) => KartuStokTarget | null;
 
 type TabType = 'Pembelian' | 'ReturPembelian' | 'Penjualan' | 'ReturPenjualan' | 'Booking' | 'Gabungan';
 
@@ -68,24 +73,27 @@ const formatDate = (value: any): string => {
 
 // ─── Per-tab table renderers ───────────────────────────────────────────────
 
-function PembelianTable({ data }: { data: any[] }) {
+function PembelianTable({ data, getTarget }: { data: any[]; getTarget: GetTarget }) {
   const { access } = useAccess();
   const showHpp = !!access?.master?.show_hpp;
-  const renderItem = ({ item, index }: { item: any; index: number }) => (
-    <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
-      <Text style={[tableStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
-      <Text style={[tableStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
-      <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
-      {showHpp && <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_beli)}</Text>}
-    </View>
-  );
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
+    const target = getTarget(item, 'pembelian');
+    return (
+      <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
+        <KartuStokIdCell text={target?.label ?? String(item.id ?? '-')} target={target} style={[tableStyles.td, { flex: 0.9 }]} />
+        <Text style={[tableStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
+        <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
+        {showHpp && <Text style={[tableStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_beli)}</Text>}
+      </View>
+    );
+  };
   return (
     <View style={[tableStyles.container, { flex: 1 }]}>
       <View style={tableStyles.headerRow}>
-        <Text style={[tableStyles.th, { flex: 0.5 }]}>ID</Text>
-        <Text style={[tableStyles.th, { flex: 1.2 }]}>Tanggal</Text>
+        <Text style={[tableStyles.th, { flex: 0.9 }]}>ID</Text>
+        <Text style={[tableStyles.th, { flex: 1.1 }]}>Tanggal</Text>
         <Text style={[tableStyles.th, { flex: 0.7 }]}>Qty</Text>
-        {showHpp && <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Beli</Text>}
+        {showHpp && <Text style={[tableStyles.th, { flex: 1.5 }]}>Harga Beli</Text>}
       </View>
       <FlatList
         data={data}
@@ -128,22 +136,25 @@ function ReturPembelianTable({ data }: { data: any[] }) {
   );
 }
 
-function PenjualanTable({ data }: { data: any[] }) {
-  const renderItem = ({ item, index }: { item: any; index: number }) => (
-    <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
-      <Text style={[tableStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
-      <Text style={[tableStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
-      <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
-      <Text style={[tableStyles.td, { flex: 1.6 }]}>{formatCurrency(item.harga_jual)}</Text>
-    </View>
-  );
+function PenjualanTable({ data, getTarget }: { data: any[]; getTarget: GetTarget }) {
+  const renderItem = ({ item, index }: { item: any; index: number }) => {
+    const target = getTarget(item, 'penjualan');
+    return (
+      <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
+        <KartuStokIdCell text={target?.label ?? String(item.id ?? '-')} target={target} style={[tableStyles.td, { flex: 0.9 }]} />
+        <Text style={[tableStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
+        <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
+        <Text style={[tableStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_jual)}</Text>
+      </View>
+    );
+  };
   return (
     <View style={[tableStyles.container, { flex: 1 }]}>
       <View style={tableStyles.headerRow}>
-        <Text style={[tableStyles.th, { flex: 0.5 }]}>ID</Text>
-        <Text style={[tableStyles.th, { flex: 1.2 }]}>Tanggal</Text>
+        <Text style={[tableStyles.th, { flex: 0.9 }]}>ID</Text>
+        <Text style={[tableStyles.th, { flex: 1.1 }]}>Tanggal</Text>
         <Text style={[tableStyles.th, { flex: 0.7 }]}>Qty</Text>
-        <Text style={[tableStyles.th, { flex: 1.6 }]}>Harga Jual</Text>
+        <Text style={[tableStyles.th, { flex: 1.5 }]}>Harga Jual</Text>
       </View>
       <FlatList
         data={data}
@@ -218,12 +229,12 @@ function BookingTable({ data }: { data: any[] }) {
   );
 }
 
-function GabunganTable({ data }: { data: any[] }) {
+function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget }) {
   const renderItem = ({ item, index }: { item: any; index: number }) => (
     <View style={[tableStyles.row, index % 2 === 0 && tableStyles.rowEven]}>
       <Text style={[tableStyles.td, { width: 100 }]}>{formatDate(item.tanggal)}</Text>
       <Text style={[tableStyles.td, { width: 80 }]}>{item.from ?? '-'}</Text>
-      <Text style={[tableStyles.td, { width: 50 }]}>{item.id ?? '-'}</Text>
+      <KartuStokIdCell text={String(item.id ?? '-')} target={getTarget(item, 'gabungan')} style={[tableStyles.td, { width: 70 }]} />
       <Text style={[tableStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
@@ -232,11 +243,11 @@ function GabunganTable({ data }: { data: any[] }) {
   );
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
-      <View style={[tableStyles.container, { flex: 1, minWidth: 620 }]}>
+      <View style={[tableStyles.container, { flex: 1, minWidth: 640 }]}>
         <View style={tableStyles.headerRow}>
           <Text style={[tableStyles.th, { width: 100 }]}>Tanggal</Text>
           <Text style={[tableStyles.th, { width: 80 }]}>From</Text>
-          <Text style={[tableStyles.th, { width: 50 }]}>ID</Text>
+          <Text style={[tableStyles.th, { width: 70 }]}>ID</Text>
           <Text style={[tableStyles.th, { width: 60 }]}>Masuk</Text>
           <Text style={[tableStyles.th, { width: 60 }]}>Keluar</Text>
           <Text style={[tableStyles.th, { width: 70 }]}>Total Qty</Text>
@@ -265,6 +276,22 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
     sku: string; nama: string; merk: string; kategori: string; stok: number;
   } | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
+  const rowsGuard = useRequestGuard();
+  const infoGuard = useRequestGuard();
+  const { getTarget: getNavTarget } = useKartuStokNavigation();
+
+  // Klik ID: tutup modal dulu, baru pindah menu (jeda singkat agar tidak bentrok dengan animasi tutup Modal di iOS)
+  const getTarget: GetTarget = (row, kind) => {
+    const t = getNavTarget(row, kind);
+    if (!t) return null;
+    return {
+      label: t.label,
+      open: () => {
+        onClose();
+        setTimeout(t.open, 350);
+      },
+    };
+  };
 
   useEffect(() => {
     if (visible && itemId) {
@@ -274,6 +301,11 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
       fetchData('Pembelian', itemId);
     }
     if (!visible) {
+      // Batalkan permintaan yang masih berjalan agar tidak menulis state setelah modal ditutup/ganti barang
+      rowsGuard.invalidate();
+      infoGuard.invalidate();
+      setLoading(false);
+      setLoadingInfo(false);
       setItemInfo(null);
       setRows([]);
     }
@@ -285,15 +317,18 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
   };
 
   const fetchItemInfo = async (id: number) => {
+    const requestId = infoGuard.begin();
     setLoadingInfo(true);
     try {
       const token = await getTokenAuth();
+      if (!infoGuard.isCurrent(requestId)) return;
       if (!token) return;
       const res = await fetch(
         `${API_BASE_URL}/get/masterbarang/condition/and/id:equal:${id}`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const json = await res.json();
+      if (!infoGuard.isCurrent(requestId)) return;
       if (json.status && json.data && json.data.length > 0) {
         const item = json.data[0];
         setItemInfo({
@@ -307,36 +342,39 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
     } catch (e) {
       console.error('Error fetching item info:', e);
     } finally {
-      setLoadingInfo(false);
+      if (infoGuard.isCurrent(requestId)) setLoadingInfo(false);
     }
   };
 
   const fetchData = async (currentTab: TabType, id: number) => {
+    const requestId = rowsGuard.begin();
     setLoading(true);
     setRows([]);
     try {
       const token = await getTokenAuth();
+      if (!rowsGuard.isCurrent(requestId)) return;
       if (!token) return;
       const url = getUrl(currentTab, id);
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       const json = await res.json();
+      if (!rowsGuard.isCurrent(requestId)) return;
       setRows(json.data || []);
     } catch (e) {
       console.error('Error fetching kartu stok:', e);
     } finally {
-      setLoading(false);
+      if (rowsGuard.isCurrent(requestId)) setLoading(false);
     }
   };
 
   const renderTable = () => {
     if (rows.length === 0) return null;
     switch (tab) {
-      case 'Pembelian': return <PembelianTable data={rows} />;
+      case 'Pembelian': return <PembelianTable data={rows} getTarget={getTarget} />;
       case 'ReturPembelian': return <ReturPembelianTable data={rows} />;
-      case 'Penjualan': return <PenjualanTable data={rows} />;
+      case 'Penjualan': return <PenjualanTable data={rows} getTarget={getTarget} />;
       case 'ReturPenjualan': return <ReturPenjualanTable data={rows} />;
       case 'Booking': return <BookingTable data={rows} />;
-      case 'Gabungan': return <GabunganTable data={rows} />;
+      case 'Gabungan': return <GabunganTable data={rows} getTarget={getTarget} />;
     }
   };
 

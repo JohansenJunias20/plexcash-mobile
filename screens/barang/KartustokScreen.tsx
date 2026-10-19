@@ -6,6 +6,9 @@ import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/AccessContext';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { useKartuStokNavigation } from '../../hooks/useKartuStokNavigation';
+import KartuStokIdCell from '../../components/KartuStokIdCell';
 
 type Route = RouteProp<AppStackParamList, 'Kartustok'>;
 
@@ -33,6 +36,8 @@ export default function KartustokScreen(): JSX.Element {
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
   const [itemInfo, setItemInfo] = useState<{ sku: string; nama: string; merk: string; kategori: string; stok: number } | null>(null);
+  const { begin, isCurrent } = useRequestGuard();
+  const { getTarget } = useKartuStokNavigation();
 
   useEffect(() => { fetchItemInfo(); }, []);
   useEffect(() => { fetchData(); }, [tab]);
@@ -61,6 +66,7 @@ export default function KartustokScreen(): JSX.Element {
   };
 
   const fetchData = async () => {
+    const requestId = begin();
     setLoading(true);
     setRows([]);
     try {
@@ -72,12 +78,14 @@ export default function KartustokScreen(): JSX.Element {
       else if (tab === 'Booking') url = `${API_BASE_URL}/get/kartustok/booking/${id}`;
       else url = `${API_BASE_URL}/get/kartustok/gabungan/${id}`;
       const token = await getTokenAuth();
+      if (!isCurrent(requestId)) return;
       if (!token) return;
       const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
       const json = await res.json();
+      if (!isCurrent(requestId)) return;
       setRows(json.data || []);
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) setLoading(false);
     }
   };
 
@@ -93,21 +101,24 @@ export default function KartustokScreen(): JSX.Element {
   const renderTable = () => {
     if (rows.length === 0) return null;
     if (tab === 'Pembelian') {
-      const renderItem = ({ item, index }: any) => (
-        <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
-          <Text style={[tStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
-          <Text style={[tStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
-          <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
-          {showHpp && <Text style={[tStyles.td, { flex: 1.7 }]}>{formatCurrency(item.harga_beli)}</Text>}
-        </View>
-      );
+      const renderItem = ({ item, index }: any) => {
+        const target = getTarget(item, 'pembelian');
+        return (
+          <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
+            <KartuStokIdCell text={target?.label ?? String(item.id ?? '-')} target={target} style={[tStyles.td, { flex: 0.9 }]} />
+            <Text style={[tStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
+            <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
+            {showHpp && <Text style={[tStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_beli)}</Text>}
+          </View>
+        );
+      };
       return (
         <View style={[tStyles.container, { flex: 1 }]}>
           <View style={tStyles.headerRow}>
-            <Text style={[tStyles.th, { flex: 0.5 }]}>ID</Text>
-            <Text style={[tStyles.th, { flex: 1.2 }]}>Tanggal</Text>
+            <Text style={[tStyles.th, { flex: 0.9 }]}>ID</Text>
+            <Text style={[tStyles.th, { flex: 1.1 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { flex: 0.6 }]}>Qty</Text>
-            {showHpp && <Text style={[tStyles.th, { flex: 1.7 }]}>Harga Beli</Text>}
+            {showHpp && <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Beli</Text>}
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -135,21 +146,24 @@ export default function KartustokScreen(): JSX.Element {
       );
     }
     if (tab === 'Penjualan') {
-      const renderItem = ({ item, index }: any) => (
-        <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
-          <Text style={[tStyles.td, { flex: 0.5 }]}>{item.id ?? '-'}</Text>
-          <Text style={[tStyles.td, { flex: 1.2 }]}>{formatDate(item.tanggal)}</Text>
-          <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
-          <Text style={[tStyles.td, { flex: 1.7 }]}>{formatCurrency(item.harga_jual)}</Text>
-        </View>
-      );
+      const renderItem = ({ item, index }: any) => {
+        const target = getTarget(item, 'penjualan');
+        return (
+          <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
+            <KartuStokIdCell text={target?.label ?? String(item.id ?? '-')} target={target} style={[tStyles.td, { flex: 0.9 }]} />
+            <Text style={[tStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
+            <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
+            <Text style={[tStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_jual)}</Text>
+          </View>
+        );
+      };
       return (
         <View style={[tStyles.container, { flex: 1 }]}>
           <View style={tStyles.headerRow}>
-            <Text style={[tStyles.th, { flex: 0.5 }]}>ID</Text>
-            <Text style={[tStyles.th, { flex: 1.2 }]}>Tanggal</Text>
+            <Text style={[tStyles.th, { flex: 0.9 }]}>ID</Text>
+            <Text style={[tStyles.th, { flex: 1.1 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { flex: 0.6 }]}>Qty</Text>
-            <Text style={[tStyles.th, { flex: 1.7 }]}>Harga Jual</Text>
+            <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Jual</Text>
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -208,7 +222,7 @@ export default function KartustokScreen(): JSX.Element {
       <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
         <Text style={[tStyles.td, { width: 100 }]}>{formatDate(item.tanggal)}</Text>
         <Text style={[tStyles.td, { width: 80 }]}>{item.from ?? '-'}</Text>
-        <Text style={[tStyles.td, { width: 50 }]}>{item.id ?? '-'}</Text>
+        <KartuStokIdCell text={String(item.id ?? '-')} target={getTarget(item, 'gabungan')} style={[tStyles.td, { width: 70 }]} />
         <Text style={[tStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
@@ -219,11 +233,11 @@ export default function KartustokScreen(): JSX.Element {
     );
     return (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
-        <View style={[tStyles.container, { flex: 1, minWidth: 640 }]}>
+        <View style={[tStyles.container, { flex: 1, minWidth: 660 }]}>
           <View style={tStyles.headerRow}>
             <Text style={[tStyles.th, { width: 100 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { width: 80 }]}>From</Text>
-            <Text style={[tStyles.th, { width: 50 }]}>ID</Text>
+            <Text style={[tStyles.th, { width: 70 }]}>ID</Text>
             <Text style={[tStyles.th, { width: 60 }]}>Masuk</Text>
             <Text style={[tStyles.th, { width: 60 }]}>Keluar</Text>
             <Text style={[tStyles.th, { width: 70 }]}>Total Qty</Text>

@@ -1,0 +1,98 @@
+import { useCallback } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import { useAuth } from '../context/AuthContext';
+import { useAccess } from '../context/AccessContext';
+
+// Sama dengan CustomDrawerContent: akun admin selalu boleh
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+
+export type KartuStokRowKind = 'pembelian' | 'penjualan' | 'gabungan';
+
+export interface KartuStokTarget {
+  /** Teks yang ditampilkan pada sel ID (contoh: "PBL/12") */
+  label: string;
+  open: () => void;
+}
+
+const truthy = (val: any): boolean => {
+  if (val === undefined || val === null || val === false || val === 0 || val === '0' || val === '') return false;
+  if (typeof val === 'string' && val.toLowerCase() === 'false') return false;
+  return !!val;
+};
+
+/**
+ * Tujuan klik ID pada Kartu Stok (paritas dengan web Kartustok.tsx):
+ * Pembelian/BELI -> Rincian Pembelian, Penjualan/JUAL/JUAL.BUNDLING/JUAL.RESEP -> Rincian Penjualan,
+ * RETUR.ONLINE -> Retur Online (terfilter ke order), STOK.OPNAME -> Stok Opname, PRE.ORDER -> Pre Order.
+ * Jenis lain (transfer gudang, produksi, retur beli/jual) tidak punya layar di mobile -> null (teks biasa).
+ * Menu yang tidak diizinkan untuk akun ini juga null, sama seperti menu drawer yang disembunyikan.
+ */
+export function useKartuStokNavigation() {
+  const navigation = useNavigation<any>();
+  const { user } = useAuth();
+  const { access, role } = useAccess();
+  const a = access as any;
+  const isAdminRole = ADMIN_EMAILS.includes((user as any)?.email) || role === 'admin';
+  const can = (val: any) => isAdminRole || truthy(val);
+
+  const getTarget = useCallback(
+    (row: any, kind: KartuStokRowKind, onBeforeNavigate?: () => void): KartuStokTarget | null => {
+      if (!row) return null;
+      const go = (fn: () => void) => () => {
+        onBeforeNavigate?.();
+        fn();
+      };
+
+      const openPembelian = (id: any): KartuStokTarget | null => {
+        const n = Number(id);
+        if (!n || !can(a?.transaksi?.pembelian?.search)) return null;
+        return {
+          label: `PBL/${n}`,
+          open: go(() => navigation.navigate('PembelianSearch', { screen: 'PembelianRincian', params: { id: n } })),
+        };
+      };
+      const openPenjualan = (id: any): KartuStokTarget | null => {
+        const n = Number(id);
+        if (!n || !can(a?.transaksi?.penjualan?.search)) return null;
+        return {
+          label: `PJL/${n}`,
+          open: go(() => navigation.navigate('PenjualanSearch', { screen: 'PenjualanRincian', params: { id: n } })),
+        };
+      };
+
+      if (kind === 'pembelian') return openPembelian(row.id_pembelian ?? row.ID_PEMBELIAN);
+      if (kind === 'penjualan') return openPenjualan(row.id_penjualan ?? row.ID_PENJUALAN);
+
+      const from = String(row.from || '').toUpperCase().trim().replace(/[\s_\-]+/g, '.');
+      switch (from) {
+        case 'BELI':
+          return openPembelian(row.id_induk);
+        case 'JUAL':
+        case 'JUAL.BUNDLING':
+        case 'JUAL.RESEP':
+          return openPenjualan(row.id_induk);
+        case 'RETUR.ONLINE':
+        case 'RETURN.ONLINE': {
+          const orderId = String(row.online_id || row.id_online || row.nama || '').trim();
+          if (!orderId || !can(a?.ecommerce?.returonline)) return null;
+          return {
+            label: String(row.id ?? orderId),
+            open: go(() => navigation.navigate('ReturOnline', { search: orderId, ts: Date.now() })),
+          };
+        }
+        case 'STOK.OPNAME':
+          if (!can(a?.transaksi?.stokopname)) return null;
+          return { label: String(row.id ?? '-'), open: go(() => navigation.navigate('StokOpname')) };
+        case 'PRE.ORDER':
+          if (!can(a?.transaksi?.pembelian?.preorder)) return null;
+          return { label: String(row.id ?? '-'), open: go(() => navigation.navigate('PreOrder')) };
+        default:
+          return null;
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [navigation, access, role, user]
+  );
+
+  return { getTarget };
+}
