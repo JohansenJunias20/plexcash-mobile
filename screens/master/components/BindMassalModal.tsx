@@ -54,12 +54,20 @@ const BindMassalModal: React.FC<BindMassalModalProps> = ({
         const data = response.data;
         const successCount = (data?.bound_count || 0) + (data?.already_bound_count || 0);
         const failedCount = data?.failed_sku_count || 0;
+        // Listing yang sudah terikat ke jenis lain (barang/bundling/resep) dilewati backend agar tidak terikat ganda
+        const conflictCount = data?.conflict_count || 0;
+        const conflictReasons: string[] = data?.conflict_reasons || [];
 
         showMessage({
-          message: 'Berhasil',
-          description: `Bind berhasil: ${successCount}, Gagal: ${failedCount}`,
-          type: 'success',
-          duration: 4000,
+          message: conflictCount > 0 ? 'Selesai dengan peringatan' : 'Berhasil',
+          description:
+            `Bind berhasil: ${successCount}, Gagal: ${failedCount}` +
+            (conflictCount > 0
+              ? `\nDilewati ${conflictCount} produk karena sudah terikat ke jenis lain. Lepas ikatan lama dulu:` +
+                conflictReasons.map(r => `\n• ${r}`).join('')
+              : ''),
+          type: conflictCount > 0 ? 'warning' : 'success',
+          duration: conflictCount > 0 ? 8000 : 4000,
         });
 
         onSuccess();
