@@ -227,9 +227,10 @@ export default function PenjualanRincianScreen() {
             merk: item.merk,
             kategori: item.kategori,
             qty: item.qty,
-            hargajual: item.hargajual,
+            // harga transaksi (detailpenjualan.harga_jual), BUKAN harga master barang (item.hargajual)
+            hargajual: String(item.harga_jual ?? '0'),
             hargajual_exppn: item.hargajual_exppn,
-            subtotal: parseFloat(item.hargajual || '0') * item.qty,
+            subtotal: parseFloat(String(item.harga_jual ?? '0')) * item.qty,
           }));
           allItems.push(...barangItems);
         }
@@ -243,9 +244,10 @@ export default function PenjualanRincianScreen() {
             merk: item.merk,
             kategori: item.kategori,
             qty: item.qty,
-            hargajual: item.hargajual,
+            // bundling: urutan sama dengan web (harga bundling master dulu, lalu harga transaksi)
+            hargajual: String(item.hargajual || item.harga_jual || '0'),
             hargajual_exppn: item.hargajual_exppn,
-            subtotal: parseFloat(item.hargajual || '0') * item.qty,
+            subtotal: parseFloat(String(item.hargajual || item.harga_jual || '0')) * item.qty,
           }));
           allItems.push(...bundlingItems);
         }
@@ -259,9 +261,10 @@ export default function PenjualanRincianScreen() {
             merk: '',
             kategori: '',
             qty: item.qty,
-            hargajual: item.hargajual,
+            // harga transaksi (detailpenjualan.harga_jual), BUKAN harga master barang (item.hargajual)
+            hargajual: String(item.harga_jual ?? '0'),
             hargajual_exppn: item.hargajual_exppn,
-            subtotal: parseFloat(item.hargajual || '0') * item.qty,
+            subtotal: parseFloat(String(item.harga_jual ?? '0')) * item.qty,
           }));
           allItems.push(...manualItems);
         }
@@ -750,14 +753,14 @@ export default function PenjualanRincianScreen() {
                   <View style={styles.itemDetailRow}>
                     <Text style={styles.itemDetailLabel}>Harga:</Text>
                     <Text style={styles.itemDetailValue}>
-                      Rp {formatCurrency(item.hargajual)}
+                      {formatCurrency(item.hargajual)}
                     </Text>
                   </View>
 
                   <View style={styles.itemDetailRow}>
                     <Text style={styles.itemDetailLabel}>Subtotal:</Text>
                     <Text style={[styles.itemDetailValue, styles.itemSubtotal]}>
-                      Rp {formatCurrency(item.subtotal)}
+                      {formatCurrency(item.subtotal)}
                     </Text>
                   </View>
                 </View>
@@ -766,7 +769,7 @@ export default function PenjualanRincianScreen() {
 
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Total:</Text>
-              <Text style={styles.totalValue}>Rp {formatCurrency(total)}</Text>
+              <Text style={styles.totalValue}>{formatCurrency(total)}</Text>
             </View>
           </>
         )}
@@ -812,7 +815,7 @@ export default function PenjualanRincianScreen() {
                     <View style={styles.paymentDetailRow}>
                       <Text style={styles.paymentDetailLabel}>Bayar:</Text>
                       <Text style={styles.paymentDetailValue}>
-                        Rp {formatCurrency(payment.saldo)}
+                        {formatCurrency(payment.saldo)}
                       </Text>
                     </View>
 
@@ -831,14 +834,14 @@ export default function PenjualanRincianScreen() {
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>Total Bayar:</Text>
                 <Text style={styles.totalValue}>
-                  Rp {formatCurrency(totalPayment)}
+                  {formatCurrency(totalPayment)}
                 </Text>
               </View>
 
               {sisa > 0 && (
                 <View style={styles.sisaRow}>
                   <Text style={styles.sisaLabel}>Sisa:</Text>
-                  <Text style={styles.sisaValue}>Rp {formatCurrency(sisa)}</Text>
+                  <Text style={styles.sisaValue}>{formatCurrency(sisa)}</Text>
                 </View>
               )}
             </>
@@ -852,14 +855,14 @@ export default function PenjualanRincianScreen() {
 
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total Barang:</Text>
-          <Text style={styles.summaryValue}>Rp {formatCurrency(total)}</Text>
+          <Text style={styles.summaryValue}>{formatCurrency(total)}</Text>
         </View>
 
         {parseFloat(data.biaya_service || '0') > 0 && (
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Biaya Service:</Text>
             <Text style={styles.summaryValue}>
-              Rp {formatCurrency(data.biaya_service)}
+              {formatCurrency(data.biaya_service)}
             </Text>
           </View>
         )}
@@ -868,7 +871,7 @@ export default function PenjualanRincianScreen() {
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Biaya Tambahan:</Text>
             <Text style={styles.summaryValue}>
-              Rp {formatCurrency(data.biaya_tambahan)}
+              {formatCurrency(data.biaya_tambahan)}
             </Text>
           </View>
         )}
@@ -878,14 +881,14 @@ export default function PenjualanRincianScreen() {
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabelBold}>Grand Total:</Text>
           <Text style={styles.summaryValueBold}>
-            Rp {formatCurrency(calculateGrandTotal())}
+            {formatCurrency(calculateGrandTotal())}
           </Text>
         </View>
 
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total Bayar:</Text>
           <Text style={styles.summaryValue}>
-            Rp {formatCurrency(totalPayment)}
+            {formatCurrency(totalPayment)}
           </Text>
         </View>
 
@@ -895,7 +898,7 @@ export default function PenjualanRincianScreen() {
             styles.summaryValueBold,
             calculateRemaining() > 0 ? styles.sisaPositive : styles.sisaZero
           ]}>
-            Rp {formatCurrency(calculateRemaining())}
+            {formatCurrency(calculateRemaining())}
           </Text>
         </View>
       </View>
