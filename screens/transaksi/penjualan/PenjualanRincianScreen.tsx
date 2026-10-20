@@ -12,7 +12,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation, RouteProp, NavigationProp, DrawerActions } from '@react-navigation/native';
-import { API_BASE_URL } from '../../../services/api';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import ApiService, { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import { useAuth } from '../../../context/AuthContext';
 import { useAccess } from '../../../context/AccessContext';
@@ -139,6 +141,7 @@ export default function PenjualanRincianScreen() {
   // UI state
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [printingPdf, setPrintingPdf] = useState(false);
   const [itemDetailsExpanded, setItemDetailsExpanded] = useState(true);
   const [paymentDetailsExpanded, setPaymentDetailsExpanded] = useState(true);
 
@@ -395,6 +398,32 @@ export default function PenjualanRincianScreen() {
       Alert.alert('Error', 'Failed to save data');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Print Invoice A4 (PDF dibuat server, layout sama dengan Print Invoice di web) lalu dibagikan/dicetak lewat share sheet
+  const handlePrintPdf = async () => {
+    if (printingPdf || !penjualanId) return;
+    setPrintingPdf(true);
+    try {
+      const res = await ApiService.get(`/get/penjualan-invoice-pdf/${penjualanId}?size=A4`);
+      if (!res || !res.status || !res.base64) {
+        Alert.alert('Gagal', res?.reason || 'Gagal membuat PDF invoice');
+        return;
+      }
+      const fileUri = `${(FileSystem as any).cacheDirectory || ''}${res.filename || `invoice-JUAL-${penjualanId}.pdf`}`;
+      await FileSystem.writeAsStringAsync(fileUri, res.base64, {
+        encoding: (FileSystem as any).EncodingType?.Base64 || 'base64',
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, { mimeType: 'application/pdf', dialogTitle: 'Invoice Penjualan', UTI: 'com.adobe.pdf' });
+      } else {
+        Alert.alert('Tidak Didukung', 'Fitur berbagi berkas tidak tersedia di perangkat ini.');
+      }
+    } catch (e: any) {
+      Alert.alert('Gagal', e?.message || 'Gagal membuat PDF invoice');
+    } finally {
+      setPrintingPdf(false);
     }
   };
 
@@ -855,6 +884,24 @@ export default function PenjualanRincianScreen() {
         </View>
       </View>
 
+      {/* Print Invoice A4 (PDF) */}
+      <View style={styles.cardForButtonAction}>
+        <TouchableOpacity
+          style={[styles.actionButton, styles.actionButtonPdf]}
+          onPress={handlePrintPdf}
+          disabled={printingPdf}
+        >
+          {printingPdf ? (
+            <ActivityIndicator size="small" color="#fff" />
+          ) : (
+            <>
+              <Ionicons name="print-outline" size={20} color="#fff" />
+              <Text style={styles.actionButtonText}>Print PDF A4</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
+
       {/* Action Buttons */}
       <View style={styles.cardForButtonAction}>
         <TouchableOpacity
@@ -1278,6 +1325,9 @@ const styles = StyleSheet.create({
   actionButtonRetur: {
     backgroundColor: '#f59e0b',
     marginLeft: 8,
+  },
+  actionButtonPdf: {
+    backgroundColor: '#dc2626',
   },
   actionButtonText: {
     fontSize: 15,
