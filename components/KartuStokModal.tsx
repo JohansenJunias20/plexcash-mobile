@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -11,6 +11,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import { useScreenInsets } from '../hooks/useScreenInsets';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
@@ -145,6 +146,7 @@ function PenjualanTable({ data, getTarget }: { data: any[]; getTarget: GetTarget
         <Text style={[tableStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
         <Text style={[tableStyles.td, { flex: 0.7 }]}>{item.qty ?? '-'}</Text>
         <Text style={[tableStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_jual)}</Text>
+        <Text style={[tableStyles.td, { flex: 1.8 }]}>{item.keterangan || '-'}</Text>
       </View>
     );
   };
@@ -155,6 +157,7 @@ function PenjualanTable({ data, getTarget }: { data: any[]; getTarget: GetTarget
         <Text style={[tableStyles.th, { flex: 1.1 }]}>Tanggal</Text>
         <Text style={[tableStyles.th, { flex: 0.7 }]}>Qty</Text>
         <Text style={[tableStyles.th, { flex: 1.5 }]}>Harga Jual</Text>
+        <Text style={[tableStyles.th, { flex: 1.8 }]}>Keterangan</Text>
       </View>
       <FlatList
         data={data}
@@ -239,11 +242,12 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
       <Text style={[tableStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
+      <Text style={[tableStyles.td, { width: 200 }]}>{item.keterangan || '-'}</Text>
     </View>
   );
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
-      <View style={[tableStyles.container, { flex: 1, minWidth: 640 }]}>
+      <View style={[tableStyles.container, { flex: 1, minWidth: 840 }]}>
         <View style={tableStyles.headerRow}>
           <Text style={[tableStyles.th, { width: 100 }]}>Tanggal</Text>
           <Text style={[tableStyles.th, { width: 80 }]}>From</Text>
@@ -252,6 +256,7 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
           <Text style={[tableStyles.th, { width: 60 }]}>Keluar</Text>
           <Text style={[tableStyles.th, { width: 70 }]}>Total Qty</Text>
           <Text style={[tableStyles.th, { width: 110 }]}>Harga</Text>
+          <Text style={[tableStyles.th, { width: 200 }]}>Keterangan</Text>
         </View>
         <FlatList
           data={data}
@@ -280,14 +285,26 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
   const infoGuard = useRequestGuard();
   const { getTarget: getNavTarget } = useKartuStokNavigation();
 
-  // Klik ID: tutup modal dulu, baru pindah menu (jeda singkat agar tidak bentrok dengan animasi tutup Modal di iOS)
+  // Klik ID: sembunyikan modal (BUKAN onClose, supaya barang/tab/data Kartu Stok tetap ada), lalu pindah menu
+  // (jeda singkat agar tidak bentrok dengan animasi tutup Modal di iOS). Saat user kembali dari rincian
+  // (tombol kembali), layar ini fokus lagi dan modal muncul kembali seperti semula.
+  const [navigatedAway, setNavigatedAway] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      setNavigatedAway(false);
+    }, [])
+  );
+  // Modal ditutup/dibuka ulang oleh host: selalu mulai dari keadaan terlihat
+  useEffect(() => {
+    setNavigatedAway(false);
+  }, [visible, itemId]);
   const getTarget: GetTarget = (row, kind) => {
     const t = getNavTarget(row, kind);
     if (!t) return null;
     return {
       label: t.label,
       open: () => {
-        onClose();
+        setNavigatedAway(true);
         setTimeout(t.open, 350);
       },
     };
@@ -379,7 +396,7 @@ export default function KartuStokModal({ visible, itemId, itemNama, onClose }: K
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal visible={visible && !navigatedAway} animationType="slide" transparent onRequestClose={onClose}>
       <View style={[styles.overlay, { paddingTop: insets.top }]}>
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <View style={styles.sheet}>

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useAccess } from '../context/AccessContext';
+import { captureReturnTarget } from './useReturnToSource';
 
 // Sama dengan CustomDrawerContent: akun admin selalu boleh
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
@@ -48,7 +49,11 @@ export function useKartuStokNavigation() {
         if (!n || !can(a?.transaksi?.pembelian?.search)) return null;
         return {
           label: `PBL/${n}`,
-          open: go(() => navigation.navigate('PembelianSearch', { screen: 'PembelianRincian', params: { id: n } })),
+          open: go(() => {
+            // returnTo: tombol kembali di Rincian membawa user kembali ke Kartu Stok (tumpukan layar), bukan ke daftar pencarian
+            const returnTo = captureReturnTarget(navigation);
+            navigation.navigate('PembelianSearch', { screen: 'PembelianRincian', params: { id: n, returnTo } });
+          }),
         };
       };
       const openPenjualan = (id: any): KartuStokTarget | null => {
@@ -56,7 +61,10 @@ export function useKartuStokNavigation() {
         if (!n || !can(a?.transaksi?.penjualan?.search)) return null;
         return {
           label: `PJL/${n}`,
-          open: go(() => navigation.navigate('PenjualanSearch', { screen: 'PenjualanRincian', params: { id: n } })),
+          open: go(() => {
+            const returnTo = captureReturnTarget(navigation);
+            navigation.navigate('PenjualanSearch', { screen: 'PenjualanRincian', params: { id: n, returnTo } });
+          }),
         };
       };
 

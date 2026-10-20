@@ -154,6 +154,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
             <Text style={[tStyles.td, { flex: 0.6 }]}>{item.qty ?? '-'}</Text>
             <Text style={[tStyles.td, { flex: 1.5 }]}>{formatCurrency(item.harga_jual)}</Text>
+            <Text style={[tStyles.td, { flex: 1.8 }]}>{item.keterangan || '-'}</Text>
           </View>
         );
       };
@@ -164,6 +165,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { flex: 1.1 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { flex: 0.6 }]}>Qty</Text>
             <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Jual</Text>
+            <Text style={[tStyles.th, { flex: 1.8 }]}>Keterangan</Text>
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -227,13 +229,14 @@ export default function KartustokScreen(): JSX.Element {
         <Text style={[tStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
+        <Text style={[tStyles.td, { width: 200 }]}>{item.keterangan || '-'}</Text>
         {/* DPP Hidden */}
         {showHpp && <Text style={[tStyles.td, { width: 110 }]}>{formatCurrency(item.hpp)}</Text>}
       </View>
     );
     return (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
-        <View style={[tStyles.container, { flex: 1, minWidth: 660 }]}>
+        <View style={[tStyles.container, { flex: 1, minWidth: 860 + (showHpp ? 110 : 0) }]}>
           <View style={tStyles.headerRow}>
             <Text style={[tStyles.th, { width: 100 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { width: 80 }]}>From</Text>
@@ -242,6 +245,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { width: 60 }]}>Keluar</Text>
             <Text style={[tStyles.th, { width: 70 }]}>Total Qty</Text>
             <Text style={[tStyles.th, { width: 110 }]}>Harga</Text>
+            <Text style={[tStyles.th, { width: 200 }]}>Keterangan</Text>
             {/* DPP Hidden */}
             {showHpp && <Text style={[tStyles.th, { width: 110 }]}>HPP</Text>}
           </View>

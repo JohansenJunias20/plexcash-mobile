@@ -18,6 +18,8 @@ import ApiService, { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import { useAuth } from '../../../context/AuthContext';
 import { useAccess } from '../../../context/AccessContext';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { useReturnToSource, ReturnTarget } from '../../../hooks/useReturnToSource';
 // Note: Using pembelian modals temporarily - will need penjualan-specific modals later
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
@@ -25,7 +27,7 @@ import EditItemModal, { ItemDetail as EditableItemDetail } from '../../../compon
 
 type RootStackParamList = {
   PenjualanSearch: undefined;
-  PenjualanRincian: { id: number };
+  PenjualanRincian: { id: number; returnTo?: ReturnTarget };
 };
 
 type PenjualanRincianRouteProp = RouteProp<RootStackParamList, 'PenjualanRincian'>;
@@ -99,8 +101,13 @@ export default function PenjualanRincianScreen() {
     ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((user as any)?.email) || role === 'admin';
   const canRetur = isAdminRole || !!(access as any)?.transaksi?.penjualan?.retur;
 
+  // Dibuka dari Kartu Stok: kembali ke Kartu Stok (tumpukan layar), bukan ke daftar pencarian
+  const { hasReturn, goBackToSource } = useReturnToSource(navigation, route.params?.returnTo, 'PenjualanSearchMain');
+  const loadGuard = useRequestGuard();
+
   // Handle back button - navigate back to PenjualanSearch screen
   const handleBack = () => {
+    if (goBackToSource()) return;
     // Navigate back to PenjualanSearch screen instead of using goBack()
     // This ensures we always go to the search screen, not the main screen
     (navigation as any).navigate('PenjualanSearch');
@@ -152,6 +159,7 @@ export default function PenjualanRincianScreen() {
   }, [penjualanId]);
 
   const loadData = async () => {
+    const requestId = loadGuard.begin();
     try {
       setLoading(true);
       const token = await getTokenAuth();
@@ -201,6 +209,7 @@ export default function PenjualanRincianScreen() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const paymentData = await paymentRes.json();
+      if (!loadGuard.isCurrent(requestId)) return;
 
       if (penjualanData.status && penjualanData.data && penjualanData.data.length > 0) {
         const penjualan = penjualanData.data[0];
@@ -275,10 +284,11 @@ export default function PenjualanRincianScreen() {
         Alert.alert('Error', 'Failed to load data');
       }
     } catch (error) {
+      if (!loadGuard.isCurrent(requestId)) return;
       console.error('Load data error:', error);
       Alert.alert('Error', 'Failed to load data');
     } finally {
-      setLoading(false);
+      if (loadGuard.isCurrent(requestId)) setLoading(false);
     }
   };
 
@@ -500,12 +510,18 @@ export default function PenjualanRincianScreen() {
     <SafeAreaView style={styles.safeContainer}>
       {/* Header with Hamburger Menu */}
       <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.hamburgerButton}
-          onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-        >
-          <Ionicons name="menu" size={28} color="#dc2626" />
-        </TouchableOpacity>
+        {hasReturn ? (
+          <TouchableOpacity style={styles.hamburgerButton} onPress={handleBack}>
+            <Ionicons name="arrow-back" size={28} color="#dc2626" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.hamburgerButton}
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+          >
+            <Ionicons name="menu" size={28} color="#dc2626" />
+          </TouchableOpacity>
+        )}
         <Text style={styles.topHeaderTitle}>Rincian Penjualan</Text>
         <View style={styles.headerRight} />
       </View>

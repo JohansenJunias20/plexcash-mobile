@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute, useNavigation, RouteProp, DrawerActions } from '@react-navigation/native';
 import { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
+import { useReturnToSource, ReturnTarget } from '../../../hooks/useReturnToSource';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
@@ -22,7 +23,7 @@ import EditItemModal, { ItemDetail } from '../../../components/pembelian/EditIte
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
 
 type RootStackParamList = {
-  PembelianRincian: { id: number };
+  PembelianRincian: { id: number; returnTo?: ReturnTarget };
 };
 
 type PembelianRincianRouteProp = RouteProp<RootStackParamList, 'PembelianRincian'>;
@@ -57,6 +58,8 @@ export default function PembelianRincianScreen() {
   const route = useRoute<PembelianRincianRouteProp>();
   const navigation = useNavigation();
   const pembelianId = route.params?.id;
+  // Dibuka dari Kartu Stok: tombol kembali membawa user kembali ke Kartu Stok (tumpukan layar)
+  const { hasReturn, goBackToSource } = useReturnToSource(navigation, route.params?.returnTo, 'PembelianSearchMain');
 
   // Data state
   const [data, setData] = useState<PembelianData>({
@@ -586,12 +589,18 @@ export default function PembelianRincianScreen() {
     <SafeAreaView style={styles.safeContainer}>
       {/* Header with Hamburger Menu */}
       <View style={styles.topHeader}>
-        <TouchableOpacity
-          style={styles.hamburgerButton}
-          onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-        >
-          <Ionicons name="menu" size={28} color="#f59e0b" />
-        </TouchableOpacity>
+        {hasReturn ? (
+          <TouchableOpacity style={styles.hamburgerButton} onPress={() => goBackToSource()}>
+            <Ionicons name="arrow-back" size={28} color="#f59e0b" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.hamburgerButton}
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+          >
+            <Ionicons name="menu" size={28} color="#f59e0b" />
+          </TouchableOpacity>
+        )}
         <Text style={styles.topHeaderTitle}>Rincian Pembelian</Text>
         <View style={styles.headerRight} />
       </View>
