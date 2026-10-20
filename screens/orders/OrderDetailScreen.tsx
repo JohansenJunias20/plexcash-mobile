@@ -14,6 +14,7 @@ import { acceptOrders, rejectCancellation, TCancelRejectReason, cancelSellerOrde
 import CancelReasonModal from '../../components/CancelReasonModal';
 import TolakPesananModal from '../../components/TolakPesananModal';
 import { transformErrorMessage } from '../../utils/transformErrorMessage';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -54,6 +55,17 @@ export type OrderDetail = {
   date_cancelled?: string;
   /** Waktu pengajuan permintaan pembatalan oleh buyer (status PEMBATALAN, sebelum diterima/ditolak seller) */
   date_cancel_requested?: string;
+  /** Pesanan bekas pembatalan: pernah diminta batal tetapi tetap berjalan (ditolak penjual / ditarik pembeli).
+   * Field baru dari server; server lama tidak mengirimnya -> undefined (tidak ada tampilan). */
+  pernah_batal?: boolean;
+  riwayat_batal?: {
+    sumber?: 'CATATAN' | 'API';
+    /** DITOLAK = penjual menolak lewat PlexSeller; DIAJUKAN/null = tidak jadi dibatalkan (ditolak/ditarik pembeli) */
+    hasil?: 'DIAJUKAN' | 'DITOLAK' | null;
+    cancel_by?: string | null;
+    cancel_reason?: string | null;
+    tanggal_diminta?: string | null;
+  } | null;
   /** Waktu pembayaran pesanan dikonfirmasi oleh marketplace. Saat ini hanya tersedia untuk Shopee
    * (online payment bisa dibayar beberapa jam setelah order dibuat, sehingga beda dengan `date`). */
   waktu_bayar?: string | null;
@@ -386,7 +398,11 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
+  const { begin, isCurrent } = useRequestGuard();
+
   const fetchOrderDetail = async (isRefresh = false) => {
+    // Anti respons usang (AGENTS.md #35): hasil permintaan lama tidak boleh menimpa pesanan yang sedang dibuka
+    const requestId = begin();
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -395,6 +411,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
 
       const encodedId = encodeURIComponent(id || '');
       const res = await ApiService.authenticatedRequest(`/get/ecommerce/order?id=${encodedId}&id_ecommerce=${id_ecommerce}`);
+      if (!isCurrent(requestId)) return;
       if (res?.status) {
         const d = res.data;
 
@@ -454,6 +471,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           cancel_reason: d.cancel_reason || undefined,
           date_cancelled: d.date_cancelled || undefined,
           date_cancel_requested: d.date_cancel_requested || undefined,
+          pernah_batal: d.pernah_batal === true,
+          riwayat_batal: d.riwayat_batal || null,
           waktu_bayar: d.waktu_bayar || undefined,
           payment_method: d.payment_method || payment_method || undefined,
         });
@@ -500,11 +519,14 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         fetchFinance(kd?.tanggal_order);
       }
     } catch (e) {
+      if (!isCurrent(requestId)) return;
       console.error('order detail error', e);
       Alert.alert('Error', 'Failed to load order details');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -1161,6 +1183,29 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 ) : null}
                 {detail.date_cancelled ? (
                   <Text style={[styles.infoLabel, { color: '#B91C1C', marginTop: 2 }]}>Waktu Dibatalkan: {formatDate(detail.date_cancelled, true)}</Text>
+                ) : null}
+              </View>
+            </View>
+          ) : detail.pernah_batal ? (
+            <View style={[styles.infoRow, { backgroundColor: '#FFF7ED', borderRadius: 8, padding: 8 }]}>
+              <View style={styles.infoIconContainer}>
+                <Ionicons name="refresh-circle-outline" size={20} color="#C2410C" />
+              </View>
+              <View style={styles.infoContent}>
+                <Text style={[styles.infoLabel, { color: '#C2410C' }]}>Pesanan Bekas Pembatalan</Text>
+                <Text style={[styles.infoValue, { color: '#C2410C', fontWeight: '700' }]}>
+                  {detail.riwayat_batal?.hasil === 'DITOLAK'
+                    ? 'Permintaan batal ditolak penjual, pesanan dilanjutkan'
+                    : 'Pernah diminta batal, tetapi tidak jadi dibatalkan'}
+                </Text>
+                {detail.riwayat_batal?.cancel_by ? (
+                  <Text style={[styles.infoLabel, { color: '#C2410C', marginTop: 2 }]}>Diajukan Oleh: {translateCancelBy(detail.riwayat_batal.cancel_by)}</Text>
+                ) : null}
+                {translateCancelReason(detail.riwayat_batal?.cancel_reason) ? (
+                  <Text style={[styles.infoLabel, { color: '#C2410C', marginTop: 2 }]}>Alasan: {translateCancelReason(detail.riwayat_batal?.cancel_reason)}</Text>
+                ) : null}
+                {detail.riwayat_batal?.tanggal_diminta ? (
+                  <Text style={[styles.infoLabel, { color: '#C2410C', marginTop: 2 }]}>Waktu Permintaan: {formatDate(detail.riwayat_batal.tanggal_diminta, true)}</Text>
                 ) : null}
               </View>
             </View>
