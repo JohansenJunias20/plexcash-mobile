@@ -61,7 +61,7 @@ function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; 
     setValue(null);
     try {
       const today = moment().format('YYYY-MM-DD');
-      const res = await ApiService.authenticatedRequest(`/get/dashboard/stats?stat=${def.stat}&start=${today}&end=${today}`);
+      const res = await ApiService.authenticatedRequest(`/get/dashboard/stats?stat=${def.stat}&start=${today}&end=${today}&tz_offset=${-new Date().getTimezoneOffset()}`);
       if (!isCurrent(id)) return;
       if (res?.status) setValue(def.pick(res.data));
       else setError(res?.reason || res?.message || 'Gagal memuat');
