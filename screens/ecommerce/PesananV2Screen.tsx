@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
+import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
 import moment from 'moment';
 import PesananV2FilterModal from '../../components/PesananV2FilterModal';
 import PesananV2OrderCard from '../../components/PesananV2OrderCard';
@@ -1034,7 +1035,13 @@ export default function PesananV2Screen() {
           `Buat retur untuk ${selectedArr.length} pesanan?`,
           [
               { text: 'Batal', style: 'cancel' },
-              { text: 'Ya, Buat', onPress: () => executeBulkBuatRetur(selectedArr) }
+              {
+                  text: 'Ya, Buat',
+                  onPress: async () => {
+                      // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
+                      if (await konfirmasiResepRetur(selectedArr, 'membuat retur')) executeBulkBuatRetur(selectedArr);
+                  }
+              }
           ]
       );
   };

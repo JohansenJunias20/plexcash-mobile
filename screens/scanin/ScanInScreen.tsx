@@ -7,6 +7,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { useNavigation, DrawerActions, useIsFocused } from '@react-navigation/native';
 import ApiService from '../../services/api';
+import { ResepReturMasalah, pesanResepReturBelumDiatur } from '../../services/ecommerce/returResepWarning';
 import { Audio } from 'expo-av';
 
 interface ScannedOrder {
@@ -151,21 +152,37 @@ export default function ScanInScreen(): JSX.Element {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         await playSound('success');
 
+        // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (stok retur bisa masuk barang yang salah)
+        const peringatanResep: ResepReturMasalah[] = (response.data?.peringatan_resep || []).map((m: any) => ({
+          ...m,
+          id_online: response.data?.id_online || data,
+        }));
+
         // Success - resi scanned and saved
         const newOrder: ScannedOrder = {
           orderNumber: data,
           timestamp: new Date(response.data.time_scan),
           status: 'success',
-          message: response.message,
+          message: peringatanResep.length > 0
+            ? `${response.message} — ⚠️ resep "${peringatanResep[0].nama}"${peringatanResep.length > 1 ? ` (+${peringatanResep.length - 1} lainnya)` : ''} belum punya Barang Tujuan Retur`
+            : response.message,
         };
 
         setScannedOrders(prev => [newOrder, ...prev]);
 
-        // NO ALERT for success - only visual feedback (green card) and haptic
-        setCurrentScan(null);
-        setProcessing(false);
-        // Re-enable scanning after 1 second cooldown
-        setTimeout(() => { setScanning(true); isCooldownRef.current = false; }, 1000);
+        const lanjutScan = () => {
+          setCurrentScan(null);
+          setProcessing(false);
+          // Re-enable scanning after 1 second cooldown
+          setTimeout(() => { setScanning(true); isCooldownRef.current = false; }, 1000);
+        };
+
+        if (peringatanResep.length > 0) {
+          Alert.alert('⚠️ Retur resep belum diatur', pesanResepReturBelumDiatur(peringatanResep), [{ text: 'OK', onPress: lanjutScan }]);
+        } else {
+          // NO ALERT for success - only visual feedback (green card) and haptic
+          lanjutScan();
+        }
       } else {
         // Trigger HEAVY error vibration (stronger and more noticeable)
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);

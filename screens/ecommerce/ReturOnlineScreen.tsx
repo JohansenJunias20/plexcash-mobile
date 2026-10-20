@@ -20,6 +20,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
+import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
@@ -861,6 +862,8 @@ export default function ReturOnlineScreen() {
     try {
       if (rowId) setProcessingRowId(rowId);
       else setProcessingBulk(true);
+      // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
+      if (!(await konfirmasiResepRetur(rows.flatMap((r) => [r.id_online, r.invoice_tokped, r.invoice]), 'menyetujui retur'))) return;
       const res = await ApiService.post('/returonline', {
         status: 'approve',
         data: rows,
@@ -976,6 +979,8 @@ export default function ReturOnlineScreen() {
           try {
             setProcessingBulk(true);
             const ids = new Set(rows.map(rowKey));
+            // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
+            if (!(await konfirmasiResepRetur(rows.flatMap((r) => [r.id_online, r.invoice_tokped, r.invoice]), 'menyetujui retur'))) return;
 
             if (Reason === 'dibatalkan') {
               const filterData = rows.map((p) => ({
