@@ -126,6 +126,25 @@ function ChatCard({ row }: { row: any }) {
   );
 }
 
+/** Kartu per toko widget Saldo Belum Ditarik. */
+function SaldoCard({ row }: { row: any }) {
+  const note = row.catatan || (row.tanpa_penjualan > 0 ? `${row.tanpa_penjualan} transaksi (${rupiah(row.nominal_tanpa_penjualan)}) belum punya penjualan, tidak ikut angka` : '');
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.shop_name}</Text>
+        <Text style={styles.returPlat}>{row.platform}</Text>
+        <Text style={[styles.marginBadge, { color: row.gagal ? '#9CA3AF' : '#0F766E', backgroundColor: row.gagal ? '#F3F4F6' : '#0F766E18' }]}>
+          {row.gagal ? '-' : rupiah(row.nominal)}
+        </Text>
+      </View>
+      <Text style={styles.returLine}>Transaksi: {Number(row.jumlah_transaksi).toLocaleString('id-ID')} · {rupiah(row.nominal_transaksi)}</Text>
+      <Text style={styles.returLine}>Biaya lainnya: {Number(row.jumlah_biaya).toLocaleString('id-ID')} · {rupiah(row.nominal_biaya)}</Text>
+      {note ? <Text style={[styles.returLine, { color: row.gagal ? '#DC2626' : '#6B7280' }]}>{note}</Text> : null}
+    </View>
+  );
+}
+
 const hitungMargin = (hpp: number, harga: number) => (harga > 0 ? Math.round(((harga - hpp) / harga) * 1000) / 10 : 0);
 
 /** Kartu barang widget Margin Barang: ketuk harga jual untuk mengubahnya langsung di sini. */
@@ -344,6 +363,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} />;
+    if (kind === 'saldo') return <SaldoCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
@@ -390,6 +410,13 @@ export default function WidgetDetailScreen() {
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
+          ListHeaderComponent={kind === 'saldo' && rows.length > 0 ? (
+            <View style={[styles.strip, { backgroundColor: '#0F766E14', borderColor: '#0F766E55' }]}>
+              <Text style={[styles.stripText, { color: '#0F766E' }]}>
+                Total belum ditarik {rupiah(rows.reduce((a, r) => a + Number(r.nominal || 0), 0))} · {rows.filter((r) => !r.gagal).length} toko
+              </Text>
+            </View>
+          ) : null}
           ListEmptyComponent={<Text style={styles.empty}>Tidak ada data.</Text>}
           ListFooterComponent={truncated ? <Text style={styles.empty}>Hanya {rows.length} data pertama dari {total} yang ditampilkan.</Text> : null}
         />

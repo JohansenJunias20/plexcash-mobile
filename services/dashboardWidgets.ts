@@ -15,7 +15,7 @@ export interface CatalogItem {
   description: string;
   group: 'bawaan' | 'monitoring';
   platforms: ('web' | 'mobile')[];
-  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
+  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo';
   settings?: WidgetSetting[];
 }
 
@@ -34,18 +34,22 @@ export interface BucketData {
 
 export interface WidgetData {
   widget: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo';
   total: number;
   preview?: { key: string; label: string; items: { title: string; value: string }[] }[] | null;
   buckets: BucketData[];
   info: string | null;
-  meta: { tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number } | null;
+  meta: {
+    tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number;
+    // widget saldo_belum_ditarik (dihitung di background server, di-cache)
+    nominal?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
+  } | null;
 }
 
 export interface WidgetDetail {
   widget: string;
   title: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo';
   bucket: string;
   total: number;
   truncated: boolean;
@@ -87,9 +91,10 @@ export async function saveDashboardLayout(widgets: LayoutItem[]): Promise<{ ok: 
   }
 }
 
-export async function fetchWidgetData(widgetId: string, config: Record<string, any>): Promise<WidgetData> {
+/** force = minta server menghitung ulang (hanya berpengaruh untuk widget ber-cache; server membatasi frekuensinya). */
+export async function fetchWidgetData(widgetId: string, config: Record<string, any>, force = false): Promise<WidgetData> {
   const res = await ApiService.authenticatedRequest(
-    `/get/dashboard/widgets/data?widget=${encodeURIComponent(widgetId)}&config=${encodeURIComponent(configKey(config))}`
+    `/get/dashboard/widgets/data?widget=${encodeURIComponent(widgetId)}&config=${encodeURIComponent(configKey(config))}${force ? '&refresh=1' : ''}`
   );
   if (!res?.status) throw new Error(res?.reason || 'Gagal memuat widget');
   return res.data;

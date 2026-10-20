@@ -20,6 +20,8 @@ import {
 
 type IconName = keyof typeof Ionicons.glyphMap;
 
+const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.round(Number(n || 0))).toLocaleString('id-ID')}`;
+
 // Warna & ikon tiap widget monitoring (selaras dengan versi web)
 const ACCENT: Record<string, { color: string; icon: IconName }> = {
   batal_sudah_cetak: { color: '#EF4444', icon: 'warning-outline' },
@@ -36,6 +38,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   pesanan_belum_dicetak: { color: '#EA580C', icon: 'document-outline' },
   produk_winning: { color: '#16A34A', icon: 'trophy-outline' },
   resi_dicetak_hari_ini: { color: '#4F46E5', icon: 'receipt-outline' },
+  saldo_belum_ditarik: { color: '#0F766E', icon: 'wallet-outline' },
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
@@ -204,18 +207,21 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
   const cfgKey = configKey(config);
   const accent = ACCENT[def.id] || { color: '#4F46E5', icon: 'alert-circle-outline' as IconName };
 
-  const load = useCallback(async () => {
+  // silent = polling hasil yang masih dihitung server (angka lama tetap tampil); force = minta hitung ulang (widget ber-cache)
+  const load = useCallback(async (opts?: { force?: boolean; silent?: boolean }) => {
     const id = begin(); // permintaan terbaru; respons lama diabaikan
-    setLoading(true);
-    setError(null);
-    setData(null); // jangan tampilkan angka konfigurasi sebelumnya
+    if (!opts?.silent) {
+      setLoading(true);
+      setError(null);
+      setData(null); // jangan tampilkan angka konfigurasi sebelumnya
+    }
     try {
-      const d = await fetchWidgetData(def.id, JSON.parse(cfgKey));
+      const d = await fetchWidgetData(def.id, JSON.parse(cfgKey), !!opts?.force);
       if (!isCurrent(id)) return;
       setData(d);
     } catch (e: any) {
       if (!isCurrent(id)) return;
-      setError(e?.message || 'Gagal memuat');
+      if (!opts?.silent) setError(e?.message || 'Gagal memuat');
     } finally {
       if (isCurrent(id)) setLoading(false);
     }
@@ -226,9 +232,20 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
     return () => invalidate();
   }, [load, refreshKey, invalidate]);
 
+  // Hasil yang dihitung di background server (mis. Saldo Belum Ditarik): ambil ulang sampai selesai
+  const computing = !!data?.meta?.computing;
+  useEffect(() => {
+    if (!computing || loading) return;
+    const t = setTimeout(() => load({ silent: true }), 5000);
+    return () => clearTimeout(t);
+  }, [computing, loading, data, load]);
+
   const total = data?.total ?? 0;
+  const isSaldo = def.kind === 'saldo';
   const notes: string[] = [];
   if (data?.info) notes.push(data.info);
+  if ((data?.meta?.gagal || 0) > 0) notes.push(`${data!.meta!.gagal} toko gagal dihitung (lihat rincian)`);
+  if ((data?.meta?.tanpa_penjualan || 0) > 0) notes.push(`${data!.meta!.tanpa_penjualan} transaksi (${rupiah(data!.meta!.nominal_tanpa_penjualan)}) belum punya penjualan di PlexSeller, belum bisa dicatat dan tidak ikut angka`);
   if ((data?.meta?.tanpa_hpp || 0) > 0) notes.push(`${data!.meta!.tanpa_hpp} barang belum punya HPP (tidak ikut dihitung)`);
   if ((data?.meta?.estimasi || 0) > 0) notes.push(`${data!.meta!.estimasi} pesanan dihitung dengan estimasi potongan`);
   if ((data?.meta?.tanpa_estimasi || 0) > 0) notes.push(`${data!.meta!.tanpa_estimasi} pesanan dilewati (belum ada dasar potongan)`);
@@ -240,7 +257,7 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           <Ionicons name={accent.icon} size={20} color={accent.color} />
         </View>
         <Text style={styles.cardTitle} numberOfLines={2}>{def.title}</Text>
-        <TouchableOpacity onPress={load} disabled={loading} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <TouchableOpacity onPress={() => load({ force: true })} disabled={loading} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Ionicons name="refresh" size={18} color={loading ? '#D1D5DB' : '#6B7280'} />
         </TouchableOpacity>
       </View>
@@ -271,8 +288,11 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           </View>
         ) : (
         <>
-          <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')}>
-            <Text style={[styles.bigNumber, { color: total > 0 ? accent.color : '#9CA3AF' }]}>{total.toLocaleString('id-ID')}</Text>
+          <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')} style={isSaldo ? { flexDirection: 'row', alignItems: 'center', gap: 8 } : undefined}>
+            <Text style={[styles.bigNumber, isSaldo && { fontSize: 22 }, { color: (isSaldo ? Number(data?.meta?.nominal || 0) !== 0 : total > 0) ? accent.color : '#9CA3AF' }]}>
+              {isSaldo ? rupiah(data?.meta?.nominal) : total.toLocaleString('id-ID')}
+            </Text>
+            {isSaldo && computing ? <ActivityIndicator size="small" color={accent.color} style={{ marginTop: 6 }} /> : null}
           </TouchableOpacity>
           <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
@@ -288,7 +308,7 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
                 >
                   <Text style={[styles.bucketLabel, { color: active ? '#374151' : '#9CA3AF' }]} numberOfLines={1}>{short}</Text>
                   <Text style={[styles.bucketCount, { color: active ? accent.color : '#9CA3AF' }]} numberOfLines={1}>
-                    {b.pending ? b.note || 'menunggu' : (b.count || 0).toLocaleString('id-ID')}
+                    {b.pending ? b.note || 'menunggu' : isSaldo ? `${(b.count || 0).toLocaleString('id-ID')} toko` : (b.count || 0).toLocaleString('id-ID')}
                   </Text>
                 </TouchableOpacity>
               );
