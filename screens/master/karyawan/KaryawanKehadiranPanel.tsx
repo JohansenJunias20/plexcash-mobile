@@ -140,6 +140,7 @@ export default function KaryawanKehadiranPanel({ karyawanId, nama }: { karyawanI
       <Text style={styles.sectionTitle}>Aturan Kehadiran</Text>
       <Text style={styles.hint}>
         Pilih aturan yang ingin diterapkan. Semua aturan yang diaktifkan harus dipenuhi agar hari kerja dihitung valid.
+        Absen wajah yang tidak sesuai aturan tidak langsung tercatat, tetapi masuk antrean review supervisor.
       </Text>
 
       <View style={styles.rule}>
