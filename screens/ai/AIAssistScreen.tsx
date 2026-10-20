@@ -21,7 +21,7 @@ import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy'; // API lama (writeAsStringAsync dll.) hanya ada di /legacy sejak SDK 54
 import * as Sharing from 'expo-sharing';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import AIConsentGate from '../../components/AIConsentGate';

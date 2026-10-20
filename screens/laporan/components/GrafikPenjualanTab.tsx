@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import moment, { Moment } from 'moment';
 import { WebView } from 'react-native-webview';
-import * as FileSystem from 'expo-file-system'; // Expo standard, usually available in expo bare/managed
+import * as FileSystem from 'expo-file-system/legacy'; // API lama (writeAsStringAsync dll.) hanya ada di /legacy sejak SDK 54 // Expo standard, usually available in expo bare/managed
 import * as Sharing from 'expo-sharing';
 
 import ApiService from '../../../services/api';
