@@ -289,11 +289,13 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
         ) : (
         <>
           <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')} style={isSaldo ? { flexDirection: 'row', alignItems: 'center', gap: 8 } : undefined}>
-            <Text style={[styles.bigNumber, isSaldo && { fontSize: 22 }, { color: (isSaldo ? Number(data?.meta?.nominal || 0) !== 0 : total > 0) ? accent.color : '#9CA3AF' }]}>
-              {isSaldo ? rupiah(data?.meta?.nominal) : total.toLocaleString('id-ID')}
+            <Text style={[styles.bigNumber, { color: (isSaldo ? Number(data?.meta?.jumlah || 0) > 0 : total > 0) ? accent.color : '#9CA3AF' }]}>
+              {isSaldo ? Number(data?.meta?.jumlah || 0).toLocaleString('id-ID') : total.toLocaleString('id-ID')}
             </Text>
+            {isSaldo ? <Text style={styles.noteText}>belum ditarik</Text> : null}
             {isSaldo && computing ? <ActivityIndicator size="small" color={accent.color} style={{ marginTop: 6 }} /> : null}
           </TouchableOpacity>
+          {isSaldo ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{rupiah(data?.meta?.nominal)}</Text> : null}
           <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
               const active = !b.pending && (b.count || 0) > 0;

@@ -42,7 +42,7 @@ export interface WidgetData {
   meta: {
     tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number;
     // widget saldo_belum_ditarik (dihitung di background server, di-cache)
-    nominal?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
+    nominal?: number; jumlah?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
   } | null;
 }
 
