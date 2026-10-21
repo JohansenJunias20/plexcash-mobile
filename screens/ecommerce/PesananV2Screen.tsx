@@ -255,6 +255,9 @@ export default function PesananV2Screen() {
         sku_filter: (params?.sku_filter ?? skuFilterRef.current).join(','),
         filter_resep: String(effectiveFilterResep),
     });
+    // Standard by Booking: server menyaring pesanan DB yang berasal dari booking (status asli, mis. Dikirim);
+    // booking marketplace yang belum masuk DB digabung di sisi klien di bawah.
+    if (effectiveOrderType === 'standard_booking') queryParams.set('order_type', 'standard_booking');
 
         const queryString = queryParams.toString();
         console.log('[PesananV2] Fetching:', `/get/pesanan-v2/orders?${queryString}`);
@@ -421,20 +424,17 @@ export default function PesananV2Screen() {
             const startIdx = (effectivePage - 1) * effectivePerPage;
             const paginatedKilat = filteredKilat.slice(startIdx, startIdx + effectivePerPage);
 
-            if (isBookingOnlyType(effectiveOrderType)) {
+            if (effectiveOrderType === 'kilat') {
                 dbOrders = paginatedKilat;
                 newPagination.total_records = filteredKilat.length;
                 newPagination.total_pages = Math.ceil(filteredKilat.length / effectivePerPage) || 1;
             } else if (filteredKilat.length > 0) {
                 // If orderType is 'semua', combine them and filter duplicates
-                const standardOrders = dbOrders.filter((o: any) => !o.isBookingOrder && !paginatedKilat.some(k => k.id_online === o.id_online || k.booking_sn === o.booking_sn || k.order_sn === o.id_online));
+                // Pesanan DB hasil booking yang sudah punya nomor pesanan (Standard by Booking) tetap dipertahankan;
+                // hanya stub booking murni (id_online = kode booking) dan duplikat baris kilat yang dibuang.
+                const standardOrders = dbOrders.filter((o: any) => !(o.isBookingOrder && (!o.id_online || String(o.id_online) === String(o.booking_sn))) && !paginatedKilat.some(k => k.id_online === o.id_online || k.booking_sn === o.booking_sn || k.order_sn === o.id_online));
                 dbOrders = [...paginatedKilat, ...standardOrders];
             }
-        } else if (effectiveOrderType === 'standard_booking') {
-            // Booking belum termuat: jangan tampilkan pesanan DB biasa di bawah label "Standard by Booking"
-            dbOrders = [];
-            newPagination.total_records = 0;
-            newPagination.total_pages = 1;
         }
 
         if (effectivePage === 1) {
