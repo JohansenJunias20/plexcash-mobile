@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import NewOnlineModal from '../../components/NewOnlineModal';
 import KartuStokModal from '../../components/KartuStokModal';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
+import { useAccess } from '../../context/AccessContext';
 
 // Types aligned with web Item interface (subset used for list)
 export interface Item {
@@ -75,6 +76,22 @@ export default function BarangListScreen(): JSX.Element {
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
   const [showPreOrder, setShowPreOrder] = useState(false);
+
+  // PO pending di modal bisa diketuk untuk membuka menu Pre Order (hanya bila akun punya akses menunya)
+  const { user: authUser } = useAuth();
+  const { access: accessPerms, role: accessRole } = useAccess();
+  const canOpenPreOrder =
+    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((authUser as any)?.email) ||
+    accessRole === 'admin' ||
+    (() => {
+      const v = (accessPerms as any)?.transaksi?.pembelian?.preorder;
+      return !(v === undefined || v === null || v === false || v === 0 || v === '0' || v === '' || String(v).toLowerCase() === 'false');
+    })();
+
+  const handleOpenPreOrder = (poId: number) => {
+    setShowPreOrder(false);
+    (navigation as any).navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: poId } });
+  };
 
   // Sync settings from server
   const [syncStockEnabled, setSyncStockEnabled] = useState(false);
@@ -695,6 +712,7 @@ export default function BarangListScreen(): JSX.Element {
         itemId={selectedItem?.id || null}
         itemNama={selectedItem?.nama}
         onClose={() => setShowPreOrder(false)}
+        onOpenPreOrder={canOpenPreOrder ? handleOpenPreOrder : undefined}
       />
     </SafeAreaView>
   );

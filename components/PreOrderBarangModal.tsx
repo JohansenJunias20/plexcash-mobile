@@ -18,6 +18,8 @@ interface PreOrderBarangModalProps {
   itemId: number | null;
   itemNama?: string;
   onClose: () => void;
+  /** Bila diisi, kartu PO bisa diketuk untuk membuka Pre Order tsb di menu Pre Order. */
+  onOpenPreOrder?: (poId: number) => void;
 }
 
 interface PendingPreOrder {
@@ -46,7 +48,7 @@ const formatDate = (value: any): string => {
   }
 };
 
-export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose }: PreOrderBarangModalProps) {
+export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose, onOpenPreOrder }: PreOrderBarangModalProps) {
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -112,9 +114,17 @@ export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose
   const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
 
   const renderItem = ({ item }: { item: PendingPreOrder }) => (
-    <View style={styles.card}>
+    <TouchableOpacity
+      style={styles.card}
+      activeOpacity={onOpenPreOrder ? 0.6 : 1}
+      disabled={!onOpenPreOrder}
+      onPress={() => onOpenPreOrder?.(item.id)}
+    >
       <View style={styles.cardTop}>
-        <Text style={styles.poId}>PO #{item.id}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <Text style={[styles.poId, !!onOpenPreOrder && { color: '#2563eb', textDecorationLine: 'underline' }]}>PO #{item.id}</Text>
+          {!!onOpenPreOrder && <Ionicons name="open-outline" size={14} color="#2563eb" />}
+        </View>
         <Text style={styles.qty}>{item.qty}{item.satuan ? ` ${item.satuan}` : ''}</Text>
       </View>
       <Text style={styles.supplier} numberOfLines={1}>{item.supplier_nama || '-'}</Text>
@@ -124,7 +134,7 @@ export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose
       </View>
       <Text style={styles.meta}>Harga: {formatCurrency(item.harga)}</Text>
       {!!item.notes && <Text style={styles.notes} numberOfLines={3}>{item.notes}</Text>}
-    </View>
+    </TouchableOpacity>
   );
 
   return (

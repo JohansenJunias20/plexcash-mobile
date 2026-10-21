@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -25,6 +25,17 @@ import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModa
 import AttachmentUploader, { DriveFile } from '../../components/AttachmentUploader';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../components/EkspedisiPickerModal';
 import PreOrderDpPickerModal, { DPTautan, dpKey, dpLabel, formatRp } from '../../components/PreOrderDpPickerModal';
+import PreOrderDpBaruModal, { DpBaru } from '../../components/PreOrderDpBaruModal';
+import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/AccessContext';
+
+// Sama dengan CustomDrawerContent: akun admin selalu boleh
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const truthyAccess = (val: any): boolean => {
+  if (val === undefined || val === null || val === false || val === 0 || val === '0' || val === '') return false;
+  if (typeof val === 'string' && val.toLowerCase() === 'false') return false;
+  return !!val;
+};
 
 interface PreOrderItem {
   id_masterbarang: number;
@@ -121,6 +132,17 @@ export default function PreOrderScreen() {
 
   // Pemilih DP Beli / DP Beli Valas yang ditautkan ke PO
   const [showDpPicker, setShowDpPicker] = useState(false);
+
+  // Buat DP baru langsung dari form PO (menu DP Beli / Konversi Valas + aksi buat)
+  const { user } = useAuth();
+  const { access, role } = useAccess();
+  const accessAny = access as any;
+  const isAdminRole = ADMIN_EMAILS.includes((user as any)?.email) || role === 'admin';
+  const canAccess = (val: any) => isAdminRole || truthyAccess(val);
+  const canCreateAction = isAdminRole || truthyAccess(accessAny?.actions?.create);
+  const canBuatDpBeli = canCreateAction && canAccess(accessAny?.transaksi?.pembelian?.dp_beli);
+  const canBuatDpValas = canCreateAction && canAccess(accessAny?.transaksi?.konversi_valas);
+  const [dpBaruMode, setDpBaruMode] = useState<'dpbeli' | 'valas' | null>(null);
 
   // Edit massal: hanya field yang dicentang yang dikirim ke server
   const [showBulkEdit, setShowBulkEdit] = useState(false);
@@ -275,11 +297,11 @@ export default function PreOrderScreen() {
     }
   }, [route.params]);
 
-  const fetchPreOrders = async () => {
+  const fetchPreOrders = async (): Promise<PreOrderData[] | null> => {
     try {
       setLoading(true);
       const token = await getTokenAuth();
-      
+
       const response = await fetch(`${API_BASE_URL}/api/preorder`, {
         headers: {
           'Authorization': `Bearer ${token}`,
@@ -288,9 +310,11 @@ export default function PreOrderScreen() {
       });
 
       const data = await response.json();
-      
+
       if (data.status) {
-        setPreOrders(data.data || []);
+        const list: PreOrderData[] = data.data || [];
+        setPreOrders(list);
+        return list;
       } else {
         Alert.alert('Error', data.reason || 'Failed to load pre-orders');
       }
@@ -300,7 +324,29 @@ export default function PreOrderScreen() {
     } finally {
       setLoading(false);
     }
+    return null;
   };
+
+  // Dibuka dari layar lain (mis. daftar Pre Order pending di Master Barang): langsung tampilkan PO tsb
+  const openPoReqRef = useRef(0);
+  useEffect(() => {
+    const poId = Number((route.params as any)?.openPoId);
+    if (!poId) return;
+    navigation.setParams({ openPoId: undefined } as any);
+    const requestId = ++openPoReqRef.current;
+    (async () => {
+      const list = await fetchPreOrders();
+      if (requestId !== openPoReqRef.current) return; // ada permintaan buka PO yang lebih baru
+      const found = (list || []).find(po => po.id === poId);
+      if (found) {
+        setCurrentPreOrder(found);
+        setPendingAttachments([]);
+        setShowDialog(true);
+      } else if (list) {
+        Alert.alert('Info', `Pre Order #${poId} tidak ditemukan`);
+      }
+    })();
+  }, [route.params]);
 
   const fetchSuppliers = async () => {
     try {
@@ -638,6 +684,59 @@ export default function PreOrderScreen() {
     setShowDialog(true);
   };
 
+  // Buat Pre Order baru memakai PO ini sebagai template: supplier, ekspedisi, catatan, dan barang disalin.
+  // Tanggal dimulai dari hari ini (dengan jeda estimasi yang sama). DP & lampiran TIDAK disalin
+  // (1 DP hanya boleh tertaut ke 1 PO); status konversi/merge juga tidak ikut.
+  const handleDuplicatePreOrder = (po: PreOrderData) => {
+    const lamaHari = moment(po.tanggal_perkiraan_sampai).startOf('day').diff(moment(po.tanggal_po).startOf('day'), 'days');
+    setCurrentPreOrder({
+      tanggal_po: moment().format('YYYY-MM-DDTHH:mm:ss'),
+      tanggal_perkiraan_sampai: moment().add(lamaHari > 0 ? lamaHari : 7, 'days').format('YYYY-MM-DD'),
+      id_supplier: po.id_supplier,
+      supplier_nama: po.supplier_nama,
+      notes: po.notes || '',
+      ekspedisi_ids: [...(po.ekspedisi_ids || [])],
+      dp_list: [],
+      items: (po.items || []).map((it: any) => {
+        const { id, id_preorder, ...rest } = it;
+        return { ...rest };
+      }),
+    });
+    setPendingAttachments([]);
+    setShowDialog(true);
+    Alert.alert('Template PO', `Pre Order baru dibuat dari template PO #${po.id}. Periksa tanggal & barang lalu Simpan.`);
+  };
+
+  // DP baru sudah tersimpan di server: ambil datanya lalu tautkan ke form PO (tersimpan saat PO disimpan)
+  const handleDpBaruCreated = async (dp: DpBaru) => {
+    setDpBaruMode(null);
+    const po = currentPreOrder;
+    try {
+      const token = await getTokenAuth();
+      const response = await fetch(
+        `${API_BASE_URL}/api/preorder-dp/tersedia?id_supplier=${po.id_supplier}&id_preorder=${po.id || 0}`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
+      );
+      const data = await response.json();
+      const found: DPTautan | undefined = (data.data || []).find(
+        (d: DPTautan) => d.source_type === dp.source_type && d.id === dp.id
+      );
+      if (data.status && found) {
+        // functional update + cek supplier agar tidak menimpa form yang sudah berubah
+        setCurrentPreOrder(prev =>
+          prev.id_supplier !== po.id_supplier
+            ? prev
+            : { ...prev, dp_list: [...(prev.dp_list || []).filter(x => dpKey(x) !== dpKey(found)), found] }
+        );
+      } else {
+        Alert.alert('Perhatian', 'DP tersimpan, tetapi gagal menautkan otomatis. Gunakan tombol Tautkan DP.');
+      }
+    } catch (e) {
+      console.error('Error menautkan DP baru:', e);
+      Alert.alert('Perhatian', 'DP tersimpan, tetapi gagal menautkan otomatis. Gunakan tombol Tautkan DP.');
+    }
+  };
+
   const toggleSelectPreOrder = (index: number) => {
     if (selectedPreOrders.includes(index)) {
       setSelectedPreOrders(selectedPreOrders.filter(i => i !== index));
@@ -885,6 +984,13 @@ export default function PreOrderScreen() {
           >
             <Ionicons name="create-outline" size={20} color="#3b82f6" />
             <Text style={styles.actionButtonText}>Edit</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.actionButton}
+            onPress={() => handleDuplicatePreOrder(item)}
+          >
+            <Ionicons name="copy-outline" size={20} color="#0ea5e9" />
+            <Text style={styles.actionButtonText}>Template</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.actionButton, isLocked && styles.actionButtonDisabled]}
@@ -1168,6 +1274,40 @@ export default function PreOrderScreen() {
                     <Text style={styles.addItemButtonText}>Tautkan DP</Text>
                   </TouchableOpacity>
                 </View>
+                {(canBuatDpBeli || canBuatDpValas) && (
+                  <View style={{ flexDirection: 'row', gap: 16, marginBottom: 8 }}>
+                    {canBuatDpBeli && (
+                      <TouchableOpacity
+                        style={styles.addItemButton}
+                        onPress={() => {
+                          if (!currentPreOrder.id_supplier) {
+                            Alert.alert('Validasi', 'Pilih supplier terlebih dahulu');
+                            return;
+                          }
+                          setDpBaruMode('dpbeli');
+                        }}
+                      >
+                        <Ionicons name="add-circle-outline" size={20} color="#10b981" />
+                        <Text style={[styles.addItemButtonText, { color: '#10b981' }]}>Buat DP Beli</Text>
+                      </TouchableOpacity>
+                    )}
+                    {canBuatDpValas && (
+                      <TouchableOpacity
+                        style={styles.addItemButton}
+                        onPress={() => {
+                          if (!currentPreOrder.id_supplier) {
+                            Alert.alert('Validasi', 'Pilih supplier terlebih dahulu');
+                            return;
+                          }
+                          setDpBaruMode('valas');
+                        }}
+                      >
+                        <Ionicons name="add-circle-outline" size={20} color="#10b981" />
+                        <Text style={[styles.addItemButtonText, { color: '#10b981' }]}>Buat DP Valas</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
                 {(currentPreOrder.dp_list || []).length === 0 ? (
                   <Text style={{ fontSize: 12, color: '#6B7280' }}>
                     Belum ada DP Beli / DP Beli Valas yang ditautkan ke Pre Order ini.
@@ -1268,6 +1408,15 @@ export default function PreOrderScreen() {
               />
             </ScrollView>
 
+            {!!currentPreOrder.id && (
+              <TouchableOpacity
+                style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10 }}
+                onPress={() => handleDuplicatePreOrder(currentPreOrder)}
+              >
+                <Ionicons name="copy-outline" size={18} color="#0ea5e9" />
+                <Text style={{ color: '#0ea5e9', fontWeight: '600' }}>Buat PO Baru dari Ini</Text>
+              </TouchableOpacity>
+            )}
             <View style={styles.modalFooter}>
               <TouchableOpacity
                 style={styles.cancelButton}
@@ -1311,6 +1460,14 @@ export default function PreOrderScreen() {
               setCurrentPreOrder({ ...currentPreOrder, dp_list: list });
               setShowDpPicker(false);
             }}
+          />
+          <PreOrderDpBaruModal
+            visible={dpBaruMode !== null}
+            mode={dpBaruMode || 'dpbeli'}
+            idSupplier={currentPreOrder.id_supplier}
+            supplierNama={currentPreOrder.supplier_nama}
+            onClose={() => setDpBaruMode(null)}
+            onCreated={handleDpBaruCreated}
           />
           <SearchBarangModal
             visible={showBarangModal}

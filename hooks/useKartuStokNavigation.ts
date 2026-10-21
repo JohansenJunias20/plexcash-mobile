@@ -93,7 +93,15 @@ export function useKartuStokNavigation() {
           return { label: String(row.id ?? '-'), open: go(() => navigation.navigate('StokOpname')) };
         case 'PRE.ORDER':
           if (!can(a?.transaksi?.pembelian?.preorder)) return null;
-          return { label: String(row.id ?? '-'), open: go(() => navigation.navigate('PreOrder')) };
+          return {
+            label: String(row.id ?? '-'),
+            open: go(() => {
+              // Buka langsung PO yang diklik (bila id-nya diketahui), bukan hanya daftar Pre Order
+              const poId = Number(row.id_induk ?? row.id);
+              if (poId) navigation.navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: poId } });
+              else navigation.navigate('PreOrder');
+            }),
+          };
         default:
           return null;
       }
