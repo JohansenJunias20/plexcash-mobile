@@ -41,6 +41,12 @@ const STATUS_TABS = [
   { label: 'Pengembalian', value: 'PENGEMBALIAN' },
 ];
 
+// Standard by Booking = booking Shopee yang sudah punya nomor pesanan (id_online beda dari kode booking). Sama dengan web.
+const isStandardByBooking = (o: any): boolean =>
+  !!(o?.isBookingOrder && o.booking_sn && o.id_online && String(o.id_online) !== String(o.booking_sn));
+// Tipe yang daftarnya HANYA dari booking marketplace (bukan /get/pesanan-v2/orders).
+const isBookingOnlyType = (t: string) => t === 'kilat' || t === 'standard_booking';
+
 // Helper function to deduplicate orders by id_online and ecommerce_id to prevent duplicate key rendering warnings
 // Samakan flag cetak/scan/packed dari berbagai format respons API V2
 function normalizeOrderFlags(rd: any) {
@@ -121,7 +127,7 @@ export default function PesananV2Screen() {
 
   const [dateStart, setDateStart] = useState(moment().subtract(3, 'months').startOf('day').format('YYYY-MM-DDTHH:mm'));
   const [dateEnd, setDateEnd] = useState(moment().endOf('day').format('YYYY-MM-DDTHH:mm'));
-  const [orderTypeFilter, setOrderTypeFilter] = useState<'semua' | 'standard' | 'kilat'>('semua');
+  const [orderTypeFilter, setOrderTypeFilter] = useState<'semua' | 'standard' | 'standard_booking' | 'kilat'>('semua');
   const [hasPenjualan, setHasPenjualan] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const [kurirFilters, setKurirFilters] = useState<string[]>([]);
   const [filterResep, setFilterResep] = useState(false);
@@ -396,7 +402,8 @@ export default function PesananV2Screen() {
                     })),
                     orderType: 'PENGIRIMAN KILAT',
                 }))
-                .filter(o => filterTab(o) && filterSearch(o) && filterKurir(o) && filterPenjualanSkuPlatform(o));
+                .filter(o => filterTab(o) && filterSearch(o) && filterKurir(o) && filterPenjualanSkuPlatform(o)
+                    && (effectiveOrderType !== 'standard_booking' || isStandardByBooking(o)));
                 
             // Ensure standard booleans for kilat as well using flexible checks
             preFilteredKilat.forEach((o: any) => {
@@ -414,7 +421,7 @@ export default function PesananV2Screen() {
             const startIdx = (effectivePage - 1) * effectivePerPage;
             const paginatedKilat = filteredKilat.slice(startIdx, startIdx + effectivePerPage);
 
-            if (effectiveOrderType === 'kilat') {
+            if (isBookingOnlyType(effectiveOrderType)) {
                 dbOrders = paginatedKilat;
                 newPagination.total_records = filteredKilat.length;
                 newPagination.total_pages = Math.ceil(filteredKilat.length / effectivePerPage) || 1;
@@ -423,6 +430,11 @@ export default function PesananV2Screen() {
                 const standardOrders = dbOrders.filter((o: any) => !o.isBookingOrder && !paginatedKilat.some(k => k.id_online === o.id_online || k.booking_sn === o.booking_sn || k.order_sn === o.id_online));
                 dbOrders = [...paginatedKilat, ...standardOrders];
             }
+        } else if (effectiveOrderType === 'standard_booking') {
+            // Booking belum termuat: jangan tampilkan pesanan DB biasa di bawah label "Standard by Booking"
+            dbOrders = [];
+            newPagination.total_records = 0;
+            newPagination.total_pages = 1;
         }
 
         if (effectivePage === 1) {
@@ -1448,7 +1460,7 @@ export default function PesananV2Screen() {
       {selectedOrders.size > 0 && (
           <View style={styles.selectionBar}>
               <Text style={styles.selectionText}>{selectedOrders.size} Dipilih</Text>
-              {orderTypeFilter !== 'kilat' && selectedOrders.size < (pagination.total_records || 0) && (
+              {!isBookingOnlyType(orderTypeFilter) && selectedOrders.size < (pagination.total_records || 0) && (
                   <TouchableOpacity onPress={handleSelectAllOrders} disabled={selectingAllOrders} style={styles.selectAllOrdersBtn}>
                       {selectingAllOrders ? (
                           <ActivityIndicator size="small" color="#D97706" />

@@ -115,6 +115,7 @@ export default function PesananV2FilterModal({ visible, onClose, state, setters,
                         <View style={styles.rowWrap}>
                             <OptionChip label="Semua Tipe" selected={orderTypeFilter === 'semua'} onPress={() => setOrderTypeFilter('semua')} />
                             <OptionChip label="Standard" selected={orderTypeFilter === 'standard'} onPress={() => setOrderTypeFilter('standard')} />
+                            <OptionChip label="Standard by Booking" selected={orderTypeFilter === 'standard_booking'} onPress={() => setOrderTypeFilter('standard_booking')} />
                             <OptionChip label="Pengiriman Kilat" selected={orderTypeFilter === 'kilat'} onPress={() => setOrderTypeFilter('kilat')} />
                         </View>
 
