@@ -24,6 +24,7 @@ export interface DPBeliItem {
   dp: string | number;
   terpakai: string | number;
   keterangan: string;
+  id_preorder?: number | null; // Pre Order yang tertaut (jika ada)
 }
 
 interface SearchDPBeliModalProps {
@@ -173,6 +174,12 @@ export default function SearchDPBeliModal({
       <View style={styles.itemRow}>
         <Text style={styles.itemLabel}>Kode BA:</Text>
         <Text style={styles.itemValue}>{item.kodeBA}</Text>
+        {!!item.id_preorder && (
+          <>
+            <Text style={styles.itemLabel}>  Pre Order:</Text>
+            <Text style={styles.itemValue}>PO #{item.id_preorder}</Text>
+          </>
+        )}
       </View>
       {!!item.keterangan && (
         <Text style={styles.itemDesc}>{item.keterangan}</Text>

@@ -24,6 +24,7 @@ import SearchSupplierModal, { SupplierItem } from '../../components/pembelian/Se
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import AttachmentUploader, { DriveFile } from '../../components/AttachmentUploader';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../components/EkspedisiPickerModal';
+import PreOrderDpPickerModal, { DPTautan, dpKey, dpLabel, formatRp } from '../../components/PreOrderDpPickerModal';
 
 interface PreOrderItem {
   id_masterbarang: number;
@@ -48,6 +49,10 @@ interface PreOrderData {
   status?: string;
   ekspedisi?: string; // nama ekspedisi digabung koma (dari server)
   ekspedisi_ids?: number[];
+  dp_list?: DPTautan[]; // DP Beli & DP Beli Valas yang tertaut ke PO ini
+  dp_total?: number;
+  dp_terpakai?: number;
+  dp_sisa?: number;
 }
 
 interface FilterState {
@@ -113,6 +118,9 @@ export default function PreOrderScreen() {
   // Master ekspedisi + pemilih (untuk form PO dan filter)
   const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
   const [ekspedisiPicker, setEkspedisiPicker] = useState<'form' | 'filter' | 'bulk' | null>(null);
+
+  // Pemilih DP Beli / DP Beli Valas yang ditautkan ke PO
+  const [showDpPicker, setShowDpPicker] = useState(false);
 
   // Edit massal: hanya field yang dicentang yang dikirim ke server
   const [showBulkEdit, setShowBulkEdit] = useState(false);
@@ -385,12 +393,34 @@ export default function PreOrderScreen() {
   };
 
   const handleSelectSupplier = (supplier: SupplierItem) => {
+    // DP tertaut harus satu supplier dengan PO: ganti supplier = lepas semua tautan DP
+    const gantiSupplier =
+      currentPreOrder.id_supplier !== supplier.id && (currentPreOrder.dp_list || []).length > 0;
     setCurrentPreOrder({
       ...currentPreOrder,
       id_supplier: supplier.id,
       supplier_nama: supplier.nama,
+      ...(currentPreOrder.id_supplier !== supplier.id ? { dp_list: [] } : {}),
     });
     setShowSupplierModal(false);
+    if (gantiSupplier) {
+      Alert.alert('Info', 'Supplier diganti, tautan DP dilepas (DP harus milik supplier yang sama)');
+    }
+  };
+
+  const handleOpenDpPicker = () => {
+    if (!currentPreOrder.id_supplier) {
+      Alert.alert('Validasi', 'Pilih supplier terlebih dahulu');
+      return;
+    }
+    setShowDpPicker(true);
+  };
+
+  const handleRemoveDp = (d: DPTautan) => {
+    setCurrentPreOrder({
+      ...currentPreOrder,
+      dp_list: (currentPreOrder.dp_list || []).filter(x => dpKey(x) !== dpKey(d)),
+    });
   };
 
   const handleSelectBarang = (items: BarangItem[]) => {
@@ -436,7 +466,10 @@ export default function PreOrderScreen() {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(currentPreOrder),
+        body: JSON.stringify({
+          ...currentPreOrder,
+          dp_links: (currentPreOrder.dp_list || []).map(d => ({ source_type: d.source_type, id: d.id })),
+        }),
       });
 
       const data = await response.json();
@@ -498,6 +531,11 @@ export default function PreOrderScreen() {
           ? `Tidak dapat menghapus pre-order yang sudah di-merge ke PO #${preOrder.merged_into_id}`
           : 'Tidak dapat menghapus pre-order yang sudah di-merge'
       );
+      return;
+    }
+
+    if ((preOrder.dp_list || []).length > 0) {
+      Alert.alert('Error', 'Pre-order masih tertaut DP. Buka Edit lalu lepas tautan DP terlebih dahulu.');
       return;
     }
 
@@ -816,6 +854,14 @@ export default function PreOrderScreen() {
             <Ionicons name="cube-outline" size={16} color="#6B7280" />
             <Text style={styles.infoText}>{item.items.length} item(s)</Text>
           </View>
+          {(item.dp_list || []).length > 0 ? (
+            <View style={styles.infoRow}>
+              <Ionicons name="cash-outline" size={16} color="#6B7280" />
+              <Text style={styles.infoText}>
+                DP: {formatRp(item.dp_total || 0)} ({(item.dp_list || []).length} DP)
+              </Text>
+            </View>
+          ) : null}
           {item.merged_into_id ? (
             <View style={styles.infoRow}>
               <Ionicons name="git-merge-outline" size={16} color="#8b5cf6" />
@@ -1111,6 +1157,49 @@ export default function PreOrderScreen() {
                 />
               </View>
 
+              {/* DP Beli / DP Beli Valas tertaut (hanya pencatatan, tidak mengubah saldo DP) */}
+              <View style={styles.formGroup}>
+                <View style={styles.itemsHeader}>
+                  <Text style={styles.formLabel}>
+                    DP Tertaut ({(currentPreOrder.dp_list || []).length})
+                  </Text>
+                  <TouchableOpacity style={styles.addItemButton} onPress={handleOpenDpPicker}>
+                    <Ionicons name="add-circle" size={20} color="#f59e0b" />
+                    <Text style={styles.addItemButtonText}>Tautkan DP</Text>
+                  </TouchableOpacity>
+                </View>
+                {(currentPreOrder.dp_list || []).length === 0 ? (
+                  <Text style={{ fontSize: 12, color: '#6B7280' }}>
+                    Belum ada DP Beli / DP Beli Valas yang ditautkan ke Pre Order ini.
+                  </Text>
+                ) : (
+                  <>
+                    {(currentPreOrder.dp_list || []).map(d => (
+                      <View key={dpKey(d)} style={styles.itemCard}>
+                        <View style={styles.itemCardHeader}>
+                          <Text style={styles.itemName} numberOfLines={1}>
+                            {dpLabel(d)} • {moment(d.tanggal).format('DD/MM/YYYY')}
+                          </Text>
+                          <TouchableOpacity onPress={() => handleRemoveDp(d)} style={styles.itemDeleteButton}>
+                            <Ionicons name="close-circle-outline" size={20} color="#ef4444" />
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={styles.itemSkuMerk}>
+                          {formatRp(d.nilai)} • terpakai {formatRp(d.terpakai)} • sisa {formatRp(d.sisa)}
+                          {d.source_type === 'valas_dp_pembelian' && d.kode_valas
+                            ? ` • ${Number(d.jumlah_valas || 0).toLocaleString('id-ID', { maximumFractionDigits: 4 })} ${d.kode_valas}`
+                            : ''}
+                        </Text>
+                        {d.keterangan ? <Text style={styles.itemSkuMerk} numberOfLines={1}>{d.keterangan}</Text> : null}
+                      </View>
+                    ))}
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#111827', marginTop: 4 }}>
+                      Total DP: {formatRp((currentPreOrder.dp_list || []).reduce((s, d) => s + d.nilai, 0))}
+                    </Text>
+                  </>
+                )}
+              </View>
+
               {/* Items Section */}
               <View style={styles.formGroup}>
                 <View style={styles.itemsHeader}>
@@ -1209,6 +1298,18 @@ export default function PreOrderScreen() {
             onConfirm={ids => {
               setCurrentPreOrder({ ...currentPreOrder, ekspedisi_ids: ids });
               setEkspedisiPicker(null);
+            }}
+          />
+          <PreOrderDpPickerModal
+            visible={showDpPicker}
+            onClose={() => setShowDpPicker(false)}
+            idSupplier={currentPreOrder.id_supplier}
+            idPreorder={currentPreOrder.id || 0}
+            supplierNama={currentPreOrder.supplier_nama}
+            selected={currentPreOrder.dp_list || []}
+            onConfirm={list => {
+              setCurrentPreOrder({ ...currentPreOrder, dp_list: list });
+              setShowDpPicker(false);
             }}
           />
           <SearchBarangModal
