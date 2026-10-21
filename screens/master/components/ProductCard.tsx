@@ -29,7 +29,14 @@ interface IDefaultBarang {
   status_import?: 'waiting' | 'processing' | 'completed' | 'error';
   row_type?: string;
   variantCount?: number;
+  tanggal_dibuat?: string | null; // 'YYYY-MM-DD HH:mm:ss' (WIB), produk dibuat di marketplace
 }
+
+// 'YYYY-MM-DD HH:mm:ss' -> 'DD/MM/YYYY'; null bila kosong/format tak dikenal
+const formatTanggalDibuat = (v?: string | null): string | null => {
+  const m = v ? /^(\d{4})-(\d{2})-(\d{2})/.exec(v) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+};
 
 interface ProductCardProps {
   item: IDefaultBarang;
@@ -176,6 +183,13 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
             <Text style={styles.detailLabel}>Stok:</Text>
             <Text style={styles.detailValue}>{item.stok || 0}</Text>
           </View>
+
+          {formatTanggalDibuat(item.tanggal_dibuat) && (
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Dibuat:</Text>
+              <Text style={styles.detailValue}>{formatTanggalDibuat(item.tanggal_dibuat)}</Text>
+            </View>
+          )}
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(item.harga_jual || 0)}</Text>

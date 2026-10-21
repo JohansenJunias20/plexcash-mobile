@@ -17,7 +17,7 @@ import ApiService from '../../services/api';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import MarketplaceTabs from './components/MarketplaceTabs';
 import ProductList from './components/ProductList';
-import FilterBar, { BindedFilter } from './components/FilterBar';
+import FilterBar, { BindedFilter, ImportSort } from './components/FilterBar';
 import SelectionBar from './components/SelectionBar';
 import BindMassalModal from './components/BindMassalModal';
 import MigrateModal from './components/MigrateModal';
@@ -45,6 +45,7 @@ interface IDefaultBarang {
   status_import?: 'waiting' | 'processing' | 'completed' | 'error';
   row_type?: string;
   variantCount?: number;
+  tanggal_dibuat?: string | null;
 }
 
 interface MarketplaceStatus {
@@ -86,6 +87,7 @@ const ImportBarangScreen: React.FC = () => {
   const [skuFilter, setSkuFilter] = useState('');
   const [nameFilter, setNameFilter] = useState('');
   const [bindedFilter, setBindedFilter] = useState<BindedFilter>('all');
+  const [sortBy, setSortBy] = useState<ImportSort>('nama');
 
   // Modals
   const [showBindModal, setShowBindModal] = useState(false);
@@ -158,7 +160,12 @@ const ImportBarangScreen: React.FC = () => {
 
       // Sort by name so VAR_PARENT items are interleaved with regular items alphabetically
       // (default sort_id causes VAR_PARENT items to appear on page 7+ due to their ID range)
-      params.append('sort', JSON.stringify([{ field: 'nama', sort: 'asc' }]));
+      // 'terbaru'/'terlama' = urut tanggal produk dibuat di marketplace (server menaruh yang tanpa tanggal di bawah).
+      const sortParam =
+        sortBy === 'terbaru' ? { field: 'tanggal_dibuat', sort: 'desc' }
+        : sortBy === 'terlama' ? { field: 'tanggal_dibuat', sort: 'asc' }
+        : { field: 'nama', sort: 'asc' };
+      params.append('sort', JSON.stringify([sortParam]));
 
       const response = await ApiService.get(`/get/import_barang_paged?${params.toString()}`);
       if (!productsGuard.isCurrent(requestId)) return;
@@ -190,7 +197,7 @@ const ImportBarangScreen: React.FC = () => {
         setRefreshing(false);
       }
     }
-  }, [currentMarketplaceIndex, listShop, page, pageSize, buildFilterParam, productsGuard]);
+  }, [currentMarketplaceIndex, listShop, page, pageSize, sortBy, buildFilterParam, productsGuard]);
 
   // Initial load
   useEffect(() => {
@@ -204,7 +211,7 @@ const ImportBarangScreen: React.FC = () => {
     if (currentMarketplaceIndex !== -1) {
       fetchProducts();
     }
-  }, [currentMarketplaceIndex, page, skuFilter, nameFilter, bindedFilter]);
+  }, [currentMarketplaceIndex, page, skuFilter, nameFilter, bindedFilter, sortBy]);
 
   // Poll import progress for marketplaces
   useEffect(() => {
@@ -267,6 +274,11 @@ const ImportBarangScreen: React.FC = () => {
 
   const handleBindedFilterChange = useCallback((value: BindedFilter) => {
     setBindedFilter(value);
+    setPage(1);
+  }, []);
+
+  const handleSortChange = useCallback((value: ImportSort) => {
+    setSortBy(value);
     setPage(1);
   }, []);
 
@@ -453,9 +465,11 @@ const ImportBarangScreen: React.FC = () => {
         skuFilter={skuFilter}
         nameFilter={nameFilter}
         bindedFilter={bindedFilter}
+        sortBy={sortBy}
         onSkuFilterChange={handleSkuFilterChange}
         onNameFilterChange={handleNameFilterChange}
         onBindedFilterChange={handleBindedFilterChange}
+        onSortChange={handleSortChange}
         onClearFilters={handleClearFilters}
       />
 

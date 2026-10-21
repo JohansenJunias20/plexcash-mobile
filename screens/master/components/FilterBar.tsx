@@ -10,6 +10,16 @@ import { Ionicons } from '@expo/vector-icons';
 
 export type BindedFilter = 'all' | 'bound' | 'unbound';
 
+// Urutan daftar produk. 'terbaru'/'terlama' = tanggal produk dibuat di marketplace (Shopee/TikTok/Lazada);
+// produk tanpa tanggal (Tokopedia/Blibli/import lama) selalu di paling bawah (diurus server).
+export type ImportSort = 'nama' | 'terbaru' | 'terlama';
+
+const SORT_OPTIONS: { value: ImportSort; label: string }[] = [
+  { value: 'nama', label: 'Nama' },
+  { value: 'terbaru', label: 'Terbaru' },
+  { value: 'terlama', label: 'Terlama' },
+];
+
 const BINDED_OPTIONS: { value: BindedFilter; label: string }[] = [
   { value: 'all', label: 'Semua' },
   { value: 'bound', label: 'Sudah Bind' },
@@ -20,9 +30,11 @@ interface FilterBarProps {
   skuFilter: string;
   nameFilter: string;
   bindedFilter: BindedFilter;
+  sortBy: ImportSort;
   onSkuFilterChange: (value: string) => void;
   onNameFilterChange: (value: string) => void;
   onBindedFilterChange: (value: BindedFilter) => void;
+  onSortChange: (value: ImportSort) => void;
   onClearFilters: () => void;
 }
 
@@ -30,9 +42,11 @@ const FilterBar: React.FC<FilterBarProps> = ({
   skuFilter,
   nameFilter,
   bindedFilter,
+  sortBy,
   onSkuFilterChange,
   onNameFilterChange,
   onBindedFilterChange,
+  onSortChange,
   onClearFilters,
 }) => {
   const [localSkuFilter, setLocalSkuFilter] = useState(skuFilter);
@@ -115,6 +129,23 @@ const FilterBar: React.FC<FilterBarProps> = ({
               key={opt.value}
               style={[styles.chip, active && styles.chipActive]}
               onPress={() => onBindedFilterChange(opt.value)}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+
+      {/* Urutan */}
+      <View style={styles.chipRow}>
+        <Text style={styles.chipLabel}>Urutkan:</Text>
+        {SORT_OPTIONS.map(opt => {
+          const active = sortBy === opt.value;
+          return (
+            <TouchableOpacity
+              key={opt.value}
+              style={[styles.chip, active && styles.chipActive]}
+              onPress={() => onSortChange(opt.value)}
             >
               <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
             </TouchableOpacity>
