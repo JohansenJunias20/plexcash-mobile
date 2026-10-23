@@ -7,9 +7,11 @@ import ApiService from '../services/api';
 import { useRequestGuard } from '../hooks/useRequestGuard';
 
 interface Billing {
+  state?: 'none' | 'warning' | 'locked';
   blocked: boolean;
   enforced: boolean;
   deadline_at: string | null;
+  hours_left?: number | null;
   days_left: number | null;
   grace_days: number;
   amount_due: number;
@@ -106,12 +108,22 @@ const SubscriptionAlertModal = () => {
   if (!visible) return null;
 
   const deadline = billing?.deadline_at ? moment(billing.deadline_at).format('DD MMM YYYY HH:mm') : null;
+  const remainingText =
+    billing?.hours_left != null && billing.hours_left < 24
+      ? ` (sisa ${billing.hours_left} jam)`
+      : billing?.days_left != null
+        ? ` (sisa ${billing.days_left} hari)`
+        : '';
 
-  const title = blocked ? 'Akses Dikunci' : 'Peringatan Saldo';
-  const message = blocked
-    ? `Batas pembayaran${deadline ? ` (${deadline})` : ''} telah terlewati dan saldo Anda masih negatif. Layar ini terkunci sampai saldo lunas.`
+  const title = blocked
+    ? 'Akun PlexSeller Terkunci'
     : deadline
-      ? `Saldo akun Anda negatif. Anda diberi batas ${billing?.grace_days ?? 5} hari untuk melunasi: paling lambat ${deadline}${billing?.days_left != null ? ` (sisa ${billing.days_left} hari)` : ''}. Jika sampai batas itu saldo belum lunas, layar akan terkunci sampai saldo lunas.`
+      ? 'Peringatan Penutupan Akun'
+      : 'Peringatan Saldo';
+  const message = blocked
+    ? `Batas waktu peringatan${deadline ? ` (${deadline})` : ''} telah terlewati dan saldo Anda masih negatif. Akses menu dan sinkronisasi marketplace dihentikan sementara sampai saldo kembali minimal Rp 0.`
+    : deadline
+      ? `Saldo akun Anda negatif. Harap lunasi tunggakan dalam ${billing?.grace_days ?? 3} hari ke depan paling lambat ${deadline}${remainingText}. Jika melewati batas waktu tersebut, akun akan dikunci dan sinkronisasi otomatis dihentikan.`
       : 'Saldo akun Anda tidak cukup. Langganan Anda dapat ditangguhkan jika saldo tidak mencukupi untuk pembayaran berikutnya.';
 
   return (

@@ -1154,7 +1154,29 @@ class ApiService {
    */
   static async getDatabaseBalances(): Promise<{
     status: boolean;
-    data?: Record<string, { balance: number; history_balance: number; last_checked_at: string | null }>;
+    data?: Record<
+      string,
+      {
+        balance: number;
+        history_balance: number;
+        last_checked_at: string | null;
+        closure?: {
+          id: number;
+          database_name: string;
+          state: 'warning' | 'locked';
+          blocked: boolean;
+          grace_days: number;
+          notified_at: string;
+          deadline_at: string;
+          seconds_left: number;
+          hours_left: number;
+          days_left: number;
+          recipient_emails: string | null;
+          email_sent: boolean;
+          email_error: string | null;
+        } | null;
+      }
+    >;
     reason?: string;
   }> {
     try {
@@ -1163,6 +1185,60 @@ class ApiService {
     } catch (error) {
       console.error('Error fetching database balances:', error);
       return { status: false, reason: 'Failed to fetch database balances' };
+    }
+  }
+
+  /**
+   * Send 3-day closure warning email + in-app notice to selected databases (developer only)
+   */
+  static async sendSubscriptionClosureWarning(
+    databases: string[],
+    graceDays = 3
+  ): Promise<{
+    status: boolean;
+    message?: string;
+    data?: Array<{
+      database_name: string;
+      success: boolean;
+      email_sent: boolean;
+      recipients: string[];
+      deadline_at: string | null;
+      message: string;
+    }>;
+    reason?: string;
+  }> {
+    try {
+      const response = await this.authenticatedRequest('/admin/subscription/closure-warning', {
+        method: 'POST',
+        body: JSON.stringify({ databases, grace_days: graceDays }),
+      });
+      return response;
+    } catch (error) {
+      console.error('API sendSubscriptionClosureWarning Error:', error);
+      return { status: false, reason: (error as Error).message };
+    }
+  }
+
+  /**
+   * Cancel 3-day closure warning or unlock locked databases manually (developer only)
+   */
+  static async unlockSubscriptionClosure(
+    databases: string[]
+  ): Promise<{
+    status: boolean;
+    message?: string;
+    data?: { unlocked: string[]; not_found: string[] };
+    reason?: string;
+  }> {
+    try {
+      const response = await this.authenticatedRequest('/admin/subscription/closure-unlock', {
+        method: 'POST',
+        body: JSON.stringify({ databases }),
+      });
+      return response;
+    } catch (error) {
+      console.error('API unlockSubscriptionClosure Error:', error);
+      return { status: false, reason: (error as Error).message };
     }
   }
 

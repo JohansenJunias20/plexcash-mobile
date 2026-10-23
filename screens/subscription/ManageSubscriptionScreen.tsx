@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
 import ApiService from '../../services/api';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -27,10 +28,27 @@ type FeeType = 'fixed' | 'progressive';
 
 type BalanceValue = number | { offline: number; online: number; total: number };
 
+interface ClosureInfo {
+  id: number;
+  database_name: string;
+  state: 'warning' | 'locked';
+  blocked: boolean;
+  grace_days: number;
+  notified_at: string;
+  deadline_at: string;
+  seconds_left: number;
+  hours_left: number;
+  days_left: number;
+  recipient_emails: string | null;
+  email_sent: boolean;
+  email_error: string | null;
+}
+
 interface BalanceInfo {
   balance: BalanceValue;
   history_balance: BalanceValue;
   last_checked_at: string | null;
+  closure?: ClosureInfo | null;
 }
 
 interface SubscriptionPrice {
@@ -54,6 +72,7 @@ interface DatabaseRow {
   last_checked_at: string | null;
   price: number | null;
   fee_type: FeeType;
+  closure: ClosureInfo | null;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -118,6 +137,25 @@ const FeeBadge: React.FC<{ type: FeeType }> = ({ type }) => (
   </View>
 );
 
+const ClosureStatusBadge: React.FC<{ closure: ClosureInfo | null }> = ({ closure }) => {
+  if (!closure) return null;
+  if (closure.state === 'locked') {
+    return (
+      <View style={[styles.closureBadge, styles.closureBadgeLocked]}>
+        <Ionicons name="lock-closed" size={11} color="#fff" />
+        <Text style={styles.closureBadgeText}>Terkunci</Text>
+      </View>
+    );
+  }
+  const sisa = closure.hours_left < 24 ? `${closure.hours_left}j` : `${closure.days_left}h`;
+  return (
+    <View style={[styles.closureBadge, styles.closureBadgeWarning]}>
+      <Ionicons name="warning" size={11} color="#fff" />
+      <Text style={styles.closureBadgeText}>Akan Dikunci ({sisa})</Text>
+    </View>
+  );
+};
+
 const SyncIndicator: React.FC<{ 
   balance: number | null; 
   historyBalance: number | null;
@@ -172,21 +210,46 @@ const SyncIndicator: React.FC<{
 interface DatabaseCardProps {
   item: DatabaseRow;
   onPress: () => void;
+  selectMode?: boolean;
+  selected?: boolean;
+  onToggleSelect?: () => void;
 }
 
-const DatabaseCard: React.FC<DatabaseCardProps> = ({ item, onPress }) => (
-  <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
+const DatabaseCard: React.FC<DatabaseCardProps> = ({
+  item,
+  onPress,
+  selectMode = false,
+  selected = false,
+  onToggleSelect,
+}) => (
+  <TouchableOpacity
+    style={[styles.card, selected && styles.cardSelected]}
+    onPress={selectMode && onToggleSelect ? onToggleSelect : onPress}
+    activeOpacity={0.75}
+  >
     {/* Card header */}
     <View style={styles.cardHeader}>
       <View style={styles.cardTitleRow}>
-        <View style={styles.cardIconWrap}>
-          <Ionicons name="server" size={18} color="#6366F1" />
-        </View>
+        {selectMode ? (
+          <Ionicons
+            name={selected ? 'checkbox' : 'square-outline'}
+            size={22}
+            color={selected ? '#4F46E5' : '#9CA3AF'}
+            style={{ marginRight: 8 }}
+          />
+        ) : (
+          <View style={styles.cardIconWrap}>
+            <Ionicons name="server" size={18} color="#6366F1" />
+          </View>
+        )}
         <Text style={styles.cardTitle} numberOfLines={1} ellipsizeMode="middle">
           {item.name}
         </Text>
       </View>
-      <FeeBadge type={item.fee_type} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <ClosureStatusBadge closure={item.closure} />
+        <FeeBadge type={item.fee_type} />
+      </View>
     </View>
 
     {/* Balance section */}
@@ -413,6 +476,7 @@ const DetailModal: React.FC<DetailModalProps> = ({
   onClose,
   onSaved,
 }) => {
+  const { begin: beginTiers, isCurrent: isTiersCurrent } = useRequestGuard();
   const [feeType, setFeeType] = useState<FeeType>('fixed');
   const [flatPrice, setFlatPrice] = useState('');
   const [flatPriceRaw, setFlatPriceRaw] = useState(0);
@@ -428,6 +492,7 @@ const DetailModal: React.FC<DetailModalProps> = ({
   const [editHistoryBalanceRaw, setEditHistoryBalanceRaw] = useState(0);
   const [savingBalance, setSavingBalance] = useState(false);
   const [syncingBalance, setSyncingBalance] = useState(false);
+  const [closureBusy, setClosureBusy] = useState(false);
 
   // Load data when opened
   useEffect(() => {
@@ -455,18 +520,87 @@ const DetailModal: React.FC<DetailModalProps> = ({
   }, [visible, database]);
 
   const loadTiers = async (dbName: string) => {
+    const reqId = beginTiers();
     setLoadingTiers(true);
     try {
       const res = await ApiService.getProgressiveRules(dbName);
+      if (!isTiersCurrent(reqId)) return;
       if (res.status && Array.isArray(res.data)) {
         const sorted = [...res.data].sort((a: ProgressiveTier, b: ProgressiveTier) => a.min_orders - b.min_orders);
         setTiers(sorted);
       }
     } catch (e) {
+      if (!isTiersCurrent(reqId)) return;
       console.error('Error loading tiers:', e);
     } finally {
-      setLoadingTiers(false);
+      if (isTiersCurrent(reqId)) setLoadingTiers(false);
     }
+  };
+
+  const handleSendClosureWarning = () => {
+    if (!database || isReadOnly) return;
+    Alert.alert(
+      'Peringatan Penutupan 3 Hari',
+      `Kirim email & notifikasi peringatan penutupan akun ke "${database.name}"?\n\nJika tidak ada pembayaran dalam 3 hari, akun akan terkunci otomatis dan sinkronisasi marketplace dihentikan.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Kirim Peringatan',
+          style: 'destructive',
+          onPress: async () => {
+            setClosureBusy(true);
+            try {
+              const res = await ApiService.sendSubscriptionClosureWarning([database.name], 3);
+              if (res.status) {
+                const item = Array.isArray(res.data) ? res.data[0] : null;
+                Alert.alert(
+                  item?.success === false ? 'Info' : 'Berhasil',
+                  item?.message || res.message || 'Peringatan penutupan 3 hari berhasil dikirim.'
+                );
+                onSaved();
+              } else {
+                Alert.alert('Gagal', res.reason || res.message || 'Gagal mengirim peringatan.');
+              }
+            } catch (e) {
+              Alert.alert('Error', 'Terjadi kesalahan saat mengirim peringatan.');
+            } finally {
+              setClosureBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleUnlockClosure = () => {
+    if (!database || isReadOnly || !database.closure) return;
+    const label = database.closure.state === 'locked' ? 'Buka Kunci Akun' : 'Batalkan Peringatan';
+    Alert.alert(
+      label,
+      `Yakin ingin membatalkan status penutupan/kunci pada "${database.name}"?`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya, Lanjutkan',
+          onPress: async () => {
+            setClosureBusy(true);
+            try {
+              const res = await ApiService.unlockSubscriptionClosure([database.name]);
+              if (res.status) {
+                Alert.alert('Berhasil', res.message || 'Status penutupan/kunci berhasil dibatalkan.');
+                onSaved();
+              } else {
+                Alert.alert('Gagal', res.reason || res.message || 'Gagal membuka kunci.');
+              }
+            } catch (e) {
+              Alert.alert('Error', 'Terjadi kesalahan saat membuka kunci.');
+            } finally {
+              setClosureBusy(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleSyncBalance = async () => {
@@ -704,6 +838,82 @@ const DetailModal: React.FC<DetailModalProps> = ({
               </View>
             </View>
 
+            {/* Account closure / lock section */}
+            <View style={styles.modalSection}>
+              <View style={styles.sectionLabelRow}>
+                <Text style={styles.sectionLabel}>STATUS AKUN & PENUTUPAN</Text>
+                {database.closure ? (
+                  <ClosureStatusBadge closure={database.closure} />
+                ) : (
+                  <View style={[styles.closureBadge, styles.closureBadgeActive]}>
+                    <Ionicons name="checkmark-circle" size={11} color="#065F46" />
+                    <Text style={[styles.closureBadgeText, { color: '#065F46' }]}>Aktif</Text>
+                  </View>
+                )}
+              </View>
+
+              {database.closure ? (
+                <View style={styles.closureDetailBox}>
+                  <Text style={styles.closureDetailText}>
+                    {database.closure.state === 'locked'
+                      ? 'Akun sudah terkunci & sinkronisasi marketplace dihentikan.'
+                      : `Akun dalam masa peringatan 3 hari (sisa ${
+                          database.closure.hours_left < 24
+                            ? `${database.closure.hours_left} jam`
+                            : `${database.closure.days_left} hari`
+                        }).`}
+                  </Text>
+                  <Text style={styles.closureDetailSub}>
+                    Batas waktu: {formatDate(database.closure.deadline_at)}
+                  </Text>
+                  <Text style={styles.closureDetailSub}>
+                    Email peringatan: {database.closure.email_sent ? 'Terkirim' : 'Gagal / Belum'}
+                    {database.closure.recipient_emails ? ` (${database.closure.recipient_emails})` : ''}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.closureDetailSub}>
+                  Tidak ada peringatan penutupan aktif pada akun ini.
+                </Text>
+              )}
+
+              {!isReadOnly && (
+                <View style={styles.closureActionsRow}>
+                  {(database.balance ?? 0) < 0 && (
+                    <TouchableOpacity
+                      style={[styles.btnWarnAction, closureBusy && { opacity: 0.65 }]}
+                      onPress={handleSendClosureWarning}
+                      disabled={closureBusy}
+                    >
+                      {closureBusy ? (
+                        <ActivityIndicator size="small" color="#fff" />
+                      ) : (
+                        <>
+                          <Ionicons name="mail" size={15} color="#fff" />
+                          <Text style={styles.btnWarnActionText}>
+                            {database.closure ? 'Kirim Ulang Peringatan 3 Hari' : 'Peringatan Penutupan 3 Hari'}
+                          </Text>
+                        </>
+                      )}
+                    </TouchableOpacity>
+                  )}
+
+                  {database.closure && (
+                    <TouchableOpacity
+                      style={[styles.btnUnlockAction, closureBusy && { opacity: 0.65 }]}
+                      onPress={handleUnlockClosure}
+                      disabled={closureBusy}
+                    >
+                      <Ionicons name="lock-open" size={15} color="#059669" />
+                      <Text style={styles.btnUnlockActionText}>
+                        {database.closure.state === 'locked' ? 'Buka Kunci Akun' : 'Batalkan Peringatan'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+
             {/* Fee type toggle */}
             <View style={styles.modalSection}>
               <Text style={styles.sectionLabel}>TIPE BIAYA</Text>
@@ -848,6 +1058,7 @@ const ManageSubscriptionScreen: React.FC = () => {
   const { user } = useAuth();
   const userEmail = (user as any)?.email ?? '';
   const isDeveloper = DEVELOPER_EMAILS.includes(userEmail);
+  const { begin: beginFetch, isCurrent: isFetchCurrent } = useRequestGuard();
 
   const [databases, setDatabases] = useState<string[]>([]);
   const [balances, setBalances] = useState<Record<string, BalanceInfo>>({});
@@ -855,11 +1066,18 @@ const ManageSubscriptionScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'negative' | 'warning' | 'locked'>('all');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedNames, setSelectedNames] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [selectedDb, setSelectedDb] = useState<DatabaseRow | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchAll = useCallback(async () => {
+  const fetchAll = useCallback(async (opts?: { isInitial?: boolean; isRefresh?: boolean }) => {
+    const reqId = beginFetch();
+    if (opts?.isInitial) setLoading(true);
+    if (opts?.isRefresh) setRefreshing(true);
     setError(null);
     try {
       const [dbRes, balRes, priceRes] = await Promise.all([
@@ -867,6 +1085,7 @@ const ManageSubscriptionScreen: React.FC = () => {
         ApiService.getDatabaseBalances(),
         ApiService.getSubscriptionPrices(),
       ]);
+      if (!isFetchCurrent(reqId)) return;
 
       if (dbRes.status && Array.isArray(dbRes.data)) {
         const validDbs = dbRes.data.map((d: any) => {
@@ -885,23 +1104,22 @@ const ManageSubscriptionScreen: React.FC = () => {
         setPrices(priceRes.data);
       }
     } catch (e) {
+      if (!isFetchCurrent(reqId)) return;
       setError('Gagal memuat data. Periksa koneksi dan coba lagi.');
+    } finally {
+      if (isFetchCurrent(reqId)) {
+        if (opts?.isInitial) setLoading(false);
+        if (opts?.isRefresh) setRefreshing(false);
+      }
     }
-  }, []);
+  }, [beginFetch, isFetchCurrent]);
 
   useEffect(() => {
-    const init = async () => {
-      setLoading(true);
-      await fetchAll();
-      setLoading(false);
-    };
-    init();
+    fetchAll({ isInitial: true });
   }, [fetchAll]);
 
   const handleRefresh = async () => {
-    setRefreshing(true);
-    await fetchAll();
-    setRefreshing(false);
+    await fetchAll({ isRefresh: true });
   };
 
   // Merge into unified rows
@@ -916,17 +1134,133 @@ const ManageSubscriptionScreen: React.FC = () => {
         last_checked_at: bal?.last_checked_at ?? null,
         price: priceInfo?.price ?? null,
         fee_type: priceInfo?.fee_type ?? 'fixed',
+        closure: bal?.closure ?? null,
       };
     });
   }, [databases, balances, prices]);
 
-  const filteredRows = useMemo(
-    () =>
-      search.trim()
-        ? rows.filter(r => r.name.toLowerCase().includes(search.toLowerCase().trim()))
-        : rows,
-    [rows, search]
+  const filterCounts = useMemo(() => {
+    let negative = 0;
+    let warning = 0;
+    let locked = 0;
+    for (const r of rows) {
+      if ((r.balance ?? 0) < 0) negative++;
+      if (r.closure?.state === 'warning') warning++;
+      if (r.closure?.state === 'locked') locked++;
+    }
+    return { all: rows.length, negative, warning, locked };
+  }, [rows]);
+
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter(r => {
+      if (q && !r.name.toLowerCase().includes(q)) return false;
+      if (statusFilter === 'negative') return (r.balance ?? 0) < 0;
+      if (statusFilter === 'warning') return r.closure?.state === 'warning';
+      if (statusFilter === 'locked') return r.closure?.state === 'locked';
+      return true;
+    });
+  }, [rows, search, statusFilter]);
+
+  const selectedSet = useMemo(() => new Set(selectedNames), [selectedNames]);
+
+  const toggleSelectName = useCallback((name: string) => {
+    setSelectedNames(prev =>
+      prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]
+    );
+  }, []);
+
+  const selectedRows = useMemo(
+    () => rows.filter(r => selectedSet.has(r.name)),
+    [rows, selectedSet]
   );
+
+  const warnableSelectedNames = useMemo(
+    () => selectedRows.filter(r => (r.balance ?? 0) < 0).map(r => r.name),
+    [selectedRows]
+  );
+
+  const unlockableSelectedNames = useMemo(
+    () => selectedRows.filter(r => Boolean(r.closure)).map(r => r.name),
+    [selectedRows]
+  );
+
+  const handleBulkSendWarning = () => {
+    if (!isDeveloper || warnableSelectedNames.length === 0) {
+      Alert.alert('Info', 'Pilih minimal 1 database bersaldo negatif untuk dikirim peringatan.');
+      return;
+    }
+    Alert.alert(
+      'Peringatan Penutupan 3 Hari',
+      `Kirim email & notifikasi peringatan penutupan akun ke ${warnableSelectedNames.length} database bersaldo negatif?\n\nJika tidak ada pembayaran dalam 3 hari, akun akan terkunci otomatis dan sinkronisasi dihentikan.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Kirim Peringatan',
+          style: 'destructive',
+          onPress: async () => {
+            setBulkBusy(true);
+            try {
+              const res = await ApiService.sendSubscriptionClosureWarning(warnableSelectedNames, 3);
+              if (res.status) {
+                const items = Array.isArray(res.data) ? res.data : [];
+                const okCount = items.filter(i => i.success).length;
+                const emailCount = items.filter(i => i.email_sent).length;
+                Alert.alert(
+                  'Selesai',
+                  `Peringatan aktif untuk ${okCount}/${warnableSelectedNames.length} akun (email terkirim: ${emailCount}).`
+                );
+                setSelectedNames([]);
+                setSelectMode(false);
+                await fetchAll();
+              } else {
+                Alert.alert('Gagal', res.reason || res.message || 'Gagal mengirim peringatan.');
+              }
+            } catch (e) {
+              Alert.alert('Error', 'Terjadi kesalahan jaringan saat mengirim peringatan.');
+            } finally {
+              setBulkBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleBulkUnlock = () => {
+    if (!isDeveloper || unlockableSelectedNames.length === 0) {
+      Alert.alert('Info', 'Pilih database yang memiliki status Akan Dikunci atau Terkunci.');
+      return;
+    }
+    Alert.alert(
+      'Batal / Buka Kunci Akun',
+      `Batalkan peringatan / buka kunci untuk ${unlockableSelectedNames.length} akun terpilih?`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya, Buka Kunci',
+          onPress: async () => {
+            setBulkBusy(true);
+            try {
+              const res = await ApiService.unlockSubscriptionClosure(unlockableSelectedNames);
+              if (res.status) {
+                Alert.alert('Berhasil', res.message || `${unlockableSelectedNames.length} akun berhasil dibuka.`);
+                setSelectedNames([]);
+                setSelectMode(false);
+                await fetchAll();
+              } else {
+                Alert.alert('Gagal', res.reason || res.message || 'Gagal membuka kunci.');
+              }
+            } catch (e) {
+              Alert.alert('Error', 'Terjadi kesalahan jaringan saat membuka kunci.');
+            } finally {
+              setBulkBusy(false);
+            }
+          },
+        },
+      ]
+    );
+  };
 
   const handleCardPress = (item: DatabaseRow) => {
     setSelectedDb(item);
@@ -934,21 +1268,25 @@ const ManageSubscriptionScreen: React.FC = () => {
   };
 
   const handleModalSaved = async () => {
-    // Refresh prices silently
+    // Refresh prices & balances silently with request guard
+    const reqId = beginFetch();
     try {
       const [balRes, priceRes] = await Promise.all([
         ApiService.getDatabaseBalances(),
         ApiService.getSubscriptionPrices(),
       ]);
+      if (!isFetchCurrent(reqId)) return;
       if (balRes.status && balRes.data) setBalances(balRes.data);
       if (priceRes.status && Array.isArray(priceRes.data)) setPrices(priceRes.data);
 
       // Update selectedDb
       if (selectedDb) {
-        const newPriceInfo = (priceRes.data as SubscriptionPrice[]).find(
-          p => p.database_name === selectedDb.name
-        );
-        const newBal = (balRes.data as Record<string, BalanceInfo>)[selectedDb.name];
+        const newPriceInfo = Array.isArray(priceRes.data)
+          ? (priceRes.data as SubscriptionPrice[]).find(p => p.database_name === selectedDb.name)
+          : undefined;
+        const newBal = balRes.data
+          ? (balRes.data as Record<string, BalanceInfo>)[selectedDb.name]
+          : undefined;
         setSelectedDb(prev =>
           prev
             ? {
@@ -958,6 +1296,7 @@ const ManageSubscriptionScreen: React.FC = () => {
                 balance: newBal ? getBalanceTotal(newBal.balance) : prev.balance,
                 history_balance: newBal ? getBalanceTotal(newBal.history_balance) : prev.history_balance,
                 last_checked_at: newBal?.last_checked_at ?? prev.last_checked_at,
+                closure: newBal ? (newBal.closure ?? null) : prev.closure,
               }
             : prev
         );
@@ -992,14 +1331,34 @@ const ManageSubscriptionScreen: React.FC = () => {
       <View style={styles.screenHeader}>
         <View>
           <Text style={styles.screenTitle}>Kelola Langganan</Text>
-          <Text style={styles.screenSubtitle}>{filteredRows.length} database terdaftar</Text>
+          <Text style={styles.screenSubtitle}>{filteredRows.length} database ditampilkan</Text>
         </View>
-        {isDeveloper && (
-          <View style={styles.devBadge}>
-            <Ionicons name="shield-checkmark" size={14} color="#A5F3FC" />
-            <Text style={styles.devBadgeText}>Developer</Text>
-          </View>
-        )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {isDeveloper && (
+            <TouchableOpacity
+              style={[styles.selectModeBtn, selectMode && styles.selectModeBtnActive]}
+              onPress={() => {
+                setSelectMode(prev => {
+                  if (prev) setSelectedNames([]);
+                  return !prev;
+                });
+              }}
+            >
+              <Ionicons
+                name={selectMode ? 'close' : 'checkbox-outline'}
+                size={14}
+                color="#fff"
+              />
+              <Text style={styles.selectModeBtnText}>{selectMode ? 'Batal' : 'Pilih'}</Text>
+            </TouchableOpacity>
+          )}
+          {isDeveloper && (
+            <View style={styles.devBadge}>
+              <Ionicons name="shield-checkmark" size={14} color="#A5F3FC" />
+              <Text style={styles.devBadgeText}>Dev</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* Search Bar */}
@@ -1022,6 +1381,50 @@ const ManageSubscriptionScreen: React.FC = () => {
         )}
       </View>
 
+      {/* Status Filter Chips */}
+      <View style={styles.filterChipsWrap}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipsRow}>
+          {[
+            { key: 'all' as const, label: `Semua (${filterCounts.all})` },
+            { key: 'negative' as const, label: `Saldo Negatif (${filterCounts.negative})` },
+            { key: 'warning' as const, label: `Akan Dikunci (${filterCounts.warning})` },
+            { key: 'locked' as const, label: `Terkunci (${filterCounts.locked})` },
+          ].map(chip => {
+            const active = statusFilter === chip.key;
+            return (
+              <TouchableOpacity
+                key={chip.key}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => setStatusFilter(chip.key)}
+              >
+                <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                  {chip.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Multi-select helper bar */}
+      {isDeveloper && selectMode && (
+        <View style={styles.selectionSubBar}>
+          <Text style={styles.selectionSubText}>{selectedNames.length} database dipilih</Text>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <TouchableOpacity
+              onPress={() => setSelectedNames(filteredRows.map(r => r.name))}
+            >
+              <Text style={styles.selectionLinkText}>Pilih Semua ({filteredRows.length})</Text>
+            </TouchableOpacity>
+            {selectedNames.length > 0 && (
+              <TouchableOpacity onPress={() => setSelectedNames([])}>
+                <Text style={[styles.selectionLinkText, { color: '#DC2626' }]}>Reset</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      )}
+
       {/* Error state */}
       {error && (
         <View style={styles.errorBanner}>
@@ -1038,9 +1441,18 @@ const ManageSubscriptionScreen: React.FC = () => {
         data={filteredRows}
         keyExtractor={item => item.name}
         renderItem={({ item }) => (
-          <DatabaseCard item={item} onPress={() => handleCardPress(item)} />
+          <DatabaseCard
+            item={item}
+            onPress={() => handleCardPress(item)}
+            selectMode={isDeveloper && selectMode}
+            selected={selectedSet.has(item.name)}
+            onToggleSelect={() => toggleSelectName(item.name)}
+          />
         )}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          isDeveloper && selectMode && selectedNames.length > 0 && { paddingBottom: 96 },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -1054,16 +1466,54 @@ const ManageSubscriptionScreen: React.FC = () => {
           <View style={styles.emptyState}>
             <Ionicons name="server-outline" size={48} color="#D1D5DB" />
             <Text style={styles.emptyTitle}>
-              {search ? 'Tidak ditemukan' : 'Tidak ada database'}
+              {search || statusFilter !== 'all' ? 'Tidak ditemukan' : 'Tidak ada database'}
             </Text>
             <Text style={styles.emptySubtitle}>
               {search
                 ? `Tidak ada database yang cocok dengan "${search}"`
-                : 'Belum ada database yang terdaftar'}
+                : 'Tidak ada database pada filter ini'}
             </Text>
           </View>
         }
       />
+
+      {/* Bulk Action Bar for Developer */}
+      {isDeveloper && selectMode && selectedNames.length > 0 && (
+        <View style={styles.bulkActionBar}>
+          <TouchableOpacity
+            style={[
+              styles.bulkWarnBtn,
+              (warnableSelectedNames.length === 0 || bulkBusy) && { opacity: 0.5 },
+            ]}
+            onPress={handleBulkSendWarning}
+            disabled={warnableSelectedNames.length === 0 || bulkBusy}
+          >
+            {bulkBusy ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <>
+                <Ionicons name="mail" size={16} color="#fff" />
+                <Text style={styles.bulkWarnBtnText}>
+                  Peringatan 3 Hari ({warnableSelectedNames.length})
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
+
+          {unlockableSelectedNames.length > 0 && (
+            <TouchableOpacity
+              style={[styles.bulkUnlockBtn, bulkBusy && { opacity: 0.5 }]}
+              onPress={handleBulkUnlock}
+              disabled={bulkBusy}
+            >
+              <Ionicons name="lock-open" size={16} color="#059669" />
+              <Text style={styles.bulkUnlockBtnText}>
+                Buka ({unlockableSelectedNames.length})
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* Detail Modal */}
       <DetailModal
@@ -1646,6 +2096,201 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#fff',
+  },
+
+  // ── Closure Status & Multi-Select
+  cardSelected: {
+    borderWidth: 2,
+    borderColor: '#4F46E5',
+    backgroundColor: '#F5F3FF',
+  },
+  closureBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 20,
+  },
+  closureBadgeWarning: {
+    backgroundColor: '#D97706',
+  },
+  closureBadgeLocked: {
+    backgroundColor: '#DC2626',
+  },
+  closureBadgeActive: {
+    backgroundColor: '#D1FAE5',
+  },
+  closureBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  closureDetailBox: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 10,
+    padding: 12,
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    gap: 4,
+  },
+  closureDetailText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#991B1B',
+  },
+  closureDetailSub: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 4,
+  },
+  closureActionsRow: {
+    marginTop: 12,
+    gap: 8,
+  },
+  btnWarnAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#DC2626',
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+  },
+  btnWarnActionText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  btnUnlockAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+  },
+  btnUnlockActionText: {
+    color: '#059669',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  selectModeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 18,
+  },
+  selectModeBtnActive: {
+    backgroundColor: '#DC2626',
+  },
+  selectModeBtnText: {
+    fontSize: 12,
+    color: '#fff',
+    fontWeight: '700',
+  },
+  filterChipsWrap: {
+    paddingBottom: 8,
+  },
+  filterChipsRow: {
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  filterChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: '#fff',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  filterChipActive: {
+    backgroundColor: '#4F46E5',
+    borderColor: '#4F46E5',
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4B5563',
+  },
+  filterChipTextActive: {
+    color: '#fff',
+  },
+  selectionSubBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 12,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#EEF2FF',
+    borderRadius: 10,
+  },
+  selectionSubText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#3730A3',
+  },
+  selectionLinkText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#4F46E5',
+  },
+  bulkActionBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 16,
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: '#1F2937',
+    padding: 10,
+    borderRadius: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  bulkWarnBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#DC2626',
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  bulkWarnBtnText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  bulkUnlockBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  bulkUnlockBtnText: {
+    color: '#059669',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
 
