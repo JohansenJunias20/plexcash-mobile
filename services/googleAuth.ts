@@ -158,13 +158,10 @@ class GoogleAuthService {
           );
         }
 
-        // Try to parse JSON error
-        try {
-          const errorData = await initResponse.json();
-          throw new Error(errorData.error || 'Failed to initialize authentication');
-        } catch (parseError) {
-          throw new Error(`Backend error (${initResponse.status}): Failed to initialize authentication`);
-        }
+        const errorData = await initResponse.json().catch(() => null);
+        throw new Error(
+          errorData?.error || `Backend error (${initResponse.status}): Failed to initialize authentication`
+        );
       }
 
       const { sessionId, csrfToken } = await initResponse.json();
@@ -342,11 +339,21 @@ class GoogleAuthService {
       const error = url.searchParams.get('error');
 
       if (error) {
+        if (error === 'access_denied') {
+          return {
+            success: false as const,
+            cancelled: true as const
+          };
+        }
         logError('Authentication error from redirect', {
           context: 'GOOGLE-AUTH',
           data: { error }
         });
-        throw new Error(`Authentication error: ${error}`);
+        const trimmedError = error.trim();
+        const displayError = /^[a-z0-9_.-]+$/i.test(trimmedError)
+          ? `Authentication error: ${trimmedError}`
+          : trimmedError;
+        throw new Error(displayError);
       }
 
       if (!returnedSessionId) {
@@ -380,13 +387,12 @@ class GoogleAuthService {
           throw new Error('Backend OAuth routes not registered. See MOBILE_OAUTH_README.md');
         }
 
-        // Try to parse JSON error
-        try {
-          const errorData = await verifyResponse.json();
-          throw new Error(errorData.error || 'Failed to verify session');
-        } catch (parseError) {
-          throw new Error(`Backend error (${verifyResponse.status}): Failed to verify session`);
-        }
+        const errorData = await verifyResponse.json().catch(() => null);
+        throw new Error(
+          errorData?.error ||
+            errorData?.reason ||
+            `Backend error (${verifyResponse.status}): Failed to verify session`
+        );
       }
 
       const { token: customToken, email } = await verifyResponse.json();
@@ -414,8 +420,25 @@ class GoogleAuthService {
       const loginResponse = await ApiService.exchangeFirebaseToken(idToken);
 
       if (!loginResponse.status) {
-        logError('Backend authentication failed', { context: 'GOOGLE-AUTH' });
-        throw new Error('Backend authentication failed');
+        const backendReason =
+          loginResponse.reason ||
+          loginResponse.message ||
+          loginResponse.error ||
+          'Backend authentication failed';
+        logError('Backend authentication failed', {
+          context: 'GOOGLE-AUTH',
+          data: { reason: backendReason }
+        });
+        try {
+          await auth.signOut();
+        } catch (e) {
+          // Ignore signOut error
+        }
+        return {
+          success: false as const,
+          error: backendReason,
+          handledByAuthContext: true as const
+        };
       }
 
       logGoogleAuth('✅ Backend authentication successful!');

@@ -86,7 +86,10 @@ const LoginScreen = (): React.JSX.Element => {
 
   const handleAppleLogin = async () => {
     setIsLoading(true);
+    setInlineError(null);
+    clearAuthError();
     try {
+      await ApiService.clearDeviceAuth();
       console.log('Starting Apple Sign-In...');
 
       const result = await AppleAuthService.signInWithApple();
@@ -123,6 +126,7 @@ const LoginScreen = (): React.JSX.Element => {
 
     setIsLoading(true);
     setInlineError(null);
+    clearAuthError();
     try {
       // Layar login hanya tampil saat user belum terautentikasi, jadi sisa token/authMethod dari sesi
       // sebelumnya sudah basi. Kalau dibiarkan, AuthContext menganggap "sesi masih ada" saat backend
@@ -142,7 +146,10 @@ const LoginScreen = (): React.JSX.Element => {
 
   const handleGoogleLogin = async () => {
     setIsLoading(true);
+    setInlineError(null);
+    clearAuthError();
     try {
+      await ApiService.clearDeviceAuth();
       console.log('Starting Google Sign-In...');
 
       const result = await GoogleAuthService.signInWithGoogle();
@@ -172,17 +179,22 @@ const LoginScreen = (): React.JSX.Element => {
       } else if (result.needsConfiguration) {
         Alert.alert('Configuration Required', result.error || 'Google Sign-In needs to be configured', [{ text: 'OK' }]);
       } else {
-        // Check if it's an OAuth policy error
-        const errorMsg = result.error || '';
-        if (errorMsg.toLowerCase().includes('oauth') || errorMsg.toLowerCase().includes('policy') || errorMsg.toLowerCase().includes('blocked')) {
-          Alert.alert(
-            'Google OAuth Configuration Required',
-            'This error occurs because the redirect URI is not configured in Google Cloud Console.\n\n' +
-            'Check the console logs for the redirect URI and follow the instructions in FIX_GOOGLE_OAUTH_ERROR.md',
-            [{ text: 'OK' }]
-          );
-        } else {
-          Alert.alert('Authentication Failed', result.error || 'Google Sign-In failed', [{ text: 'OK' }]);
+        const errorMsg = result.error || 'Google Sign-In failed';
+        setInlineError(errorMsg);
+        if (!('handledByAuthContext' in result && result.handledByAuthContext)) {
+          const lowerError = errorMsg.toLowerCase();
+          if (lowerError.includes('oauth') || lowerError.includes('policy') || lowerError.includes('blocked')) {
+            Alert.alert(
+              'Google OAuth Configuration Required',
+              'This error occurs because the redirect URI is not configured in Google Cloud Console.\n\n' +
+              'Check the console logs for the redirect URI and follow the instructions in FIX_GOOGLE_OAUTH_ERROR.md',
+              [{ text: 'OK' }]
+            );
+          } else {
+            setTimeout(() => {
+              Alert.alert('Login Gagal', errorMsg, [{ text: 'OK' }]);
+            }, 300);
+          }
         }
       }
     } catch (error: any) {
@@ -283,7 +295,15 @@ const LoginScreen = (): React.JSX.Element => {
 
             {/* Login Options Section */}
             <View style={styles.loginFormContainer}>
-              <Text style={styles.loginTitle}>Choose Login Method</Text>
+              <Text style={[styles.loginTitle, Platform.OS === 'ios' && styles.loginTitleIos]}>Choose Login Method</Text>
+              {Platform.OS === 'ios' && (
+                <View style={styles.existingCustomerNotice}>
+                  <Ionicons name="information-circle-outline" size={18} color="#92400E" style={styles.existingCustomerIcon} />
+                  <Text style={styles.existingCustomerText}>
+                    Aplikasi ini hanya untuk pelanggan yang sudah punya akun.
+                  </Text>
+                </View>
+              )}
 
               {isLoading ? (
                 <View style={styles.loadingContainer}>
@@ -553,6 +573,31 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#1F2937',
     marginBottom: 32
+  },
+  loginTitleIos: {
+    marginBottom: 12,
+  },
+  existingCustomerNotice: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 20,
+  },
+  existingCustomerIcon: {
+    marginRight: 8,
+  },
+  existingCustomerText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#92400E',
+    fontWeight: '500',
   },
   loadingContainer: {
     alignItems: 'center',
