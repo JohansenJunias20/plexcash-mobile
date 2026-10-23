@@ -1144,34 +1144,69 @@ export default function ReturOnlineScreen() {
   };
 
   // ---------- Daftar Barang (pesanan terpilih) & Export PDF ----------
+  const formatItemVarian = (it: any): string => {
+    if (!it || typeof it !== 'object') return '';
+    const parts = [it.nama_variasi, it.nama_variasi2]
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join(' / ');
+    const raw = it.varian ?? it.varian_name ?? it.model_name ?? it.sku_name ?? it.variation;
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      return Object.values(raw)
+        .map((v) => String(v ?? '').trim())
+        .filter(Boolean)
+        .join(' / ');
+    }
+    return String(raw ?? '').trim();
+  };
+
   const handleOpenDaftarBarang = (rows: any[]) => {
     const selected = rows.filter((r) => selectedRowIds.has(rowKey(r)));
     if (selected.length === 0) {
       Alert.alert('Peringatan', 'Silakan centang/pilih minimal 1 pesanan untuk melihat daftar barang.');
       return;
     }
-    const itemMap = new Map<string, { sku: string; nama: string; qty: number; orders: string[]; totalRp: number }>();
+    const itemMap = new Map<
+      string,
+      { sku: string; nama: string; varians: string[]; qty: number; orders: string[]; totalRp: number }
+    >();
     selected.forEach((row: any) => {
       const noOrder = row.id_online || row.invoice || row.nomor_resi || row.id_retur || '-';
       const items =
         Array.isArray(row.items) && row.items.length > 0
           ? row.items
-          : [{ nama: row.nama_barang || 'Barang', sku: row.sku || '-', qty: getRowQty(row), price: row.total || 0 }];
+          : [{ nama: row.nama_barang || 'Barang', sku: row.sku || '-', varian: row.varian || '', qty: getRowQty(row), price: row.total || 0 }];
       items.forEach((it: any) => {
-        const skuKey = String(it.sku || it.item_sku || it.nama || it.name || 'BARANG_LAIN').trim().toUpperCase();
-        const nama = it.nama || it.name || it.product_name || row.nama_barang || 'Barang';
+        const rawSku = String(it.sku || it.item_sku || '').trim();
+        const hasValidSku = Boolean(rawSku && rawSku !== '-');
+        const nama = String(it.nama || it.name || it.product_name || row.nama_barang || 'Barang').trim() || 'Barang';
+        const itemVarian = formatItemVarian(it);
         const qty = Number(it.qty) || 1;
         const price = Number(it.price) || 0;
-        if (!itemMap.has(skuKey)) {
-          itemMap.set(skuKey, { sku: it.sku || it.item_sku || '-', nama, qty: 0, orders: [], totalRp: 0 });
+        const groupKey = hasValidSku
+          ? `SKU::${rawSku.toUpperCase()}`
+          : `NOSKU::${String(it.child_id || it.id_online || it.item_id_online || nama).trim().toUpperCase()}::${itemVarian.toUpperCase()}`;
+
+        if (!itemMap.has(groupKey)) {
+          itemMap.set(groupKey, { sku: hasValidSku ? rawSku : '-', nama, varians: [], qty: 0, orders: [], totalRp: 0 });
         }
-        const existing = itemMap.get(skuKey)!;
+        const existing = itemMap.get(groupKey)!;
         existing.qty += qty;
         existing.totalRp += price * qty;
+        if (itemVarian && !existing.varians.includes(itemVarian)) existing.varians.push(itemVarian);
         if (!existing.orders.includes(noOrder)) existing.orders.push(noOrder);
       });
     });
-    setDaftarBarangGrouped(Array.from(itemMap.values()));
+    setDaftarBarangGrouped(
+      Array.from(itemMap.values()).map((entry) => ({
+        sku: entry.sku,
+        nama: entry.nama,
+        varian: entry.varians.join(', '),
+        qty: entry.qty,
+        orders: entry.orders,
+        totalRp: entry.totalRp,
+      }))
+    );
     setDaftarBarangOpen(true);
   };
 
@@ -2568,6 +2603,7 @@ export default function ReturOnlineScreen() {
                         {idx + 1}. {it.nama}
                       </Text>
                       <Text style={styles.itemDetailSKU}>SKU: {it.sku}</Text>
+                      <Text style={styles.itemDetailSKU}>Varian: {it.varian || '-'}</Text>
                     </View>
                     <View style={styles.itemDetailRow}>
                       <View>
@@ -2923,6 +2959,7 @@ export default function ReturOnlineScreen() {
                       <View style={styles.itemDetailHeader}>
                         <Text style={styles.itemDetailName}>{item.name_mb || item.nama || 'Produk'}</Text>
                         <Text style={styles.itemDetailSKU}>SKU: {item.sku_mb || item.sku || '-'}</Text>
+                        <Text style={styles.itemDetailSKU}>Varian: {formatItemVarian(item) || '-'}</Text>
                       </View>
 
                       <View style={styles.itemDetailRow}>
