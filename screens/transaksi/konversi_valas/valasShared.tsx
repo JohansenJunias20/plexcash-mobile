@@ -51,6 +51,28 @@ export interface DpHistory {
   jumlah_valas: number;
   hpp_saat_transaksi: number;
   total_idr: number;
+  terpakai?: number;
+  diretur_valas?: number;
+  diretur_idr?: number;
+  jumlah_retur?: number;
+  sisa_valas?: number;
+  sisa_idr?: number;
+  keterangan: string | null;
+}
+
+export interface ReturDpHistory {
+  id: number;
+  id_valas_dp: number;
+  tanggal_dp: string;
+  jumlah_valas_dp: number;
+  id_supplier: number;
+  nama_supplier: string;
+  kode_valas: string;
+  simbol_valas: string;
+  tanggal: string;
+  jumlah_valas: number;
+  kurs_hpp: number;
+  total_idr: number;
   keterangan: string | null;
 }
 
@@ -133,7 +155,7 @@ export const getRequestError = (e: any, fallback: string): string => {
 // ===== Lampiran (Google Drive tenant) =====
 
 // Tipe lampiran per jenis transaksi valas (tabel valas_*_attachments di backend, lihat GoogleDrive.ts)
-export type ValasAttachmentType = 'valas_pembelian' | 'valas_dp' | 'valas_opname';
+export type ValasAttachmentType = 'valas_pembelian' | 'valas_dp' | 'valas_retur_dp' | 'valas_opname';
 
 /**
  * Tautkan lampiran yang diupload sebelum transaksi tersimpan (POST /google-drive/link-attachments).

@@ -32,7 +32,7 @@ interface PickedAsset {
 }
 
 interface Props {
-  transactionType: "penjualan" | "pembelian" | "ecommerce_pesanan" | "preorder" | "dp_beli" | "jurnal" | "valas_pembelian" | "valas_dp" | "valas_opname";
+  transactionType: "penjualan" | "pembelian" | "ecommerce_pesanan" | "preorder" | "dp_beli" | "jurnal" | "valas_pembelian" | "valas_dp" | "valas_retur_dp" | "valas_opname";
   transactionId: number | string | null;
   isGDriveConnected: boolean;
   onPendingFilesChange?: (files: DriveFile[]) => void;

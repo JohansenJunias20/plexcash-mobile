@@ -1,16 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import ValasHistoryView from './ValasHistoryView';
 import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
 import {
   DpHistory,
+  ReturDpHistory,
   KeyValue,
   StokValas,
   ValasMaster,
+  ValasRange,
   CurrencyChips,
   DateTimeField,
   FieldLabel,
@@ -43,13 +46,15 @@ interface Props {
   onChanged: () => void;
 }
 
-// Tab "Pembayaran DP": pakai stok valas untuk bayar DP supplier (POST /valas/dp_pembelian).
-// Nilai IDR = jumlah x HPP rata-rata saat ini (dihitung server).
+// Tab "Pembayaran DP": pakai stok valas untuk bayar DP supplier (POST /valas/dp_pembelian)
+// + fitur Retur / Refund DP Valas penuh maupun sebagian (POST /valas/retur_dp_pembelian).
 export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnected, refreshKey, onChanged }: Props) {
-  const [view, setView] = useState<'form' | 'riwayat'>('form');
+  const insets = useScreenInsets();
+  const [view, setView] = useState<'form' | 'riwayat' | 'retur'>('form');
 
   const savingRef = useRef(false);
   const deletingRef = useRef(false);
+  const savingReturRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [supplier, setSupplier] = useState<SupplierItem | null>(null);
   const [pickingSupplier, setPickingSupplier] = useState(false);
@@ -64,7 +69,16 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
   const [uploaderKey, setUploaderKey] = useState(0);
   const [lampiran, setLampiran] = useState<LampiranTarget | null>(null);
 
+  // State modal Retur DP Valas
+  const [returTarget, setReturTarget] = useState<DpHistory | null>(null);
+  const [returTanggal, setReturTanggal] = useState<Date>(new Date());
+  const [returJumlah, setReturJumlah] = useState('');
+  const [returKeterangan, setReturKeterangan] = useState('');
+  const [pendingReturFiles, setPendingReturFiles] = useState<DriveFile[]>([]);
+  const [savingRetur, setSavingRetur] = useState(false);
+
   const history = useValasHistory<DpHistory>('valas_dp_pembelian');
+  const returHistory = useValasHistory<ReturDpHistory>('valas_retur_dp');
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
@@ -72,6 +86,7 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
       return;
     }
     history.reload();
+    returHistory.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
@@ -154,25 +169,158 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
     }
   };
 
-  const confirmDelete = (id: number) =>
+  const confirmDelete = (item: DpHistory) => {
+    const terpakaiIdr = num(item.terpakai);
+    const direturValas = num(item.diretur_valas);
+    if (direturValas > 0) {
+      return Alert.alert(
+        'Tidak Dapat Dihapus',
+        'DP valas ini sudah memiliki transaksi Retur DP. Hapus transaksi Retur DP terlebih dahulu jika ingin menghapus DP awal.'
+      );
+    }
+    if (terpakaiIdr > 0) {
+      return Alert.alert(
+        'Tidak Dapat Dihapus',
+        'DP valas ini sudah digunakan untuk pelunasan hutang.'
+      );
+    }
     Alert.alert(
       'Konfirmasi Hapus',
       'Apakah Anda yakin ingin menghapus transaksi pembayaran DP ini? Stok valas akan dikembalikan.',
       [
         { text: 'Batal', style: 'cancel' },
-        { text: 'Hapus', style: 'destructive', onPress: () => doDelete(id) },
+        { text: 'Hapus', style: 'destructive', onPress: () => doDelete(item.id) },
       ]
     );
+  };
+
+  const openReturModal = (item: DpHistory) => {
+    const sisaValas = item.sisa_valas !== undefined ? num(item.sisa_valas) : num(item.jumlah_valas);
+    if (sisaValas <= 0) {
+      return Alert.alert('Info', 'DP valas ini sudah habis terpakai atau sudah diretur sepenuhnya.');
+    }
+    setReturTarget(item);
+    setReturTanggal(new Date());
+    setReturJumlah(String(sisaValas));
+    setReturKeterangan('');
+    setPendingReturFiles([]);
+  };
+
+  const handleSubmitRetur = async () => {
+    if (!returTarget || savingReturRef.current) return;
+    const sisaValas = returTarget.sisa_valas !== undefined ? num(returTarget.sisa_valas) : num(returTarget.jumlah_valas);
+    const reqValas = num(returJumlah);
+    if (reqValas <= 0) {
+      return Alert.alert('Error', 'Jumlah valas retur harus lebih dari 0');
+    }
+    if (reqValas > sisaValas + 0.0001) {
+      return Alert.alert(
+        'Error',
+        `Jumlah retur melebihi sisa DP yang dapat diretur (${formatNumber(sisaValas)} ${returTarget.kode_valas})`
+      );
+    }
+
+    savingReturRef.current = true;
+    setSavingRetur(true);
+    try {
+      const res = await ApiService.post('/valas/retur_dp_pembelian', {
+        id_valas_dp: returTarget.id,
+        tanggal: toServerDate(returTanggal),
+        jumlah_valas: reqValas,
+        keterangan: returKeterangan.trim(),
+      });
+      if (res?.status) {
+        const linked = await linkValasAttachments('valas_retur_dp', res.id, pendingReturFiles);
+        Alert.alert(
+          'Sukses',
+          'Retur DP valas berhasil disimpan dan saldo valas dikembalikan' +
+            (linked ? '' : '\n\nNamun lampiran gagal ditautkan. Buka Riwayat Retur lalu upload ulang lampirannya.')
+        );
+        setReturTarget(null);
+        setPendingReturFiles([]);
+        setUploaderKey((k) => k + 1);
+        if (!returHistory.range && history.range) {
+          const todayStr = toServerDate(new Date()).slice(0, 10);
+          returHistory.applyRange({
+            start: history.range.start,
+            end: todayStr > history.range.end ? todayStr : history.range.end,
+          });
+        }
+        onChanged();
+      } else {
+        Alert.alert('Error', getErrorMessage(res?.reason, 'Gagal menyimpan retur DP valas'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', getRequestError(e, 'Error menyimpan retur DP valas'));
+    } finally {
+      savingReturRef.current = false;
+      setSavingRetur(false);
+    }
+  };
+
+  const doDeleteRetur = async (id: number) => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    try {
+      const res = await ApiService.delete(`/valas/retur_dp_pembelian/${id}`, {});
+      if (res?.status) {
+        Alert.alert('Sukses', 'Retur DP valas berhasil dihapus dan sisa DP dipulihkan');
+        onChanged();
+      } else {
+        Alert.alert('Error', getErrorMessage(res?.reason, 'Gagal menghapus retur DP valas'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', getRequestError(e, 'Error menghapus retur DP valas'));
+    } finally {
+      deletingRef.current = false;
+    }
+  };
+
+  const confirmDeleteRetur = (id: number) =>
+    Alert.alert(
+      'Konfirmasi Hapus Retur',
+      'Apakah Anda yakin ingin menghapus transaksi Retur DP valas ini? Stok valas hasil retur akan ditarik kembali dan sisa DP dipulihkan.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Hapus', style: 'destructive', onPress: () => doDeleteRetur(id) },
+      ]
+    );
+
+  const handleApplyDpRange = (r: ValasRange) => {
+    history.applyRange(r);
+    if (!returHistory.range) {
+      returHistory.applyRange(r);
+    }
+  };
+
+  // Estimasi nilai IDR untuk modal Retur DP
+  const returSisaValas = returTarget
+    ? returTarget.sisa_valas !== undefined
+      ? num(returTarget.sisa_valas)
+      : num(returTarget.jumlah_valas)
+    : 0;
+  const returSisaIdr = returTarget
+    ? returTarget.sisa_idr !== undefined
+      ? num(returTarget.sisa_idr)
+      : num(returTarget.total_idr)
+    : 0;
+  const returHpp = num(returTarget?.hpp_saat_transaksi);
+  const returReqValas = num(returJumlah);
+  const returIsFull = returReqValas > 0 && Math.abs(returReqValas - returSisaValas) <= 0.0001;
+  const returEstIdr = returIsFull
+    ? returSisaIdr
+    : Math.min(returSisaIdr, Math.round(returReqValas * returHpp * 100) / 100);
 
   return (
     <View style={{ flex: 1 }}>
       <SegmentedToggle
         options={[
           { key: 'form', label: 'Form DP' },
-          { key: 'riwayat', label: 'Riwayat' },
+          { key: 'riwayat', label: 'Riwayat DP' },
+          { key: 'retur', label: 'Riwayat Retur' },
         ]}
         value={view}
-        onChange={(k) => setView(k as 'form' | 'riwayat')}
+        onChange={(k) => setView(k as 'form' | 'riwayat' | 'retur')}
       />
 
       {view === 'form' ? (
@@ -269,7 +417,7 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
         </TabScroll>
       ) : null}
 
-      {/* Dipertahankan terpasang (disembunyikan) agar periode & hasil tidak hilang saat pindah segmen */}
+      {/* Riwayat Pembayaran DP */}
       <View style={{ flex: 1, display: view === 'riwayat' ? 'flex' : 'none' }}>
         {history.range !== null || view === 'riwayat' ? (
           <ValasHistoryView<DpHistory>
@@ -277,42 +425,303 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
             data={history.data}
             loading={history.loading}
             error={history.error}
-            onApplyRange={history.applyRange}
+            onApplyRange={handleApplyDpRange}
             onReload={history.reload}
             keyExtractor={(i) => String(i.id)}
             emptyText="Tidak ada data pembayaran DP"
             footerCount={(n) => `${n} pembayaran DP ditemukan`}
-            renderItem={(item) => (
+            renderItem={(item) => {
+              const jumlahAwal = num(item.jumlah_valas);
+              const totalAwal = num(item.total_idr);
+              const terpakaiIdr = num(item.terpakai);
+              const direturValas = num(item.diretur_valas);
+              const direturIdr = num(item.diretur_idr);
+              const sisaValas = item.sisa_valas !== undefined ? num(item.sisa_valas) : jumlahAwal;
+              const sisaIdr = item.sisa_idr !== undefined ? num(item.sisa_idr) : totalAwal;
+              const lockedDelete = terpakaiIdr > 0 || direturValas > 0;
+
+              return (
+                <View style={styles.rowCard}>
+                  <View style={styles.rowCardHeader}>
+                    <Text style={[styles.rowCardTitle, { flex: 1 }]} numberOfLines={1}>
+                      #{item.id} · {item.nama_supplier}
+                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      {sisaValas > 0 ? (
+                        <TouchableOpacity
+                          style={localStyles.returBtn}
+                          onPress={() => openReturModal(item)}
+                          hitSlop={6}
+                        >
+                          <Ionicons name="arrow-undo-outline" size={14} color="#b45309" />
+                          <Text style={localStyles.returBtnText}>Retur</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      <TouchableOpacity
+                        onPress={() =>
+                          setLampiran({ type: 'valas_dp', id: item.id, title: `Lampiran Pembayaran DP Valas #${item.id}` })
+                        }
+                        hitSlop={8}
+                      >
+                        <Ionicons name="attach" size={22} color="#3b82f6" />
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => confirmDelete(item)} hitSlop={8}>
+                        <Ionicons
+                          name="trash-outline"
+                          size={20}
+                          color={lockedDelete ? '#d1d5db' : '#ef4444'}
+                        />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                  <Text style={styles.rowCardDate}>{formatTanggalServer(item.tanggal)}</Text>
+                  <KeyValue label="Mata Uang" value={`${item.kode_valas} (${item.simbol_valas})`} />
+                  <KeyValue label="Jumlah Awal" value={`${formatNumber(jumlahAwal)} ${item.kode_valas}`} bold />
+                  <KeyValue label="HPP (IDR)" value={`Rp ${formatNumber(num(item.hpp_saat_transaksi))}`} />
+                  <KeyValue label="Total Awal (IDR)" value={formatIDR(totalAwal)} />
+                  {direturValas > 0 ? (
+                    <KeyValue
+                      label="Sudah Diretur"
+                      value={`${formatNumber(direturValas)} ${item.kode_valas} (${formatIDR(direturIdr)})`}
+                      color="#b45309"
+                      bold
+                    />
+                  ) : null}
+                  {terpakaiIdr > 0 ? (
+                    <KeyValue label="Terpakai Pelunasan" value={formatIDR(terpakaiIdr)} color="#2563eb" />
+                  ) : null}
+                  <KeyValue
+                    label="Sisa Tersedia"
+                    value={`${formatNumber(sisaValas)} ${item.kode_valas} (${formatIDR(sisaIdr)})`}
+                    color={sisaValas > 0 ? '#15803d' : '#9ca3af'}
+                    bold
+                  />
+                  {item.keterangan ? <KeyValue label="Keterangan" value={item.keterangan} /> : null}
+                </View>
+              );
+            }}
+          />
+        ) : null}
+      </View>
+
+      {/* Riwayat Retur DP Valas */}
+      <View style={{ flex: 1, display: view === 'retur' ? 'flex' : 'none' }}>
+        {returHistory.range !== null || view === 'retur' ? (
+          <ValasHistoryView<ReturDpHistory>
+            range={returHistory.range}
+            data={returHistory.data}
+            loading={returHistory.loading}
+            error={returHistory.error}
+            onApplyRange={returHistory.applyRange}
+            onReload={returHistory.reload}
+            keyExtractor={(i) => String(i.id)}
+            emptyText="Tidak ada data retur DP valas"
+            footerCount={(n) => `${n} retur DP valas ditemukan`}
+            renderItem={(rItem) => (
               <View style={styles.rowCard}>
                 <View style={styles.rowCardHeader}>
-                  <Text style={styles.rowCardTitle}>{item.nama_supplier}</Text>
+                  <Text style={[styles.rowCardTitle, { flex: 1 }]} numberOfLines={1}>
+                    RDP-{rItem.id} (DP #{rItem.id_valas_dp}) · {rItem.nama_supplier}
+                  </Text>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
                     <TouchableOpacity
                       onPress={() =>
-                        setLampiran({ type: 'valas_dp', id: item.id, title: `Lampiran Pembayaran DP Valas #${item.id}` })
+                        setLampiran({
+                          type: 'valas_retur_dp',
+                          id: rItem.id,
+                          title: `Lampiran Retur DP Valas #${rItem.id} (DP #${rItem.id_valas_dp})`,
+                        })
                       }
                       hitSlop={8}
                     >
                       <Ionicons name="attach" size={22} color="#3b82f6" />
                     </TouchableOpacity>
-                    <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
+                    <TouchableOpacity onPress={() => confirmDeleteRetur(rItem.id)} hitSlop={8}>
                       <Ionicons name="trash-outline" size={20} color="#ef4444" />
                     </TouchableOpacity>
                   </View>
                 </View>
-                <Text style={styles.rowCardDate}>{formatTanggalServer(item.tanggal)}</Text>
-                <KeyValue label="Mata Uang" value={`${item.kode_valas} (${item.simbol_valas})`} />
-                <KeyValue label="Jumlah Valas" value={formatNumber(num(item.jumlah_valas))} bold />
-                <KeyValue label="HPP (IDR)" value={`Rp ${formatNumber(num(item.hpp_saat_transaksi))}`} />
-                <KeyValue label="Total (IDR)" value={formatIDR(num(item.total_idr))} bold />
-                {item.keterangan ? <KeyValue label="Keterangan" value={item.keterangan} /> : null}
+                <Text style={styles.rowCardDate}>{formatTanggalServer(rItem.tanggal)}</Text>
+                <KeyValue label="Mata Uang" value={`${rItem.kode_valas} (${rItem.simbol_valas})`} />
+                <KeyValue
+                  label="Jumlah Retur"
+                  value={`+${formatNumber(num(rItem.jumlah_valas))} ${rItem.kode_valas}`}
+                  color="#15803d"
+                  bold
+                />
+                <KeyValue label="Kurs HPP Asli" value={`Rp ${formatNumber(num(rItem.kurs_hpp))}`} />
+                <KeyValue label="Total Retur (IDR)" value={formatIDR(num(rItem.total_idr))} bold />
+                {rItem.keterangan ? <KeyValue label="Keterangan" value={rItem.keterangan} /> : null}
               </View>
             )}
           />
         ) : null}
       </View>
 
+      {/* Modal Form Retur DP Valas */}
+      <Modal
+        visible={!!returTarget}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!savingRetur) setReturTarget(null);
+        }}
+      >
+        <View
+          style={[
+            localStyles.modalContainer,
+            {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            },
+          ]}
+        >
+          <View style={localStyles.modalHeader}>
+            <Text style={localStyles.modalTitle} numberOfLines={1}>
+              Retur / Refund DP Valas #{returTarget?.id || ''}
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                if (!savingRetur) setReturTarget(null);
+              }}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={26} color="#374151" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+            {returTarget ? (
+              <SectionCard
+                title={`${returTarget.nama_supplier} — ${returTarget.kode_valas} (${returTarget.simbol_valas})`}
+                subtitle={`DP Awal: ${formatTanggalServer(returTarget.tanggal)}`}
+              >
+                <KeyValue
+                  label="Jumlah DP Awal"
+                  value={`${formatNumber(num(returTarget.jumlah_valas))} ${returTarget.kode_valas} (${formatIDR(num(returTarget.total_idr))})`}
+                />
+                <KeyValue label="Kurs HPP Asli DP" value={`Rp ${formatNumber(returHpp)}`} />
+                <KeyValue
+                  label="Sisa Dapat Diretur"
+                  value={`${formatNumber(returSisaValas)} ${returTarget.kode_valas} (${formatIDR(returSisaIdr)})`}
+                  color="#15803d"
+                  bold
+                />
+
+                <FieldLabel>Tanggal & Waktu Refund Masuk *</FieldLabel>
+                <DateTimeField value={returTanggal} onChange={setReturTanggal} />
+                <HelperText>Sesuaikan dengan tanggal mutasi refund masuk di rekening valas (mis. Alipay)</HelperText>
+
+                <FieldLabel>Jumlah Retur ({returTarget.kode_valas}) *</FieldLabel>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <TextInput
+                    style={[styles.input, { flex: 1 }]}
+                    value={returJumlah}
+                    onChangeText={(v) => setReturJumlah(sanitizeDecimal(v))}
+                    placeholder="0"
+                    keyboardType="decimal-pad"
+                  />
+                  <TouchableOpacity
+                    style={localStyles.fullBtn}
+                    onPress={() => setReturJumlah(String(returSisaValas))}
+                  >
+                    <Text style={localStyles.fullBtnText}>Retur Penuh</Text>
+                  </TouchableOpacity>
+                </View>
+                <HelperText>Default terisi penuh sesuai sisa DP; ubah jika refund sebagian</HelperText>
+
+                {returReqValas > 0 ? (
+                  <View style={styles.infoBox}>
+                    <Text style={styles.infoText}>
+                      <Text style={{ fontWeight: '700' }}>Nilai Retur (IDR): </Text>
+                      {formatIDR(returEstIdr)}
+                    </Text>
+                    <Text style={[styles.infoText, { marginTop: 4, fontSize: 12 }]}>
+                      Stok {returTarget.kode_valas} bertambah +{formatNumber(returReqValas)} (MASUK) & jurnal membalik Hutang Usaha → Kas Valas pada tanggal retur tanpa menghapus DP awal.
+                    </Text>
+                  </View>
+                ) : null}
+
+                <FieldLabel>Keterangan / Alasan Refund</FieldLabel>
+                <TextInput
+                  style={[styles.input, styles.inputMultiline]}
+                  value={returKeterangan}
+                  onChangeText={setReturKeterangan}
+                  placeholder="Misal: Refund order Alipay batal / sebagian kosong..."
+                  multiline
+                />
+
+                <AttachmentUploader
+                  key={`retur-${returTarget.id}-${uploaderKey}`}
+                  transactionType="valas_retur_dp"
+                  transactionId={null}
+                  isGDriveConnected={isGDriveConnected}
+                  onPendingFilesChange={setPendingReturFiles}
+                />
+
+                <View style={{ height: 16 }} />
+                <SubmitButton label="Simpan Retur DP" loading={savingRetur} onPress={handleSubmitRetur} />
+              </SectionCard>
+            ) : null}
+          </ScrollView>
+        </View>
+      </Modal>
+
       <LampiranValasModal target={lampiran} isGDriveConnected={isGDriveConnected} onClose={() => setLampiran(null)} />
     </View>
   );
 }
+
+const localStyles = StyleSheet.create({
+  returBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    backgroundColor: '#fffbeb',
+  },
+  returBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#b45309',
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: '#f9fafb',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: 'white',
+    borderBottomWidth: 1,
+    borderBottomColor: '#e5e7eb',
+    gap: 12,
+  },
+  modalTitle: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  fullBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#fcd34d',
+    backgroundColor: '#fffbeb',
+  },
+  fullBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#b45309',
+  },
+});
