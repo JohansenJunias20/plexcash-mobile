@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -62,6 +62,13 @@ interface PreOrderData {
   id_pembelian?: number;
   merged_into_id?: number;
   ekspedisi_ids?: number[];
+  dp_list?: Array<{
+    source_type: 'dpbeli' | 'valas_dp_pembelian';
+    id: number;
+    sisa: number;
+    nominal?: number;
+    keterangan?: string;
+  }>;
 }
 
 // Kunci pembanding set ekspedisi sebuah PO (urut naik)
@@ -117,15 +124,73 @@ export default function PembelianTambahScreen() {
   const [loadingPreOrders, setLoadingPreOrders] = useState(false);
   const [pendingPreOrdersCount, setPendingPreOrdersCount] = useState(0);
 
-  // DP Beli related state
-  const [pendingDPBeli, setPendingDPBeli] = useState<any[]>([]);
+  // DP Beli & Auto-Pelunasan Valas state
+  const [pendingDPBeli, setPendingDPBeli] = useState<Array<{
+    id: number;
+    tanggal: string;
+    keterangan: string;
+    sisa: number;
+    source_type: 'dpbeli' | 'valas_dp_pembelian';
+  }>>([]);
   const [loadingDPBeli, setLoadingDPBeli] = useState(false);
+  const [selectedDpMap, setSelectedDpMap] = useState<Record<string, string>>({});
+  const pendingPoDpPresetRef = useRef<Record<string, string> | null>(null);
+
+  const [valasMaster, setValasMaster] = useState<Array<{ id: number; kode: string; nama: string; simbol?: string }>>([]);
+  const [valasStok, setValasStok] = useState<Array<{ id_valas: number; stok: number; hpp_rata_rata: number }>>([]);
+  const [useStokValas, setUseStokValas] = useState(false);
+  const [idValasPayment, setIdValasPayment] = useState<number>(0);
+  const [jumlahValasPayment, setJumlahValasPayment] = useState('');
+
+  const dpKey = (sourceType: string, id: number): string =>
+    `${sourceType === 'valas_dp_pembelian' ? 'valas_dp_pembelian' : 'dpbeli'}:${id}`;
 
   const navigation = useNavigation();
   const route = useRoute();
 
+  const dpGuard = useRequestGuard();
+  const valasGuard = useRequestGuard();
+  const pendingPoGuard = useRequestGuard();
+
+  const fetchValasData = async () => {
+    const requestId = valasGuard.begin();
+    try {
+      const token = await getTokenAuth();
+      if (!valasGuard.isCurrent(requestId) || !token) return;
+      const [mRes, sRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/get/valas_master`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+        fetch(`${API_BASE_URL}/get/valas_stok`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+      ]);
+      if (!valasGuard.isCurrent(requestId)) return;
+      const mList = mRes?.status && Array.isArray(mRes.data)
+        ? mRes.data.map((m: any) => ({ id: Number(m.id), kode: String(m.kode || ''), nama: String(m.nama || ''), simbol: m.simbol }))
+        : [];
+      const sList = sRes?.status && Array.isArray(sRes.data)
+        ? sRes.data.map((st: any) => ({
+            id_valas: Number(st.id_valas),
+            stok: Number(st.stok) || 0,
+            hpp_rata_rata: Number(st.hpp_rata_rata) || 0,
+          }))
+        : [];
+      setValasMaster(mList);
+      setValasStok(sList);
+      setIdValasPayment(prev => {
+        if (prev > 0) return prev;
+        const withStok = mList.find((m: any) => {
+          const st = sList.find((x: any) => x.id_valas === m.id);
+          return st && st.stok > 0;
+        });
+        return withStok ? withStok.id : (mList[0]?.id || 0);
+      });
+    } catch (err) {
+      if (!valasGuard.isCurrent(requestId)) return;
+      console.error('Error fetching valas data:', err);
+    }
+  };
+
   useEffect(() => {
     loadInitialData();
+    fetchValasData();
     fetchEkspedisiList().then(setEkspedisiList).catch(() => { });
   }, []);
 
@@ -139,10 +204,12 @@ export default function PembelianTambahScreen() {
     }
   }, [route.params]);
 
-  // Fetch pending DP Beli when supplier changes
-  const dpGuard = useRequestGuard();
-  const isDpCurrent = dpGuard.isCurrent;
+  // Fetch pending DP Beli & DP Valas (termasuk sisa setelah retur) saat supplier berubah
   useEffect(() => {
+    const preset = pendingPoDpPresetRef.current;
+    pendingPoDpPresetRef.current = null;
+    setSelectedDpMap(preset || {});
+
     const fetchPendingDPBeli = async () => {
       const requestId = dpGuard.begin();
       setPendingDPBeli([]);
@@ -153,27 +220,43 @@ export default function PembelianTambahScreen() {
       try {
         setLoadingDPBeli(true);
         const token = await getTokenAuth();
-        if (!isDpCurrent(requestId)) return;
+        if (!dpGuard.isCurrent(requestId)) return;
         if (!token) return;
 
-        const start = '2020-01-01';
-        const end = moment().add(1, 'years').format('YYYY-MM-DD');
-        const dpResponse = await fetch(`${API_BASE_URL}/get/dpbeli/interval/${start}/${end}`, {
+        const dpResponse = await fetch(`${API_BASE_URL}/get/dpbeli/sisa/${idSupplier}`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const dpData = await dpResponse.json();
-        if (!isDpCurrent(requestId)) return;
+        if (!dpGuard.isCurrent(requestId)) return;
 
-        if (dpData.status && dpData.data) {
-          const dpPending = dpData.data.filter((item: any) =>
-            String(item.id_supplier) === String(idSupplier) && Number(item.dp) > Number(item.terpakai)
-          );
+        if (dpData.status && Array.isArray(dpData.data)) {
+          const dpPending = dpData.data
+            .map((d: any) => ({
+              id: Number(d.id),
+              tanggal: d.tanggal,
+              keterangan: d.keterangan || '',
+              sisa: Math.max(0, Math.round((Number(d.dp) - Number(d.terpakai)) * 100) / 100),
+              source_type: (d.source_type === 'valas_dp_pembelian' ? 'valas_dp_pembelian' : 'dpbeli') as 'dpbeli' | 'valas_dp_pembelian',
+            }))
+            .filter((d: any) => d.sisa > 0.005);
           setPendingDPBeli(dpPending);
+          setSelectedDpMap(prev => {
+            const valid: Record<string, string> = {};
+            for (const dp of dpPending) {
+              const k = dpKey(dp.source_type, dp.id);
+              if (prev[k] !== undefined) {
+                const cur = parseFloat(prev[k] || '0') || 0;
+                valid[k] = cur > dp.sisa ? dp.sisa.toString() : prev[k];
+              }
+            }
+            return valid;
+          });
         }
       } catch (error) {
+        if (!dpGuard.isCurrent(requestId)) return;
         console.error('Error fetching pending DP Beli:', error);
       } finally {
-        if (isDpCurrent(requestId)) setLoadingDPBeli(false);
+        if (dpGuard.isCurrent(requestId)) setLoadingDPBeli(false);
       }
     };
 
@@ -225,18 +308,21 @@ export default function PembelianTambahScreen() {
   };
 
   const handleSupplierSelect = async (supplier: SupplierItem) => {
+    const reqId = pendingPoGuard.begin();
+    setPendingPreOrdersCount(0);
     setIdSupplier(supplier.id);
     setSupplierName(supplier.nama);
 
-    // Fetch pending pre-orders for this supplier
+    // Fetch pending pre-orders for this supplier (anti-stale guard)
     try {
       const token = await getTokenAuth();
-      if (!token) return;
+      if (!pendingPoGuard.isCurrent(reqId) || !token) return;
 
       const response = await fetch(`${API_BASE_URL}/api/preorder`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const data = await response.json();
+      if (!pendingPoGuard.isCurrent(reqId)) return;
 
       if (data.status && data.data) {
         const pending = data.data.filter(
@@ -245,6 +331,7 @@ export default function PembelianTambahScreen() {
         setPendingPreOrdersCount(pending.length);
       }
     } catch (error) {
+      if (!pendingPoGuard.isCurrent(reqId)) return;
       console.error('Error fetching pending pre-orders:', error);
     }
   };
@@ -397,6 +484,29 @@ export default function PembelianTambahScreen() {
     const res = recalculateItemsWithBiaya(mergedItems, biayaTambahan, isPkpActive, ppnRate, ppnMode);
     setItemDetails(res.items);
     setPersentaseBiayaTambahan(res.persentase);
+
+    // Auto-preselect DP yang tertaut pada Pre Order
+    const poTotal = Math.round(res.items.reduce((acc, it) => acc + ((parseInt(it.qty || '0') || 0) * (parseFloat(it.hargabeli || it.dpp || '0') || 0)), 0) * 100) / 100;
+    let remPoDp = poTotal;
+    const poDpPreset: Record<string, string> = {};
+    for (const po of preOrders) {
+      if (!Array.isArray(po.dp_list)) continue;
+      for (const dp of po.dp_list) {
+        const k = dpKey(dp.source_type, Number(dp.id));
+        if (poDpPreset[k] !== undefined) continue;
+        const sisaDp = Number(dp.sisa) || 0;
+        if (sisaDp <= 0.005) continue;
+        const pakai = poTotal > 0 ? Math.min(sisaDp, remPoDp) : sisaDp;
+        if (pakai > 0.005) {
+          poDpPreset[k] = (Math.round(pakai * 100) / 100).toString();
+          remPoDp = Math.max(0, Math.round((remPoDp - pakai) * 100) / 100);
+        }
+      }
+    }
+    if (Object.keys(poDpPreset).length > 0) {
+      pendingPoDpPresetRef.current = poDpPreset;
+      setSelectedDpMap(poDpPreset);
+    }
 
     // Set selected pre-orders
     setSelectedPreOrders(preOrders);
@@ -644,6 +754,63 @@ export default function PembelianTambahScreen() {
     }, 0);
   };
 
+  const getTotalPakaiDp = (): number => {
+    let sum = 0;
+    for (const dp of pendingDPBeli) {
+      const k = dpKey(dp.source_type, dp.id);
+      if (selectedDpMap[k] !== undefined) {
+        const raw = parseFloat(selectedDpMap[k] || '0') || 0;
+        if (raw > 0) sum += Math.min(raw, dp.sisa);
+      }
+    }
+    return Math.round(sum * 100) / 100;
+  };
+
+  const getStokValasPreview = () => {
+    if (!useStokValas || !idValasPayment) {
+      return { stokAvailable: 0, hpp: 0, rawValas: 0, estTotalIdr: 0, pakaiIdr: 0, excessIdr: 0, kode: '' };
+    }
+    const m = valasMaster.find(x => x.id === idValasPayment);
+    const st = valasStok.find(x => x.id_valas === idValasPayment);
+    const stokAvailable = st ? st.stok : 0;
+    const hpp = st ? st.hpp_rata_rata : 0;
+    const rawValas = Math.max(0, parseFloat(jumlahValasPayment || '0') || 0);
+    const estTotalIdr = rawValas > 0 && hpp > 0 ? Math.round(rawValas * hpp * 100) / 100 : 0;
+    const remAfterDp = Math.max(0, Math.round((calculateTotal() - getTotalPakaiDp()) * 100) / 100);
+    const pakaiIdr = Math.min(estTotalIdr, remAfterDp);
+    const excessIdr = Math.max(0, Math.round((estTotalIdr - pakaiIdr) * 100) / 100);
+    return {
+      stokAvailable,
+      hpp,
+      rawValas,
+      estTotalIdr,
+      pakaiIdr,
+      excessIdr,
+      kode: m ? m.kode : '',
+    };
+  };
+
+  const applyAutoFillDpMobile = () => {
+    const total = Math.round(calculateTotal() * 100) / 100;
+    if (total <= 0) {
+      Alert.alert('Info', 'Tambahkan barang dan harga beli terlebih dahulu agar nominal potong DP dapat dihitung otomatis.');
+      return;
+    }
+    const bayarKas = parseFloat(bayar || '0') || 0;
+    const pakaiValas = getStokValasPreview().pakaiIdr;
+    let rem = Math.max(0, Math.round((total - bayarKas - pakaiValas) * 100) / 100);
+    const next: Record<string, string> = {};
+    for (const dp of pendingDPBeli) {
+      if (rem <= 0.005) break;
+      const pakai = Math.min(dp.sisa, rem);
+      if (pakai > 0) {
+        next[dpKey(dp.source_type, dp.id)] = (Math.round(pakai * 100) / 100).toString();
+        rem = Math.max(0, Math.round((rem - pakai) * 100) / 100);
+      }
+    }
+    setSelectedDpMap(next);
+  };
+
   const handleSave = async () => {
     // Validations
     if (!tanggalInvoice) {
@@ -656,9 +823,9 @@ export default function PembelianTambahScreen() {
       return;
     }
 
-    const bayarAmount = parseFloat(bayar || '0');
+    const bayarAmount = Math.round((parseFloat(bayar || '0') || 0) * 100) / 100;
     if (bayarAmount > 0 && !kodeBaganAkun) {
-      Alert.alert('Error', 'Bagan akun harus dipilih jika ada pembayaran');
+      Alert.alert('Error', 'Bagan akun harus dipilih jika ada pembayaran kas/bank');
       return;
     }
 
@@ -686,6 +853,45 @@ export default function PembelianTambahScreen() {
       }
     }
 
+    const dpItemsPayload = pendingDPBeli
+      .map(dp => {
+        const k = dpKey(dp.source_type, dp.id);
+        if (selectedDpMap[k] === undefined) return null;
+        const pakai = Math.round((parseFloat(selectedDpMap[k] || '0') || 0) * 100) / 100;
+        if (!(pakai > 0)) return null;
+        return { id: dp.id, source_type: dp.source_type, pakai };
+      })
+      .filter((x): x is { id: number; source_type: 'dpbeli' | 'valas_dp_pembelian'; pakai: number } => x !== null);
+
+    const vpSave = getStokValasPreview();
+    if (useStokValas && vpSave.rawValas > 0) {
+      if (!idValasPayment) {
+        Alert.alert('Error', 'Pilih mata uang Stok Valas terlebih dahulu');
+        return;
+      }
+      if (vpSave.rawValas > vpSave.stokAvailable + 1e-6) {
+        Alert.alert('Error', `Jumlah ${vpSave.kode} melebihi stok valas tersedia (${vpSave.stokAvailable})`);
+        return;
+      }
+      if (!(vpSave.hpp > 0)) {
+        Alert.alert('Error', `HPP ${vpSave.kode} belum tersedia. Pastikan sudah ada pembelian valas.`);
+        return;
+      }
+    }
+    const valasPaymentsPayload = useStokValas && idValasPayment && vpSave.rawValas > 0
+      ? [{ id_valas: idValasPayment, jumlah_valas: vpSave.rawValas, keterangan: keterangan || undefined }]
+      : [];
+
+    const total = Math.round(calculateTotal() * 100) / 100;
+    const totalPakaiDpNow = getTotalPakaiDp();
+    const sisa = Math.round((total - totalPakaiDpNow - vpSave.pakaiIdr - bayarAmount) * 100) / 100;
+    if (sisa < -0.01) {
+      Alert.alert('Error', 'Total pembayaran (DP + Valas + Kas/Bank) tidak boleh melebihi total pembelian');
+      return;
+    }
+
+    const hasAutoPelunasan = dpItemsPayload.length > 0 || valasPaymentsPayload.length > 0;
+
     try {
       setSaving(true);
       const token = await getTokenAuth();
@@ -694,9 +900,6 @@ export default function PembelianTambahScreen() {
         Alert.alert('Error', 'Session expired. Please login again.');
         return;
       }
-
-      const total = calculateTotal();
-      const sisa = total - bayarAmount;
 
       const detailpembelian = itemDetails.map(item => {
         const finalPrice = parseFloat(item.hargabeli || item.dpp || '0');
@@ -722,8 +925,8 @@ export default function PembelianTambahScreen() {
             bayar: bayarAmount,
             bayarkontan: bayarAmount,
             kodeBAbayar: kodeBaganAkun || null,
-            hutangkontan: sisa,
-            kodeBAhutang: sisa === 0 ? null : '21.1',
+            hutangkontan: hasAutoPelunasan ? total : Math.max(0, Math.round((total - bayarAmount) * 100) / 100),
+            kodeBAhutang: (hasAutoPelunasan || Math.abs(total - bayarAmount) >= 0.01) ? '21.1' : null,
             usePpn: isPkpActive,
             ppn: ppnRate,
             biaya_tambahan: parseFloat(biayaTambahan || '0'),
@@ -734,6 +937,12 @@ export default function PembelianTambahScreen() {
           // Include pre-order IDs for conversion
           preOrderIds: selectedPreOrders.map(po => po.id).filter(id => id !== undefined),
           ekspedisiIds,
+          ...(hasAutoPelunasan ? {
+            autoPelunasan: {
+              dp_items: dpItemsPayload,
+              valas_payments: valasPaymentsPayload,
+            },
+          } : {}),
         },
       };
 
@@ -750,7 +959,8 @@ export default function PembelianTambahScreen() {
       const data = await res.json();
 
       if (data.status) {
-        Alert.alert('Sukses', 'Pembelian berhasil disimpan', [
+        fetchValasData();
+        Alert.alert('Sukses', hasAutoPelunasan ? 'Pembelian berhasil disimpan & dilunasi otomatis' : 'Pembelian berhasil disimpan', [
           {
             text: 'OK',
             onPress: () => {
@@ -764,6 +974,9 @@ export default function PembelianTambahScreen() {
               setBayar('');
               setBiayaTambahan('');
               setItemDetails([]);
+              setSelectedDpMap({});
+              setUseStokValas(false);
+              setJumlahValasPayment('');
 
               // Reset pre-order state
               setSelectedPreOrders([]);
@@ -875,15 +1088,23 @@ export default function PembelianTambahScreen() {
               <View style={styles.dpInfoAlert}>
                 <Ionicons name="cash-outline" size={20} color="#10b981" />
                 <View style={{ flex: 1, marginLeft: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: 'bold', color: '#065f46' }}>
-                    DP Beli & DP Beli Valas belum terpakai ({pendingDPBeli.length})
-                  </Text>
-                  {pendingDPBeli.map((dpItem, idx) => {
-                    const sisa = Number(dpItem.dp) - Number(dpItem.terpakai);
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Text style={{ fontSize: 13, fontWeight: 'bold', color: '#065f46', flex: 1 }}>
+                      Sisa DP tersedia ({pendingDPBeli.length}) — bisa langsung potong otomatis
+                    </Text>
+                    <TouchableOpacity
+                      onPress={applyAutoFillDpMobile}
+                      style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, marginLeft: 6 }}
+                      disabled={saving}
+                    >
+                      <Text style={{ fontSize: 11, color: '#fff', fontWeight: '700' }}>Pakai DP</Text>
+                    </TouchableOpacity>
+                  </View>
+                  {pendingDPBeli.map((dpItem) => {
                     const label = dpItem.source_type === 'valas_dp_pembelian' ? 'DP Valas' : 'DP Beli';
                     return (
-                      <Text key={idx} style={{ fontSize: 13, color: '#064e3b', marginTop: 2 }}>
-                        • {label} {String(dpItem.tanggal).substring(0,10)}: Rp {sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
+                      <Text key={`${dpItem.source_type}-${dpItem.id}`} style={{ fontSize: 12, color: '#064e3b', marginTop: 2 }}>
+                        • {label} #{dpItem.id} ({String(dpItem.tanggal).substring(0, 10)}): Rp {dpItem.sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
                       </Text>
                     );
                   })}
@@ -1015,16 +1236,192 @@ export default function PembelianTambahScreen() {
             </View>
           )}
 
-          {/* Bayar */}
+          {/* Potong DP Beli / DP Valas (Otomatis Lunas 1 Langkah) */}
+          {idSupplier > 0 && pendingDPBeli.length > 0 && (
+            <View style={[styles.formGroup, { backgroundColor: '#f0fdf4', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: '#bbf7d0' }]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <Text style={[styles.label, { marginBottom: 0, color: '#065f46' }]}>
+                  Potong DP Beli / DP Valas
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    onPress={applyAutoFillDpMobile}
+                    style={{ backgroundColor: '#059669', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 }}
+                    disabled={saving}
+                  >
+                    <Text style={{ fontSize: 11, color: '#fff', fontWeight: '700' }}>Pakai Otomatis</Text>
+                  </TouchableOpacity>
+                  {Object.keys(selectedDpMap).length > 0 && (
+                    <TouchableOpacity
+                      onPress={() => setSelectedDpMap({})}
+                      style={{ backgroundColor: '#e5e7eb', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 }}
+                      disabled={saving}
+                    >
+                      <Text style={{ fontSize: 11, color: '#374151', fontWeight: '600' }}>Reset</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+              {pendingDPBeli.map((dp) => {
+                const k = dpKey(dp.source_type, dp.id);
+                const checked = selectedDpMap[k] !== undefined;
+                const isValas = dp.source_type === 'valas_dp_pembelian';
+                return (
+                  <View key={k} style={{ marginBottom: 8, padding: 8, backgroundColor: '#fff', borderRadius: 6, borderWidth: 1, borderColor: checked ? '#34d399' : '#e5e7eb' }}>
+                    <TouchableOpacity
+                      style={{ flexDirection: 'row', alignItems: 'center' }}
+                      disabled={saving}
+                      onPress={() => {
+                        setSelectedDpMap(prev => {
+                          const next = { ...prev };
+                          if (next[k] !== undefined) {
+                            delete next[k];
+                          } else {
+                            const otherUsed = Object.entries(next).reduce((acc, [ek, ev]) => ek === k ? acc : acc + (parseFloat(ev || '0') || 0), 0);
+                            const bayarKas = parseFloat(bayar || '0') || 0;
+                            const rem = grandTotal > 0
+                              ? Math.max(0, Math.round((grandTotal - otherUsed - bayarKas - getStokValasPreview().pakaiIdr) * 100) / 100)
+                              : dp.sisa;
+                            const pakai = Math.min(dp.sisa, rem > 0 ? rem : dp.sisa);
+                            next[k] = (Math.round(pakai * 100) / 100).toString();
+                          }
+                          return next;
+                        });
+                      }}
+                    >
+                      <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={20} color={checked ? '#059669' : '#9CA3AF'} />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: '#111827' }}>
+                          {isValas ? `DP Valas #${dp.id}` : `DP Beli #${dp.id}`} · Sisa Rp {dp.sisa.toLocaleString('id-ID')}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: '#6B7280' }}>
+                          {String(dp.tanggal).substring(0, 10)}{dp.keterangan ? ` · ${dp.keterangan}` : ''}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                    {checked && (
+                      <View style={{ marginTop: 6 }}>
+                        <Text style={{ fontSize: 11, color: '#374151', marginBottom: 2 }}>Nominal Dipakai (Rp):</Text>
+                        <TextInput
+                          style={[styles.input, { paddingVertical: 6 }]}
+                          value={selectedDpMap[k] || ''}
+                          onChangeText={(val) => {
+                            const num = parseFloat(val || '0') || 0;
+                            const clamped = num > dp.sisa ? dp.sisa.toString() : val;
+                            setSelectedDpMap(prev => ({ ...prev, [k]: clamped }));
+                          }}
+                          keyboardType="numeric"
+                          editable={!saving}
+                        />
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Bayar Langsung dari Stok Valas */}
+          {idSupplier > 0 && valasMaster.length > 0 && (() => {
+            const vp = getStokValasPreview();
+            return (
+              <View style={[styles.formGroup, { backgroundColor: '#eff6ff', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: '#bfdbfe' }]}>
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'center' }}
+                  onPress={() => {
+                    const next = !useStokValas;
+                    setUseStokValas(next);
+                    if (!next) setJumlahValasPayment('');
+                  }}
+                  disabled={saving}
+                >
+                  <Ionicons name={useStokValas ? 'checkbox' : 'square-outline'} size={20} color={useStokValas ? '#2563eb' : '#9CA3AF'} />
+                  <Text style={[styles.label, { marginBottom: 0, marginLeft: 8, color: '#1e40af' }]}>
+                    Bayar Langsung dari Stok Valas (CNY / USD)
+                  </Text>
+                </TouchableOpacity>
+
+                {useStokValas && (
+                  <View style={{ marginTop: 10 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+                      {valasMaster.map((m) => {
+                        const st = valasStok.find(x => x.id_valas === m.id);
+                        const selected = idValasPayment === m.id;
+                        return (
+                          <TouchableOpacity
+                            key={m.id}
+                            onPress={() => setIdValasPayment(m.id)}
+                            disabled={saving}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 6,
+                              borderRadius: 6,
+                              backgroundColor: selected ? '#2563eb' : '#fff',
+                              borderWidth: 1,
+                              borderColor: selected ? '#2563eb' : '#cbd5e1',
+                            }}
+                          >
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: selected ? '#fff' : '#1e293b' }}>
+                              {m.kode} (Stok: {(st ? st.stok : 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <Text style={{ fontSize: 12, color: '#1e3a8a', fontWeight: '600' }}>
+                        Jumlah {vp.kode || 'Valas'} (HPP Rp {(vp.hpp || 0).toLocaleString('id-ID')})
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (!(vp.hpp > 0 && vp.stokAvailable > 0)) return;
+                          const remIdr = Math.max(0, Math.round((grandTotal - getTotalPakaiDp() - (parseFloat(bayar || '0') || 0)) * 100) / 100);
+                          if (remIdr <= 0) return;
+                          const needed = Math.min(vp.stokAvailable, Math.round((remIdr / vp.hpp) * 10000) / 10000);
+                          setJumlahValasPayment(needed.toString());
+                        }}
+                        style={{ backgroundColor: '#dbeafe', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 4 }}
+                        disabled={saving || !(vp.hpp > 0 && vp.stokAvailable > 0)}
+                      >
+                        <Text style={{ fontSize: 11, color: '#1d4ed8', fontWeight: '700' }}>= Sesuai Sisa</Text>
+                      </TouchableOpacity>
+                    </View>
+                    <TextInput
+                      style={[styles.input, { backgroundColor: '#fff' }]}
+                      value={jumlahValasPayment}
+                      onChangeText={setJumlahValasPayment}
+                      placeholder="0"
+                      keyboardType="numeric"
+                      editable={!saving}
+                    />
+                    {vp.estTotalIdr > 0 && (
+                      <Text style={{ fontSize: 12, color: '#1e40af', marginTop: 4 }}>
+                        ≈ Rp {vp.estTotalIdr.toLocaleString('id-ID')} (dipakai melunasi: Rp {vp.pakaiIdr.toLocaleString('id-ID')}
+                        {vp.excessIdr > 0.01 ? `, sisa DP Valas: Rp ${vp.excessIdr.toLocaleString('id-ID')}` : ''})
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </View>
+            );
+          })()}
+
+          {/* Bayar Kas / Bank */}
           <View style={styles.formGroup}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <Text style={styles.label}>Bayar (Kontan)</Text>
+              <Text style={styles.label}>
+                {(getTotalPakaiDp() > 0 || getStokValasPreview().pakaiIdr > 0) ? 'Bayar Kas/Bank (Tambahan)' : 'Bayar (Kontan)'}
+              </Text>
               <TouchableOpacity
-                onPress={() => setBayar(grandTotal.toString())}
+                onPress={() => {
+                  const remKas = Math.max(0, Math.round((grandTotal - getTotalPakaiDp() - getStokValasPreview().pakaiIdr) * 100) / 100);
+                  setBayar(remKas.toString());
+                }}
                 style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4 }}
                 disabled={saving}
               >
-                <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700' }}>= Bayar Lunas</Text>
+                <Text style={{ fontSize: 12, color: '#0284c7', fontWeight: '700' }}>= Bayar Sisa Lunas</Text>
               </TouchableOpacity>
             </View>
             <TextInput
@@ -1298,27 +1695,50 @@ export default function PembelianTambahScreen() {
               </Text>
             </View>
 
+            {getTotalPakaiDp() > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Potong DP Beli / Valas:</Text>
+                <Text style={[styles.summaryValue, { color: '#059669', fontWeight: '700' }]}>
+                  - Rp {getTotalPakaiDp().toLocaleString('id-ID')}
+                </Text>
+              </View>
+            )}
+
+            {getStokValasPreview().pakaiIdr > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Bayar Stok Valas:</Text>
+                <Text style={[styles.summaryValue, { color: '#2563eb', fontWeight: '700' }]}>
+                  - Rp {getStokValasPreview().pakaiIdr.toLocaleString('id-ID')}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Bayar (Kontan):</Text>
+              <Text style={styles.summaryLabel}>Bayar Kas/Bank:</Text>
               <Text style={styles.summaryValue}>
-                Rp {(parseFloat(bayar || '0')).toLocaleString('id-ID')}
+                Rp {(parseFloat(bayar || '0') || 0).toLocaleString('id-ID')}
               </Text>
             </View>
 
-            <View style={styles.summaryRow}>
-              <Text style={styles.summaryLabel}>Sisa Hutang:</Text>
-              <Text
-                style={[
-                  styles.summaryValue,
-                  {
-                    fontWeight: 'bold',
-                    color: grandTotal - parseFloat(bayar || '0') > 0 ? '#ef4444' : '#10b981',
-                  },
-                ]}
-              >
-                Rp {(grandTotal - parseFloat(bayar || '0')).toLocaleString('id-ID')}
-              </Text>
-            </View>
+            {(() => {
+              const sisaHutang = Math.round((grandTotal - getTotalPakaiDp() - getStokValasPreview().pakaiIdr - (parseFloat(bayar || '0') || 0)) * 100) / 100;
+              return (
+                <View style={styles.summaryRow}>
+                  <Text style={styles.summaryLabel}>{Math.abs(sisaHutang) < 0.01 ? 'Sisa (LUNAS):' : 'Sisa Hutang:'}</Text>
+                  <Text
+                    style={[
+                      styles.summaryValue,
+                      {
+                        fontWeight: 'bold',
+                        color: sisaHutang > 0.01 ? '#ef4444' : '#10b981',
+                      },
+                    ]}
+                  >
+                    Rp {sisaHutang.toLocaleString('id-ID')}
+                  </Text>
+                </View>
+              );
+            })()}
           </View>
         )}
       </ScrollView>
