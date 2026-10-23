@@ -24,6 +24,8 @@ import { useAuth } from '../../context/AuthContext';
 import NewOnlineModal from '../../components/NewOnlineModal';
 import KartuStokModal from '../../components/KartuStokModal';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
+import WarehouseStockModal from '../../components/WarehouseStockModal';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { useAccess } from '../../context/AccessContext';
 
 // Types aligned with web Item interface (subset used for list)
@@ -41,6 +43,8 @@ export interface Item {
   dpp: number;
   jumlah_online: number;
   sync_stock: boolean;
+  total_warehouse_stock: number;
+  total_warehouse_reserved: number;
 }
 
 // Type for sync result per marketplace
@@ -58,7 +62,7 @@ interface SyncPlatformResult {
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'BarangList'>;
 
-export default function BarangListScreen(): JSX.Element {
+export default function BarangListScreen() {
   const navigation = useNavigation<Nav>();
   const { signOut } = (require('../../context/AuthContext') as any).useAuth?.() || {};
   const [items, setItems] = useState<Item[]>([]);
@@ -76,6 +80,8 @@ export default function BarangListScreen(): JSX.Element {
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
   const [showPreOrder, setShowPreOrder] = useState(false);
+  const [warehouseModalItem, setWarehouseModalItem] = useState<Item | null>(null);
+  const { begin: beginListFetch, isCurrent: isCurrentListFetch } = useRequestGuard();
 
   // PO pending di modal bisa diketuk untuk membuka menu Pre Order (hanya bila akun punya akses menunya)
   const { user: authUser } = useAuth();
@@ -164,12 +170,14 @@ export default function BarangListScreen(): JSX.Element {
     qs.set('nama', nama);
     qs.set('merk', filters.merk || '');
     qs.set('kategori', filters.kategori || '');
+    const requestId = beginListFetch();
 
     try {
       console.log('📋 [BARANG] Starting data fetch via ApiService');
       setLoading(true);
       const endpoint = `/get/masterbarang/search?${qs.toString()}`;
       const data = await ApiService.get(endpoint);
+      if (!isCurrentListFetch(requestId)) return;
 
       if (data && typeof data === 'object' && data.status) {
         const newItems: Item[] = data.data.map((it: any) => ({
@@ -186,6 +194,8 @@ export default function BarangListScreen(): JSX.Element {
           dpp: Number(it.dpp) || 0,
           jumlah_online: Number(it.jumlah_online) || 0,
           sync_stock: Boolean(it.sync_stock),
+          total_warehouse_stock: Number(it.total_warehouse_stock) || 0,
+          total_warehouse_reserved: Number(it.total_warehouse_reserved) || 0,
         }));
 
         setItems(prev => (reset ? newItems : [...prev, ...newItems]));
@@ -196,13 +206,14 @@ export default function BarangListScreen(): JSX.Element {
         console.warn('Fetch error:', reason);
       }
     } catch (e: any) {
+      if (!isCurrentListFetch(requestId)) return;
       console.error('Fetch items error', e);
       if (e?.message !== 'Forbidden' && e?.message !== 'Unauthorized') {
         Alert.alert('Error', 'Gagal mengambil data barang. Silakan periksa koneksi Anda.');
       }
     } finally {
-      setLoading(false);
-      if (refreshing) setRefreshing(false);
+      if (isCurrentListFetch(requestId)) setLoading(false);
+      if (isCurrentListFetch(requestId) && refreshing) setRefreshing(false);
     }
   };
 
@@ -366,6 +377,17 @@ export default function BarangListScreen(): JSX.Element {
         <Text style={styles.subtitle}>{item.sku} • {item.merk}</Text>
         <View style={styles.row}>
           <Text style={styles.badge}>Stok: {item.stok}</Text>
+          {(item.total_warehouse_stock !== 0 || item.total_warehouse_reserved !== 0) && (
+            <TouchableOpacity
+              onPress={(e) => {
+                e.stopPropagation();
+                setWarehouseModalItem(item);
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.badgeWarehouse}>WH: {item.total_warehouse_stock} ▾</Text>
+            </TouchableOpacity>
+          )}
           <Text style={styles.badgeHpp}>HPP: {formatCurrency(item.hpp)}</Text>
           {/* DPP Hidden as requested */}
           <Text style={styles.badge}>Offline: {formatCurrency(item.hargajual)}</Text>
@@ -515,6 +537,19 @@ export default function BarangListScreen(): JSX.Element {
             <TouchableOpacity style={styles.actionItem} onPress={handleOnline}>
               <Ionicons name="cloud-upload-outline" size={22} color="#059669" />
               <Text style={styles.actionText}>Online</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.actionItem}
+              onPress={() => {
+                if (selectedItem) {
+                  setShowActionSheet(false);
+                  setWarehouseModalItem(selectedItem);
+                }
+              }}
+            >
+              <Ionicons name="business-outline" size={22} color="#0284c7" />
+              <Text style={styles.actionText}>Rincian Stok Warehouse</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.actionItem} onPress={handlePreOrder}>
@@ -707,6 +742,15 @@ export default function BarangListScreen(): JSX.Element {
       />
 
       {/* Pre Order Pending Modal */}
+      <WarehouseStockModal
+        visible={Boolean(warehouseModalItem)}
+        itemId={warehouseModalItem?.id || null}
+        itemNama={warehouseModalItem?.nama}
+        itemSku={warehouseModalItem?.sku}
+        mainStock={warehouseModalItem?.stok}
+        onClose={() => setWarehouseModalItem(null)}
+      />
+
       <PreOrderBarangModal
         visible={showPreOrder}
         itemId={selectedItem?.id || null}
@@ -736,6 +780,7 @@ const styles = StyleSheet.create({
   badge: { backgroundColor: '#eef2ff', color: '#3730a3', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12 },
   badgeDpp: { backgroundColor: '#dbeafe', color: '#1e40af', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '600' },
   badgeHpp: { backgroundColor: '#fef3c7', color: '#92400e', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '600' },
+  badgeWarehouse: { backgroundColor: '#e0f2fe', color: '#0369a1', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
   kebab: { paddingHorizontal: 8, justifyContent: 'center' },
   loadMore: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 12 },
   fab: { position: 'absolute', bottom: 20, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#f59e0b', alignItems: 'center', justifyContent: 'center', elevation: 4 },

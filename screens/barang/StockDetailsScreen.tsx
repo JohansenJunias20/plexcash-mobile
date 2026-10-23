@@ -4,34 +4,55 @@ import { RouteProp, useRoute } from '@react-navigation/native';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
-import { useAuth } from '../../context/AuthContext';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 interface WarehouseDetail { warehouse_id: number; warehouse_name: string; warehouse_type: string; on_hand: number; reserved: number; available: number; }
 
-export default function StockDetailsScreen(): JSX.Element {
+export default function StockDetailsScreen() {
   const route = useRoute<RouteProp<AppStackParamList, 'StockDetails'>>();
   const id = route.params.id;
+  const { begin, isCurrent, invalidate } = useRequestGuard();
   const [loading, setLoading] = useState(true);
   const [summary, setSummary] = useState<{ total: number; reserved: number; available: number } | null>(null);
   const [rows, setRows] = useState<WarehouseDetail[]>([]);
 
-  useEffect(() => { (async () => {
-    try {
-      const token = await getTokenAuth();
-      const { signOut } = (require('../../context/AuthContext') as any).useAuth?.() || {};
-      if (!token) { Alert.alert('Session expired', 'Please login'); signOut && (await signOut()); return; }
-      const res = await fetch(`${API_BASE_URL}/get/masterbarang/warehouse-details/${id}`, { headers: { Authorization: `Bearer ${token}` } });
-      const json = await res.json();
-      if (json.status) {
-        const details: WarehouseDetail[] = json.data.details || [];
-        const total = Number(json.data.total_warehouse_stock) || 0;
-        const reserved = Number(json.data.total_warehouse_reserved) || 0;
-        const available = Number(json.data.available_warehouse_stock) || 0;
-        setSummary({ total, reserved, available });
-        setRows(details);
+  useEffect(() => {
+    const requestId = begin();
+    setLoading(true);
+    setSummary(null);
+    setRows([]);
+
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        if (!isCurrent(requestId)) return;
+        const { signOut } = (require('../../context/AuthContext') as any).useAuth?.() || {};
+        if (!token) { Alert.alert('Session expired', 'Please login'); signOut && (await signOut()); return; }
+        const res = await fetch(`${API_BASE_URL}/get/masterbarang/warehouse-details/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+        const json = await res.json();
+        if (!isCurrent(requestId)) return;
+        if (json.status) {
+          const data = json.data || {};
+          const details: WarehouseDetail[] = data.details || [];
+          const totalsObj = data.totals;
+          const total = Number(totalsObj?.total_warehouse_stock ?? data.total_warehouse_stock) || 0;
+          const reserved = Number(totalsObj?.total_warehouse_reserved ?? data.total_warehouse_reserved) || 0;
+          const available = Number(totalsObj?.available_warehouse_stock ?? data.available_warehouse_stock) || 0;
+          setSummary({ total, reserved, available });
+          setRows(details);
+        }
+      } catch (e) {
+        if (!isCurrent(requestId)) return;
+        console.error('Error loading stock details:', e);
+      } finally {
+        if (isCurrent(requestId)) setLoading(false);
       }
-    } finally { setLoading(false); }
-  })(); }, [id]);
+    })();
+
+    return () => {
+      invalidate();
+    };
+  }, [id, begin, isCurrent, invalidate]);
 
   if (loading) return <View style={styles.center}><ActivityIndicator /></View>;
 
@@ -65,4 +86,3 @@ const styles = StyleSheet.create({
   row: { backgroundColor: 'white', marginHorizontal: 12, marginVertical: 6, padding: 12, borderRadius: 10, elevation: 2 },
   cell: { color: '#374151' },
 });
-
