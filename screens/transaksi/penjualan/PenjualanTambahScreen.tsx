@@ -81,6 +81,7 @@ export default function PenjualanTambahScreen() {
   const [kodeBaganAkun, setKodeBaganAkun] = useState('');
   const [baganAkunName, setBaganAkunName] = useState('');
   const [biayaService, setBiayaService] = useState('');
+  const [diskon, setDiskon] = useState('');
   const [fakturPajak, setFakturPajak] = useState('');
   const [noInvoice, setNoInvoice] = useState('');
   const [noSuratJalan, setNoSuratJalan] = useState('');
@@ -173,7 +174,10 @@ export default function PenjualanTambahScreen() {
       return total + includePrice * qty;
     }, 0);
     const biayaServiceNum = parseFloat(biayaService || '0');
-    return itemsTotal + biayaServiceNum;
+    const gross = itemsTotal + biayaServiceNum;
+    const diskonPct = parseFloat(diskon || '0') || 0;
+    const diskonAmt = diskonPct > 0 ? Math.round(gross * (diskonPct / 100) * 100) / 100 : 0;
+    return Math.max(0, gross - diskonAmt);
   };
 
   // Helper method: Calculate base total (without PPN - always use exclude price) - SAMA seperti web
@@ -360,7 +364,7 @@ export default function PenjualanTambahScreen() {
 
     setTerbayar(settled.toString());
     setKembalian(change);
-  }, [bayar, itemDetails, biayaService, isPkpActive, ppnRate, ppnMode]);
+  }, [bayar, itemDetails, biayaService, diskon, isPkpActive, ppnRate, ppnMode]);
 
   const loadInitialData = async () => {
     try {
@@ -811,11 +815,14 @@ export default function PenjualanTambahScreen() {
         sku: itemDetail.sku,
       }));
 
-      const sisa = calculateSisa();
+      const sisa = Math.max(0, Math.round(calculateSisa() * 100) / 100);
       const total = itemDetails.reduce(
         (a, b) => a + parseFloat(b.hargajual === '' ? '0' : b.hargajual) * parseInt(b.qty),
         0
       );
+      const grossTotal = total + (parseFloat(biayaService || '0') || 0);
+      const diskonPctVal = parseFloat(diskon || '0') || 0;
+      const diskonNominalVal = diskonPctVal > 0 ? Math.round(grossTotal * (diskonPctVal / 100) * 100) / 100 : 0;
 
       // API Call (SAMA seperti web lines 2216-2258)
       const response = await fetch(`${API_BASE_URL}/penjualan?timestamp=${moment().unix()}`, {
@@ -853,6 +860,9 @@ export default function PenjualanTambahScreen() {
               ppn: ppnRate,
               useppn: isPkpActive,
               warehouse_id: selectedWarehouse || null,
+              diskon: diskonNominalVal > 0 ? diskonNominalVal : null,
+              diskon_persen: diskonPctVal > 0 ? diskonPctVal : null,
+              kodeBA_diskon: diskonNominalVal > 0 ? '43.1' : null,
             },
             detailpenjualan: data,
           },
@@ -1329,6 +1339,24 @@ export default function PenjualanTambahScreen() {
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Pembayaran</Text>
 
+          {/* Diskon (%) */}
+          <View style={styles.formGroup}>
+            <Text style={styles.label}>Diskon (%)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="0"
+              value={diskon}
+              onChangeText={(txt) => {
+                const cleaned = txt.replace(/[^0-9.]/g, '');
+                const num = parseFloat(cleaned);
+                if (cleaned === '' || (!isNaN(num) && num >= 0 && num <= 100)) {
+                  setDiskon(cleaned);
+                }
+              }}
+              keyboardType="numeric"
+            />
+          </View>
+
           {/* Summary */}
           <View style={styles.summaryCard}>
             <View style={styles.summaryRow}>
@@ -1343,6 +1371,15 @@ export default function PenjualanTambahScreen() {
                 <Text style={styles.summaryLabel}>PPN ({ppnRate}%):</Text>
                 <Text style={styles.summaryValue}>
                   Rp {calculatePpnAmount().toLocaleString('id-ID')}
+                </Text>
+              </View>
+            )}
+
+            {(parseFloat(diskon || '0') || 0) > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryLabel, { color: '#dc2626' }]}>Diskon ({parseFloat(diskon)}%):</Text>
+                <Text style={[styles.summaryValue, { color: '#dc2626' }]}>
+                  - Rp {Math.round(((calculateBaseTotal() + calculatePpnAmount()) * (parseFloat(diskon) / 100))).toLocaleString('id-ID')}
                 </Text>
               </View>
             )}

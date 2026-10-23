@@ -27,6 +27,8 @@ export interface PiutangItem {
   online_id: string | null;
   total: number | string;
   biaya_service: number | string | null;
+  diskon?: number | string | null;
+  diskon_persen?: number | string | null;
   bayar: number | string;
   tgl_jatuh_tempo: string | null;
 }
@@ -60,7 +62,7 @@ const formatRupiah = (val: number | string) => {
   return (num < 0 ? '-Rp ' : 'Rp ') + Math.abs(Math.round(num)).toLocaleString('id-ID');
 };
 
-const getTotalNota = (item: PiutangItem) => toNum(item.total) + toNum(item.biaya_service);
+const getTotalNota = (item: PiutangItem) => toNum(item.total) + toNum(item.biaya_service) - toNum(item.diskon);
 const getSisa = (item: PiutangItem) => getTotalNota(item) - toNum(item.bayar);
 
 // Jatuh tempo = tanggalnya sudah lewat (sebelum hari ini) dan belum lunas -
@@ -836,6 +838,16 @@ export default function PenjualanPiutangScreen() {
                         {selectedItem.online_id !== null ? '🌐 Online' : '🏪 Offline'}
                       </Text>
                     </View>
+                    {toNum(selectedItem.diskon) > 0 && (
+                      <View style={styles.detailRow}>
+                        <Text style={styles.detailLabel}>
+                          Diskon{toNum(selectedItem.diskon_persen) > 0 ? ` (${toNum(selectedItem.diskon_persen)}%)` : ''}:
+                        </Text>
+                        <Text style={[styles.detailValueBold, { color: '#DC2626' }]}>
+                          -{formatRupiah(selectedItem.diskon || 0)}
+                        </Text>
+                      </View>
+                    )}
                     <View style={styles.detailRow}>
                       <Text style={styles.detailLabel}>Total Nota:</Text>
                       <Text style={styles.detailValueBold}>{formatRupiah(getTotalNota(selectedItem))}</Text>

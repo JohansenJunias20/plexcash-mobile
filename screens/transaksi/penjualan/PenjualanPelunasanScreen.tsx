@@ -114,7 +114,7 @@ export default function PenjualanPelunasanScreen() {
           const res = await ApiService.getPenjualanById(row.id_penjualan);
           if (res.status && res.data && res.data.length > 0) {
             const p = res.data[0];
-            totalVal = toNum(p.total) + toNum(p.biaya_service) - (toNum(p.bayar) - toNum(row.saldo));
+            totalVal = toNum(p.total) + toNum(p.biaya_service) - toNum(p.diskon) - (toNum(p.bayar) - toNum(row.saldo));
           }
         } else if (row.id_retur) {
           const res = await ApiService.getReturPenjualanById(row.id_retur);
@@ -198,7 +198,7 @@ export default function PenjualanPelunasanScreen() {
 
       const newItems: PelunasanItem[] = [];
       for (const p of penRes.data) {
-        const sisa = toNum(p.total) + toNum(p.biaya_service) - toNum(p.bayar);
+        const sisa = toNum(p.total) + toNum(p.biaya_service) - toNum(p.diskon) - toNum(p.bayar);
         if (sisa <= 0) continue; // sudah lunas
         newItems.push({
           idPenjualan: parseInt(String(p.id)),
@@ -243,7 +243,7 @@ export default function PenjualanPelunasanScreen() {
     if (!res.status || !Array.isArray(res.data)) return [];
     return res.data
       .map((p: any) => {
-        const total = toNum(p.total) + toNum(p.biaya_service);
+        const total = toNum(p.total) + toNum(p.biaya_service) - toNum(p.diskon);
         const bayar = toNum(p.bayar);
         return {
           id: parseInt(String(p.id)),

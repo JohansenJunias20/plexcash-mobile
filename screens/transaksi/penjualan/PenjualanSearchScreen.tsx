@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import IntervalDatePicker from '../../../components/pembelian/IntervalDatePicker';
 import SearchCustomerModal, { CustomerItem } from '../../../components/penjualan/SearchCustomerModal';
 
@@ -27,6 +28,8 @@ interface PenjualanItem {
   total: string;
   bayar: string;
   biaya_service: string;
+  diskon?: string | number | null;
+  diskon_persen?: string | number | null;
   service: boolean;
   shop_name?: string;
   online_id?: string;
@@ -81,8 +84,10 @@ export default function PenjualanSearchScreen() {
   // Loading state
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const loadGuard = useRequestGuard();
 
   const loadData = async (start: string, end: string, isRefresh = false) => {
+    const requestId = loadGuard.begin();
     try {
       if (isRefresh) {
         setRefreshing(true);
@@ -91,6 +96,7 @@ export default function PenjualanSearchScreen() {
       }
 
       const token = await getTokenAuth();
+      if (!loadGuard.isCurrent(requestId)) return;
       if (!token) {
         Alert.alert('Error', 'Session expired. Please login again.');
         return;
@@ -102,18 +108,21 @@ export default function PenjualanSearchScreen() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const penjualanData = await penjualanRes.json();
+      if (!loadGuard.isCurrent(requestId)) return;
 
       // Fetch customers
       const customerRes = await fetch(`${API_BASE_URL}/get/customer`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const customerData = await customerRes.json();
+      if (!loadGuard.isCurrent(requestId)) return;
 
       // Fetch ecommerce data
       const ecommerceRes = await fetch(`${API_BASE_URL}/get/ecommerce`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const ecommerceData = await ecommerceRes.json();
+      if (!loadGuard.isCurrent(requestId)) return;
 
       // Fetch detail penjualan for no_po and no_sj
       const id_pj = penjualanData.data?.map((item: any) => item.id) || [];
@@ -129,6 +138,7 @@ export default function PenjualanSearchScreen() {
           body: JSON.stringify({ id_penjualan: id_pj }),
         });
         detailData = await detailRes.json();
+        if (!loadGuard.isCurrent(requestId)) return;
       }
 
       if (penjualanData.status && customerData.status) {
@@ -173,7 +183,9 @@ export default function PenjualanSearchScreen() {
             no_sj,
             faktur_pajak: item.faktur_pajak || '',
             no_invoice: item.no_invoice || '',
-            lunas: parseFloat(item.bayar) >= (parseFloat(item.total) + parseFloat(item.biaya_service || '0')),
+            diskon: item.diskon || 0,
+            diskon_persen: item.diskon_persen || null,
+            lunas: (parseFloat(item.bayar) || 0) >= ((parseFloat(item.total) || 0) + (parseFloat(item.biaya_service || '0') || 0) - (parseFloat(item.diskon || '0') || 0)),
             changed: false,
             ppn: item.ppn || 0,
             useppn: item.useppn || 0,
@@ -186,11 +198,14 @@ export default function PenjualanSearchScreen() {
         Alert.alert('Error', 'Failed to load data');
       }
     } catch (error) {
+      if (!loadGuard.isCurrent(requestId)) return;
       console.error('Load data error:', error);
       Alert.alert('Error', 'Failed to load data');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (loadGuard.isCurrent(requestId)) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   };
 
@@ -512,8 +527,20 @@ export default function PenjualanSearchScreen() {
           <View style={styles.amountRow}>
             <View style={styles.amountItem}>
               <Text style={styles.amountLabel}>Total</Text>
-              <Text style={styles.amountValue}>Rp {formatCurrency(item.total)}</Text>
+              <Text style={styles.amountValue}>
+                Rp {formatCurrency((parseFloat(item.total) || 0) + (parseFloat(item.biaya_service || '0') || 0) - (parseFloat(String(item.diskon || '0')) || 0))}
+              </Text>
             </View>
+            {(parseFloat(String(item.diskon || '0')) || 0) > 0 && (
+              <View style={styles.amountItem}>
+                <Text style={styles.amountLabel}>
+                  Diskon{item.diskon_persen ? ` (${parseFloat(String(item.diskon_persen))}%)` : ''}
+                </Text>
+                <Text style={[styles.amountValue, { color: '#DC2626' }]}>
+                  -Rp {formatCurrency(item.diskon || 0)}
+                </Text>
+              </View>
+            )}
             {parseFloat(item.biaya_service) > 0 && (
               <View style={styles.amountItem}>
                 <Text style={styles.amountLabel}>Service</Text>

@@ -42,8 +42,11 @@ interface PenjualanData {
   keterangan: string;
   total: string;
   bayar: string;
+  bayarkontan?: string;
   biaya_service: string;
   biaya_tambahan: string;
+  diskon?: string | number | null;
+  diskon_persen?: string | number | null;
   service: boolean;
   shop_name?: string;
   online_id?: string;
@@ -464,17 +467,24 @@ export default function PenjualanRincianScreen() {
     return itemDetails.reduce((total, item) => total + item.subtotal, 0);
   };
 
+  const getDiskonAmount = () => {
+    const gross = calculateTotal() + (parseFloat(data.biaya_service) || 0) + (parseFloat(data.biaya_tambahan) || 0);
+    const diskonPct = data.diskon_persen != null ? (parseFloat(String(data.diskon_persen)) || 0) : 0;
+    if (diskonPct > 0) return gross * (diskonPct / 100);
+    return parseFloat(String(data.diskon || '0')) || 0;
+  };
+
   const calculateGrandTotal = () => {
     const itemsTotal = calculateTotal();
     const biayaService = parseFloat(data.biaya_service) || 0;
     const biayaTambahan = parseFloat(data.biaya_tambahan) || 0;
-    return itemsTotal + biayaService + biayaTambahan;
+    return Math.max(0, itemsTotal + biayaService + biayaTambahan - getDiskonAmount());
   };
 
   const calculateRemaining = () => {
     const grandTotal = calculateGrandTotal();
     const bayar = parseFloat(data.bayar) || 0;
-    return grandTotal - bayar;
+    return Math.max(0, grandTotal - bayar);
   };
 
   const calculateTotalPayment = () => {
@@ -507,7 +517,7 @@ export default function PenjualanRincianScreen() {
 
   const total = calculateTotal();
   const totalPayment = calculateTotalPayment();
-  const sisa = total - totalPayment;
+  const sisa = calculateRemaining();
 
   return (
     <SafeAreaView style={styles.safeContainer}>
@@ -876,6 +886,17 @@ export default function PenjualanRincianScreen() {
           </View>
         )}
 
+        {getDiskonAmount() > 0 && (
+          <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, { color: '#dc2626' }]}>
+              Diskon{data.diskon_persen != null && parseFloat(String(data.diskon_persen)) > 0 ? ` (${parseFloat(String(data.diskon_persen))}%)` : ''}:
+            </Text>
+            <Text style={[styles.summaryValue, { color: '#dc2626' }]}>
+              - {formatCurrency(getDiskonAmount())}
+            </Text>
+          </View>
+        )}
+
         <View style={styles.divider} />
 
         <View style={styles.summaryRow}>
@@ -888,7 +909,7 @@ export default function PenjualanRincianScreen() {
         <View style={styles.summaryRow}>
           <Text style={styles.summaryLabel}>Total Bayar:</Text>
           <Text style={styles.summaryValue}>
-            {formatCurrency(totalPayment)}
+            {formatCurrency(parseFloat(data.bayar || '0') || totalPayment)}
           </Text>
         </View>
 
