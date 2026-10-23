@@ -362,11 +362,104 @@ export default function GrafikPenjualanTab() {
     return Array.from(agg.values()).sort((x, y) => y.qty - x.qty).slice(0, 10);
   }, [selectedBarangs, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling]);
 
-  // Foto produk (berdasarkan SKU) menyusul; abaikan bila peringkat sudah berganti
+  // Ringkasan Total Qty Terjual untuk masing-masing barang yang dipilih user (termasuk yang 0 terjual)
+  const selectedItemsTotals = useMemo(() => {
+    if (selectedBarangs.length === 0) {
+      return { items: [] as any[], grandTotalQty: 0 };
+    }
+    const combinedEcer = [...dataEcer, ...dataOfflineEcer];
+    const combinedBundling = [...dataBundling, ...dataOfflineBundling];
+    const matchEcom = (idEcom: any) =>
+      currentEcommerce === 0 || Number(idEcom) === Number(currentEcommerce);
+
+    const items = selectedBarangs.map((item, idx) => {
+      const storeQtyMap = new Map<number, number>();
+      const addStoreQty = (idEcom: number, qty: number) => {
+        if (qty <= 0) return;
+        storeQtyMap.set(idEcom, (storeQtyMap.get(idEcom) || 0) + qty);
+      };
+
+      let ecerQty = 0;
+      let bundlingQty = 0;
+      const isBundlingItem = Boolean(item.id_bundling && !item.id_barang);
+
+      if (isBundlingItem) {
+        for (const bd of combinedBundling) {
+          if (!matchEcom(bd.id_ecommerce)) continue;
+          const matched =
+            bd.id != null && item.id_bundling != null
+              ? Number(bd.id) === Number(item.id_bundling)
+              : bd.sku == item.sku;
+          if (!matched) continue;
+          const q = Number(bd.tot_qty) || 0;
+          bundlingQty += q;
+          addStoreQty(Number(bd.id_ecommerce) || 0, q);
+        }
+      } else {
+        for (const dt of combinedEcer) {
+          if (!matchEcom(dt.id_ecommerce)) continue;
+          const matched =
+            dt.id != null && item.id_barang != null
+              ? Number(dt.id) === Number(item.id_barang)
+              : Boolean(item.sku && dt.sku == item.sku);
+          if (!matched) continue;
+          const q = Number(dt.tot_qty) || 0;
+          ecerQty += q;
+          addStoreQty(Number(dt.id_ecommerce) || 0, q);
+        }
+
+        for (const bd of combinedBundling) {
+          if (!matchEcom(bd.id_ecommerce)) continue;
+          if (Array.isArray(bd.children) && bd.children.length > 0) {
+            if (!item.sku) continue;
+            for (const child of bd.children) {
+              if (child.sku == item.sku) {
+                const q = (Number(bd.tot_qty) || 0) * (Number(child.qty_required) || 1);
+                bundlingQty += q;
+                addStoreQty(Number(bd.id_ecommerce) || 0, q);
+              }
+            }
+          } else if (!Array.isArray(bd.children) && selectedBarangs.length === 1) {
+            const q = (Number(bd.tot_qty) || 0) * (Number(bd.qty_required) || 1);
+            bundlingQty += q;
+            addStoreQty(Number(bd.id_ecommerce) || 0, q);
+          }
+        }
+      }
+
+      const totalQty = ecerQty + bundlingQty;
+      const perStore = Array.from(storeQtyMap.entries())
+        .filter(([, q]) => q > 0)
+        .sort((a, b) => b[1] - a[1])
+        .map(([id_ecommerce, qty]) => ({
+          id_ecommerce,
+          storeName: resolveStoreLabel(id_ecommerce),
+          qty,
+        }));
+
+      return {
+        key: `${isBundlingItem ? 'b' : 'e'}:${item.id_barang || item.id_bundling || item.sku}-${idx}`,
+        nama: item.nama,
+        sku: item.sku || '',
+        isBundlingItem,
+        ecerQty,
+        bundlingQty,
+        totalQty,
+        perStore,
+      };
+    });
+
+    items.sort((a, b) => b.totalQty - a.totalQty);
+    const grandTotalQty = items.reduce((sum, it) => sum + it.totalQty, 0);
+    return { items, grandTotalQty };
+  }, [selectedBarangs, currentEcommerce, ecommerceList, dataEcer, dataOfflineEcer, dataBundling, dataOfflineBundling]);
+
+  // Foto produk (berdasarkan SKU) menyusul; abaikan bila daftar sudah berganti
   useEffect(() => {
     const requestId = imageGuard.begin();
     setTopImages({});
-    const skus = topItems.map((t) => t.sku).filter(Boolean);
+    const sourceList = selectedBarangs.length > 0 ? selectedItemsTotals.items : topItems;
+    const skus = Array.from(new Set(sourceList.map((t: any) => t.sku).filter(Boolean)));
     if (skus.length === 0) return;
     ApiService.post('/get/product/images', { skus })
       .then((imgRes: any) => {
@@ -376,7 +469,7 @@ export default function GrafikPenjualanTab() {
       .catch(() => {
         // tanpa foto tetap tampil
       });
-  }, [topItems, imageGuard]);
+  }, [selectedBarangs.length, selectedItemsTotals.items, topItems, imageGuard]);
 
   const currentEcommerceName = currentEcommerce === 0
     ? 'Semua toko + offline'
@@ -662,6 +755,79 @@ export default function GrafikPenjualanTab() {
           />
         </View>
 
+        {/* Ringkasan Total Qty Terjual per Barang Terpilih */}
+        {selectedBarangs.length > 0 && !isLoading && (
+          <View style={styles.topCard}>
+            <View style={styles.summaryHeaderRow}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.topTitle}>
+                  Total Qty Terjual ({selectedItemsTotals.items.length} Barang)
+                </Text>
+                <Text style={styles.topSubtitle}>
+                  {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
+                </Text>
+              </View>
+              <View style={styles.grandTotalBadge}>
+                <Text style={styles.grandTotalBadgeText}>
+                  Total: {selectedItemsTotals.grandTotalQty.toLocaleString('id-ID')} pcs
+                </Text>
+              </View>
+            </View>
+
+            {selectedItemsTotals.items.map((item: any, i: number) => {
+              const maxQty = selectedItemsTotals.items[0]?.totalQty || 0;
+              const barPct = maxQty > 0 && item.totalQty > 0
+                ? Math.max(2, (item.totalQty / maxQty) * 100)
+                : 0;
+              return (
+                <View key={item.key} style={styles.topRow}>
+                  <View style={styles.topRowMain}>
+                    <Text style={styles.topRank}>{i + 1}</Text>
+                    <View style={styles.topThumb}>
+                      {item.sku && topImages[item.sku] ? (
+                        <Image source={{ uri: cleanImageUrl(topImages[item.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
+                      ) : null}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.topName} numberOfLines={2}>
+                        {item.isBundlingItem ? `[Bundling] ${item.nama}` : item.nama}
+                      </Text>
+                      {item.sku ? <Text style={styles.topSku}>SKU: {item.sku}</Text> : null}
+                      {!item.isBundlingItem && item.bundlingQty > 0 && (
+                        <Text style={styles.bundlingSplitNote}>
+                          Ecer: {item.ecerQty.toLocaleString('id-ID')} + Bundling: {item.bundlingQty.toLocaleString('id-ID')}
+                        </Text>
+                      )}
+                      {currentEcommerce === 0 && showPerStore && item.perStore.length > 0 && (
+                        <View style={styles.perStorePillsRow}>
+                          {item.perStore.map((st: any) => (
+                            <View key={st.id_ecommerce} style={styles.perStorePill}>
+                              <Text style={styles.perStorePillText}>
+                                {st.storeName}: {st.qty.toLocaleString('id-ID')}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.topQty,
+                        item.totalQty === 0 && { color: '#9ca3af' },
+                      ]}
+                    >
+                      {item.totalQty.toLocaleString('id-ID')} {item.isBundlingItem ? 'paket' : 'pcs'}
+                    </Text>
+                  </View>
+                  <View style={styles.topBarTrack}>
+                    <View style={[styles.topBarFill, { width: `${barPct}%` }]} />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
         {/* Top 10 barang terlaris (mengikuti tab toko & tanggal; hanya mode Semua Barang) */}
         {selectedBarangs.length === 0 && !isLoading && topItems.length > 0 && (
           <View style={styles.topCard}>
@@ -788,6 +954,13 @@ const styles = StyleSheet.create({
   perStoreToggleTextActive: { color: '#ffffff' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   topCard: { backgroundColor: 'white', margin: 12, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: '#e5e7eb' },
+  summaryHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 },
+  grandTotalBadge: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
+  grandTotalBadgeText: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
+  bundlingSplitNote: { fontSize: 10, color: '#7c3aed', fontWeight: '500', marginTop: 2 },
+  perStorePillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
+  perStorePill: { backgroundColor: '#f3f4f6', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
+  perStorePillText: { fontSize: 10, color: '#4b5563', fontWeight: '600' },
   topTitle: { fontWeight: 'bold', fontSize: 15, color: '#1f2937' },
   topSubtitle: { fontSize: 11, color: '#6b7280', marginTop: 2, marginBottom: 6 },
   topRow: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#f3f4f6' },
