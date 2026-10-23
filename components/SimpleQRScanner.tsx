@@ -112,7 +112,7 @@ const SimpleQRScanner = ({ onScanSuccess, onCancel, onSwitchToManual }: Props): 
           <Text style={styles.permissionTitle}>Camera Permission Required</Text>
           <Text style={styles.permissionText}>We need access to your camera to scan QR codes for authentication.</Text>
           <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-            <Text style={styles.permissionButtonText}>Grant Permission</Text>
+            <Text style={styles.permissionButtonText}>Continue</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.manualButton, { backgroundColor: '#10B981' }]} onPress={() => setShowPINLogin(true)}>
             <Ionicons name="keypad-outline" size={20} color="white" style={{ marginRight: 8 }} />

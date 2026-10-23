@@ -412,7 +412,7 @@ export default function ScanSearchScreen() {
               Diperlukan akses kamera untuk scan barcode resi dan mencari pesanan terkait.
             </Text>
             <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-              <Text style={styles.permissionButtonText}>Berikan Izin</Text>
+              <Text style={styles.permissionButtonText}>Lanjutkan</Text>
             </TouchableOpacity>
           </View>
         </LinearGradient>

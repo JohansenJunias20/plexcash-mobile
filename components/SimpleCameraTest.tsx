@@ -42,7 +42,7 @@ const SimpleCameraTest = ({ onClose }: Props): JSX.Element => {
       <View style={styles.container}>
         <Text style={styles.text}>Camera permission not granted</Text>
         <TouchableOpacity style={styles.button} onPress={requestPermission}>
-          <Text style={styles.buttonText}>Grant Permission</Text>
+          <Text style={styles.buttonText}>Continue</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.button} onPress={onClose}>
           <Text style={styles.buttonText}>Close</Text>

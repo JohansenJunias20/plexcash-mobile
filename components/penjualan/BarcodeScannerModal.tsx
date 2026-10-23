@@ -221,7 +221,7 @@ export default function BarcodeScannerModal({ visible, onClose, onScan }: Props)
                     Please grant camera permission to scan barcodes
                   </Text>
                   <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-                    <Text style={styles.permissionButtonText}>Grant Permission</Text>
+                    <Text style={styles.permissionButtonText}>Continue</Text>
                   </TouchableOpacity>
                 </View>
               ) : !device ? (

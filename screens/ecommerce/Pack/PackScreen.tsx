@@ -582,7 +582,7 @@ export default function PackScreen(): React.JSX.Element {
               We need access to your camera to scan shipping labels for packing.
             </Text>
             <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-              <Text style={styles.permissionButtonText}>Grant Permission</Text>
+              <Text style={styles.permissionButtonText}>Continue</Text>
             </TouchableOpacity>
           </View>
         </LinearGradient>

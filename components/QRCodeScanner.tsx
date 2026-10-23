@@ -114,7 +114,7 @@ const QRCodeScanner = ({ onScanSuccess, onCancel }: Props): JSX.Element => {
         <Text style={styles.errorText}>No Access to Camera</Text>
         <Text style={styles.errorSubText}>Camera permission is needed to scan QR codes. You can also enter the QR code text manually.</Text>
         <TouchableOpacity style={styles.cancelButton} onPress={requestPermission}>
-          <Text style={styles.cancelButtonText}>Grant Permission</Text>
+          <Text style={styles.cancelButtonText}>Continue</Text>
         </TouchableOpacity>
         <TouchableOpacity style={[styles.cancelButton, { marginTop: 10, backgroundColor: '#10B981' }]} onPress={() => setShowPINLogin(true)}>
           <Text style={[styles.cancelButtonText, { color: 'white' }]}>Login Kode PIN Web</Text>

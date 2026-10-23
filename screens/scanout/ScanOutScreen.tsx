@@ -739,7 +739,7 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
               We need access to your camera to scan order numbers from shipping labels.
             </Text>
             <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-              <Text style={styles.permissionButtonText}>Grant Permission</Text>
+              <Text style={styles.permissionButtonText}>Continue</Text>
             </TouchableOpacity>
           </View>
         </LinearGradient>

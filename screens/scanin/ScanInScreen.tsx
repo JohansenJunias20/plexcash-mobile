@@ -359,7 +359,7 @@ export default function ScanInScreen(): JSX.Element {
               Kami memerlukan akses kamera untuk scan nomor resi dari paket retur.
             </Text>
             <TouchableOpacity style={styles.permissionButton} onPress={requestPermission}>
-              <Text style={styles.permissionButtonText}>Berikan Izin</Text>
+              <Text style={styles.permissionButtonText}>Lanjutkan</Text>
             </TouchableOpacity>
           </View>
         </LinearGradient>

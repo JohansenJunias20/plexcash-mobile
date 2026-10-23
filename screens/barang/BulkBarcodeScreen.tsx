@@ -42,7 +42,7 @@ export default function BulkBarcodeScreen(): JSX.Element {
     return (
       <View style={styles.center}>
         <Text>Camera permission is required</Text>
-        <TouchableOpacity style={styles.button} onPress={requestPermission}><Text style={{ color: 'white' }}>Grant Permission</Text></TouchableOpacity>
+        <TouchableOpacity style={styles.button} onPress={requestPermission}><Text style={{ color: 'white' }}>Continue</Text></TouchableOpacity>
       </View>
     );
   }

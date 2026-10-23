@@ -3256,7 +3256,7 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
                   <Ionicons name="camera" size={64} color="#EF4444" />
                   <Text style={styles.scannerPlaceholderText}>No access to camera</Text>
                   <TouchableOpacity style={styles.permissionButton} onPress={requestCameraPermission}>
-                    <Text style={styles.permissionButtonText}>Grant Permission</Text>
+                    <Text style={styles.permissionButtonText}>Continue</Text>
                   </TouchableOpacity>
                 </View>
               ) : device == null ? (
