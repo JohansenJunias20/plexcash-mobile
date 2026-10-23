@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
+import { useRequestGuard } from '../hooks/useRequestGuard';
 import {
   loadingTimeEstimator,
   LoadingEstimate,
@@ -39,6 +40,7 @@ interface SearchBarangModalProps {
   onClose: () => void;
   onSelect: (items: BarangItem[]) => void;
   multiSelect?: boolean;
+  initialSelectedItems?: BarangItem[];
   excludeIds?: number[]; // IDs to exclude from search results
   title?: string;
   onAddNewItem?: () => void;
@@ -49,6 +51,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
   onClose,
   onSelect,
   multiSelect = false,
+  initialSelectedItems = [],
   excludeIds = [],
   title = 'Cari Barang',
   onAddNewItem,
@@ -64,6 +67,14 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
   const [loadingProgress, setLoadingProgress] = useState<LoadingProgress | null>(null);
   const loadingStartTimeRef = useRef<number>(0);
   const progressIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const requestGuard = useRequestGuard();
+
+  const clearProgressInterval = () => {
+    if (progressIntervalRef.current) {
+      clearInterval(progressIntervalRef.current);
+      progressIntervalRef.current = null;
+    }
+  };
 
   // Initialize loading time estimator
   useEffect(() => {
@@ -72,19 +83,20 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
 
   useEffect(() => {
     if (visible) {
-      // Reset state when modal opens
+      // Reset state when modal opens (preserve pre-selected items in multiSelect mode)
       setQuery('');
-      setSelectedItems([]);
+      setSelectedItems(
+        multiSelect && initialSelectedItems && initialSelectedItems.length > 0
+          ? [...initialSelectedItems]
+          : []
+      );
       setSearchBy('nama');
 
       // Auto-load all items when modal opens
       loadAllItems();
     } else {
-      // Clear progress tracking when modal closes
-      if (progressIntervalRef.current) {
-        clearInterval(progressIntervalRef.current);
-        progressIntervalRef.current = null;
-      }
+      requestGuard.invalidate();
+      clearProgressInterval();
       setLoadingProgress(null);
       setLoadingEstimate(null);
     }
@@ -92,8 +104,10 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
 
   // Load all items when modal opens (auto-load)
   const loadAllItems = async () => {
+    const requestId = requestGuard.begin();
     try {
       setLoading(true);
+      clearProgressInterval();
 
       // Get initial estimate and start tracking
       const estimate = loadingTimeEstimator.getEstimate();
@@ -117,6 +131,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
       }, 500);
 
       const token = await getTokenAuth();
+      if (!requestGuard.isCurrent(requestId)) return;
 
       if (!token) {
         Alert.alert('Error', 'Session expired. Please login again.');
@@ -134,8 +149,10 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (!requestGuard.isCurrent(requestId)) return;
 
       const data = await res.json();
+      if (!requestGuard.isCurrent(requestId)) return;
 
       // Calculate actual loading time
       const loadingDuration = Date.now() - loadingStartTimeRef.current;
@@ -146,6 +163,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
 
         // Record loading time for future estimates
         await loadingTimeEstimator.recordLoadingTime(data.data.length, loadingDuration);
+        if (!requestGuard.isCurrent(requestId)) return;
 
         // Filter out excluded items
         const filteredItems = data.data
@@ -168,26 +186,27 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
         setItems([]);
       }
     } catch (error) {
+      if (!requestGuard.isCurrent(requestId)) return;
       console.error('Load all items error:', error);
       Alert.alert('Error', 'Failed to load items');
     } finally {
-      setLoading(false);
-      // Clear progress tracking
-      if (progressIntervalRef.current) {
-        clearInterval(progressIntervalRef.current);
-        progressIntervalRef.current = null;
+      if (requestGuard.isCurrent(requestId)) {
+        setLoading(false);
+        clearProgressInterval();
       }
     }
   };
 
   const searchItems = async (searchQuery: string = query) => {
     if (!searchQuery.trim()) {
-      setItems([]);
+      loadAllItems();
       return;
     }
 
+    const requestId = requestGuard.begin();
     try {
       setLoading(true);
+      clearProgressInterval();
 
       // Get initial estimate and start tracking
       const estimate = loadingTimeEstimator.getEstimate();
@@ -211,6 +230,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
       }, 500);
 
       const token = await getTokenAuth();
+      if (!requestGuard.isCurrent(requestId)) return;
 
       if (!token) {
         Alert.alert('Error', 'Session expired. Please login again.');
@@ -233,8 +253,10 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (!requestGuard.isCurrent(requestId)) return;
 
       const data = await res.json();
+      if (!requestGuard.isCurrent(requestId)) return;
 
       // Calculate actual loading time
       const loadingDuration = Date.now() - loadingStartTimeRef.current;
@@ -245,6 +267,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
 
         // Record loading time for future estimates
         await loadingTimeEstimator.recordLoadingTime(data.data.length, loadingDuration);
+        if (!requestGuard.isCurrent(requestId)) return;
 
         // Filter out excluded items
         const filteredItems = data.data
@@ -267,14 +290,13 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
         setItems([]);
       }
     } catch (error) {
+      if (!requestGuard.isCurrent(requestId)) return;
       console.error('Search items error:', error);
       Alert.alert('Error', 'Failed to search items');
     } finally {
-      setLoading(false);
-      // Clear progress tracking
-      if (progressIntervalRef.current) {
-        clearInterval(progressIntervalRef.current);
-        progressIntervalRef.current = null;
+      if (requestGuard.isCurrent(requestId)) {
+        setLoading(false);
+        clearProgressInterval();
       }
     }
   };
@@ -375,7 +397,12 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
                 autoFocus
               />
               {query.length > 0 && (
-                <TouchableOpacity onPress={() => setQuery('')}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setQuery('');
+                    loadAllItems();
+                  }}
+                >
                   <Ionicons name="close-circle" size={18} color="#9CA3AF" />
                 </TouchableOpacity>
               )}
