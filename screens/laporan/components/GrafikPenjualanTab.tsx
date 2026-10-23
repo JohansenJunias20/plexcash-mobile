@@ -81,6 +81,7 @@ export default function GrafikPenjualanTab() {
   const [selectedBarangs, setSelectedBarangs] = useState<SelectedBarangItem[]>([]);
   const [ecommerceList, setEcommerceList] = useState<{ id: number; name: string }[]>([]);
   const [currentEcommerce, setCurrentEcommerce] = useState<number>(0);
+  const [showPerStore, setShowPerStore] = useState<boolean>(false);
   
   const [openBarang, setOpenBarang] = useState(false);
   const [openBundling, setOpenBundling] = useState(false);
@@ -91,10 +92,6 @@ export default function GrafikPenjualanTab() {
   const [dataBundling, setDataBundling] = useState<any[]>([]);
   const [dataOfflineEcer, setDataOfflineEcer] = useState<any[]>([]);
   const [dataOfflineBundling, setDataOfflineBundling] = useState<any[]>([]);
-  
-  // Chart processed data
-  const [chartDataAll, setChartDataAll] = useState<{ [id_ecommerce: number]: number[] }>({});
-  const [chartDataSingle, setChartDataSingle] = useState<{ [sku: string]: number[] }>({});
 
   const [topImages, setTopImages] = useState<Record<string, string>>({}); // sku -> url foto
 
@@ -153,87 +150,195 @@ export default function GrafikPenjualanTab() {
     fetchData();
   }, [startDate, endDate, selectedBarangs]);
 
-  useEffect(() => {
-    if (!startDate || !endDate) return;
+  const resolveStoreLabel = (idEcom: number) => {
+    if (idEcom === 0) return 'Offline';
+    return ecommerceList.find((el) => el.id == idEcom)?.name || `Toko #${idEcom}`;
+  };
 
-    var xaxis = getDatesBetween(moment(startDate), moment(endDate));
-    var combinedData = [...dataEcer, ...dataOfflineEcer];
-    var combinedBundling = [...dataBundling, ...dataOfflineBundling];
+  const resolveSingleSeriesLabel = (seriesKey: string, forceBundling?: boolean) => {
+    const isExplicitBundling = forceBundling ?? seriesKey.startsWith('bundling:');
+    const rawSku = seriesKey.startsWith('bundling:') ? seriesKey.slice('bundling:'.length) : seriesKey;
 
-    if (selectedBarangs.length > 0) {
-      // Specific item(s) view (1 atau banyak barang):
-      // Tab SEMUA (currentEcommerce === 0) menjumlahkan penjualan semua toko + offline per SKU.
-      // Tab toko tertentu memfilter berdasarkan id_ecommerce toko tersebut.
-      if (currentEcommerce !== null) {
-        const matchStore = (idEcom: any) =>
-          currentEcommerce === 0 || Number(idEcom) === Number(currentEcommerce);
-
-        const sku_unique_ecer = getUniqueValuesByKey(combinedData, "sku").filter(Boolean);
-        const sku_unique_bundling = getUniqueValuesByKey(combinedBundling, "sku").filter(Boolean);
-
-        const final: { [sku: string]: number[] } = {};
-
-        sku_unique_ecer.forEach((sku: string) => {
-          final[sku] = xaxis.map((tanggal) =>
-            combinedData
-              .filter((dt) => dt.tanggal == tanggal && matchStore(dt.id_ecommerce) && dt.sku == sku)
-              .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0)
-          );
-        });
-
-        sku_unique_bundling.forEach((sku: string) => {
-          const seriesKey = Object.prototype.hasOwnProperty.call(final, sku) ? `bundling:${sku}` : sku;
-          final[seriesKey] = xaxis.map((tanggal) =>
-            combinedBundling
-              .filter((bd) => bd.tanggal == tanggal && matchStore(bd.id_ecommerce) && bd.sku == sku)
-              .reduce((acc, bd) => acc + ((Number(bd.tot_qty) || 0) * (Number(bd.qty_required) || 1)), 0)
-          );
-        });
-
-        setChartDataAll({});
-        setChartDataSingle(final);
-      }
-    } else {
-      // All items grouped by Ecommerce
-      var finalAll = xaxis.reduce((a, b) => {
-        if (!a[0]) a[0] = [];
-        // Mode semua barang: satu tanggal punya banyak baris (satu per barang), jadi dijumlahkan semua
-        var find_offline_qty = combinedData
-          .filter(dt => dt.tanggal == b && dt.id_ecommerce == 0)
-          .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0);
-        var finds2_offline = combinedBundling.filter(dt => dt.tanggal == b && dt.id_ecommerce == 0);
-
-        a[0].push(find_offline_qty);
-        var len_offline = a[0].length;
-        if (finds2_offline.length) {
-          a[0][len_offline - 1] += finds2_offline.reduce((acc, bd) => {
-            if (bd.children) return acc + bd.children.reduce((childAcc: any, child: any) => childAcc + (bd.tot_qty * child.qty_required), 0);
-            return acc + (bd.tot_qty * (bd.qty_required || 0));
-          }, 0);
-        }
-
-        for (let i = 0; i < ecommerceList.length; i++) {
-          const elist = ecommerceList[i];
-          var find_qty = combinedData
-            .filter(dt => dt.tanggal == b && dt.id_ecommerce == elist.id)
-            .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0);
-          var finds2 = combinedBundling.filter(dt => dt.tanggal == b && dt.id_ecommerce == elist.id);
-
-          if (!a[elist.id]) a[elist.id] = [];
-          a[elist.id].push(find_qty);
-          
-          var len = a[elist.id].length;
-          if (finds2.length) {
-            a[elist.id][len - 1] += finds2.reduce((acc, bd) => acc + (bd.tot_qty * (bd.qty_required || 1)), 0);
-          }
-        }
-        return a;
-      }, {} as { [id_ecommerce: number]: number[] });
-
-      setChartDataAll(finalAll);
-      setChartDataSingle({});
+    if (!isExplicitBundling) {
+      const ecerMatch =
+        dataEcer.find((d) => d.sku == rawSku) ||
+        dataOfflineEcer.find((d) => d.sku == rawSku);
+      if (ecerMatch?.nama) return ecerMatch.nama;
     }
-  }, [currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate, selectedBarangs, ecommerceList]);
+
+    const bundlingMatch =
+      dataBundling.find((d) => d.sku == rawSku) ||
+      dataOfflineBundling.find((d) => d.sku == rawSku);
+    if (bundlingMatch?.nama) {
+      return (selectedBarangs.length > 1 || forceBundling) ? `[Bundling] ${bundlingMatch.nama}` : bundlingMatch.nama;
+    }
+
+    const selectedMatch = selectedBarangs.find((b) => b.sku == rawSku);
+    if (selectedMatch?.nama) {
+      return selectedMatch.id_bundling && selectedBarangs.length > 1
+        ? `[Bundling] ${selectedMatch.nama}`
+        : selectedMatch.nama;
+    }
+
+    return rawSku;
+  };
+
+  const activeDatasets = useMemo<{ label: string; data: number[] }[]>(() => {
+    if (!startDate || !endDate) return [];
+
+    const xaxis = getDatesBetween(moment(startDate), moment(endDate));
+    const combinedData = [...dataEcer, ...dataOfflineEcer];
+    const combinedBundling = [...dataBundling, ...dataOfflineBundling];
+
+    const calcBundlingQty = (bd: any, expandAllChildren: boolean): number => {
+      if (expandAllChildren && Array.isArray(bd.children) && bd.children.length > 0) {
+        return bd.children.reduce(
+          (childAcc: number, child: any) =>
+            childAcc + ((Number(bd.tot_qty) || 0) * (Number(child.qty_required) || 0)),
+          0
+        );
+      }
+      return (Number(bd.tot_qty) || 0) * (Number(bd.qty_required) || 1);
+    };
+
+    const allStoreIds = Array.from(
+      new Set<number>([
+        0,
+        ...ecommerceList.map((e) => Number(e.id)),
+        ...combinedData.map((d) => Number(d.id_ecommerce)).filter((n) => !Number.isNaN(n)),
+        ...combinedBundling.map((d) => Number(d.id_ecommerce)).filter((n) => !Number.isNaN(n)),
+      ])
+    );
+
+    const selectedCount = selectedBarangs.length;
+
+    // 1. Mode "Semua Barang" (selectedCount === 0)
+    if (selectedCount === 0) {
+      if (currentEcommerce === 0 && !showPerStore) {
+        const combinedTotals = xaxis.map((tanggal) => {
+          const ecerQty = combinedData
+            .filter((dt) => dt.tanggal == tanggal)
+            .reduce((sum, dt) => sum + (Number(dt.tot_qty) || 0), 0);
+          const bundlingQty = combinedBundling
+            .filter((bd) => bd.tanggal == tanggal)
+            .reduce((sum, bd) => sum + calcBundlingQty(bd, Number(bd.id_ecommerce) === 0), 0);
+          return ecerQty + bundlingQty;
+        });
+        return combinedTotals.some((v) => v !== 0)
+          ? [{ label: 'Total Semua Toko', data: combinedTotals }]
+          : [];
+      }
+
+      return allStoreIds
+        .filter((storeId) => currentEcommerce === 0 || storeId === currentEcommerce)
+        .map((storeId) => {
+          const values = xaxis.map((tanggal) => {
+            const ecerQty = combinedData
+              .filter((dt) => dt.tanggal == tanggal && Number(dt.id_ecommerce) === storeId)
+              .reduce((sum, dt) => sum + (Number(dt.tot_qty) || 0), 0);
+            const bundlingQty = combinedBundling
+              .filter((bd) => bd.tanggal == tanggal && Number(bd.id_ecommerce) === storeId)
+              .reduce((sum, bd) => sum + calcBundlingQty(bd, storeId === 0), 0);
+            return ecerQty + bundlingQty;
+          });
+          return { label: resolveStoreLabel(storeId), data: values };
+        })
+        .filter((ds) => ds.data.some((v) => v !== 0));
+    }
+
+    // 2. Mode 1 Barang di tab SEMUA dengan "Tampilkan per Toko" AKTIF
+    if (selectedCount === 1 && currentEcommerce === 0 && showPerStore) {
+      return allStoreIds
+        .map((storeId) => {
+          const values = xaxis.map((tanggal) => {
+            const ecerQty = combinedData
+              .filter((dt) => dt.tanggal == tanggal && Number(dt.id_ecommerce) === storeId)
+              .reduce((sum, dt) => sum + (Number(dt.tot_qty) || 0), 0);
+            const bundlingQty = combinedBundling
+              .filter((bd) => bd.tanggal == tanggal && Number(bd.id_ecommerce) === storeId)
+              .reduce((sum, bd) => sum + calcBundlingQty(bd, false), 0);
+            return ecerQty + bundlingQty;
+          });
+          return { label: resolveStoreLabel(storeId), data: values };
+        })
+        .filter((ds) => ds.data.some((v) => v !== 0));
+    }
+
+    const skuUniqueEcer = getUniqueValuesByKey(combinedData, 'sku').filter(Boolean);
+    const skuUniqueBundling = getUniqueValuesByKey(combinedBundling, 'sku').filter(Boolean);
+
+    // 3. Mode Multi-Barang (selectedCount >= 2) di tab SEMUA dengan "Tampilkan per Toko" AKTIF
+    if (selectedCount >= 2 && currentEcommerce === 0 && showPerStore) {
+      const multiStoreDatasets: { label: string; data: number[] }[] = [];
+
+      skuUniqueEcer.forEach((sku: string) => {
+        const itemLabel = resolveSingleSeriesLabel(sku, false);
+        const shortItem = itemLabel.length > 26 ? `${itemLabel.substring(0, 26)}…` : itemLabel;
+        allStoreIds.forEach((storeId) => {
+          const values = xaxis.map((tanggal) =>
+            combinedData
+              .filter((dt) => dt.tanggal == tanggal && Number(dt.id_ecommerce) === storeId && dt.sku == sku)
+              .reduce((sum, dt) => sum + (Number(dt.tot_qty) || 0), 0)
+          );
+          if (values.some((v) => v !== 0)) {
+            multiStoreDatasets.push({
+              label: `${shortItem} (${resolveStoreLabel(storeId)})`,
+              data: values,
+            });
+          }
+        });
+      });
+
+      skuUniqueBundling.forEach((sku: string) => {
+        const itemLabel = resolveSingleSeriesLabel(sku, true);
+        const shortItem = itemLabel.length > 26 ? `${itemLabel.substring(0, 26)}…` : itemLabel;
+        allStoreIds.forEach((storeId) => {
+          const values = xaxis.map((tanggal) =>
+            combinedBundling
+              .filter((bd) => bd.tanggal == tanggal && Number(bd.id_ecommerce) === storeId && bd.sku == sku)
+              .reduce((sum, bd) => sum + calcBundlingQty(bd, false), 0)
+          );
+          if (values.some((v) => v !== 0)) {
+            multiStoreDatasets.push({
+              label: `${shortItem} (${resolveStoreLabel(storeId)})`,
+              data: values,
+            });
+          }
+        });
+      });
+
+      return multiStoreDatasets;
+    }
+
+    // 4. Default: Garis digabung per SKU (tab SEMUA dengan showPerStore=false, atau tab toko tertentu)
+    const matchStore = (idEcom: any) =>
+      currentEcommerce === 0 || Number(idEcom) === Number(currentEcommerce);
+
+    const finalBySku: { [sku: string]: number[] } = {};
+    skuUniqueEcer.forEach((sku: string) => {
+      finalBySku[sku] = xaxis.map((tanggal) =>
+        combinedData
+          .filter((dt) => dt.tanggal == tanggal && matchStore(dt.id_ecommerce) && dt.sku == sku)
+          .reduce((acc, dt) => acc + (Number(dt.tot_qty) || 0), 0)
+      );
+    });
+
+    skuUniqueBundling.forEach((sku: string) => {
+      const seriesKey = Object.prototype.hasOwnProperty.call(finalBySku, sku) ? `bundling:${sku}` : sku;
+      finalBySku[seriesKey] = xaxis.map((tanggal) =>
+        combinedBundling
+          .filter((bd) => bd.tanggal == tanggal && matchStore(bd.id_ecommerce) && bd.sku == sku)
+          .reduce((acc, bd) => acc + calcBundlingQty(bd, false), 0)
+      );
+    });
+
+    return Object.entries(finalBySku)
+      .filter(([, values]) => values.some((v) => v !== 0))
+      .map(([skuKey, values]) => ({
+        label: resolveSingleSeriesLabel(skuKey).substring(0, 45),
+        data: values,
+      }));
+  }, [currentEcommerce, showPerStore, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate, selectedBarangs, ecommerceList]);
 
   // Top 10 barang terlaris (berdasarkan qty terjual). Hanya untuk mode "Semua Barang"; mengikuti
   // tab toko (SEMUA = semua marketplace + offline) dan rentang tanggal. Barang bundling dihitung terpisah
@@ -291,63 +396,24 @@ export default function GrafikPenjualanTab() {
     setSelectedBarangs((prev) => prev.filter((_, idx) => idx !== idxToRemove));
   };
 
-  const resolveSingleSeriesLabel = (seriesKey: string) => {
-    const isExplicitBundling = seriesKey.startsWith('bundling:');
-    const rawSku = isExplicitBundling ? seriesKey.slice('bundling:'.length) : seriesKey;
-
-    if (!isExplicitBundling) {
-      const ecerMatch =
-        dataEcer.find((d) => d.sku == rawSku) ||
-        dataOfflineEcer.find((d) => d.sku == rawSku);
-      if (ecerMatch?.nama) return ecerMatch.nama;
-    }
-
-    const bundlingMatch =
-      dataBundling.find((d) => d.sku == rawSku) ||
-      dataOfflineBundling.find((d) => d.sku == rawSku);
-    if (bundlingMatch?.nama) {
-      return selectedBarangs.length > 1 ? `[Bundling] ${bundlingMatch.nama}` : bundlingMatch.nama;
-    }
-
-    const selectedMatch = selectedBarangs.find((b) => b.sku == rawSku);
-    if (selectedMatch?.nama) {
-      return selectedMatch.id_bundling && selectedBarangs.length > 1
-        ? `[Bundling] ${selectedMatch.nama}`
-        : selectedMatch.nama;
-    }
-
-    return rawSku;
-  };
-
   const handleExportCsv = async () => {
     try {
       setIsLoading(true);
       const xaxis = getDatesBetween(moment(startDate), moment(endDate));
       let csvContent = 'Data Penjualan\nTanggal,';
-      
-      const isSpecificItems = selectedBarangs.length > 0;
-      const dataToIterate = isSpecificItems ? chartDataSingle : chartDataAll;
-      const seriesKeys = Object.keys(dataToIterate);
-      
+
       // Header row
-      seriesKeys.forEach((key, idx) => {
-        let label = key;
-        if (!isSpecificItems) {
-          const id_ecom = parseInt(key);
-          label = id_ecom === 0 ? "Offline" : (ecommerceList.find(e => e.id === id_ecom)?.name || `ID ${id_ecom}`);
-        } else {
-          label = resolveSingleSeriesLabel(key);
-        }
-        csvContent += `"${label.replace(/"/g, '""')}"${idx === seriesKeys.length - 1 ? '' : ','}`;
+      activeDatasets.forEach((ds, idx) => {
+        csvContent += `"${ds.label.replace(/"/g, '""')}"${idx === activeDatasets.length - 1 ? '' : ','}`;
       });
       csvContent += '\n';
 
       // Data rows
       xaxis.forEach((date, i) => {
         csvContent += `${date},`;
-        seriesKeys.forEach((key, idx) => {
-          const val = dataToIterate[key as any][i] || 0;
-          csvContent += `${val}${idx === seriesKeys.length - 1 ? '' : ','}`;
+        activeDatasets.forEach((ds, idx) => {
+          const val = ds.data[i] || 0;
+          csvContent += `${val}${idx === activeDatasets.length - 1 ? '' : ','}`;
         });
         csvContent += '\n';
       });
@@ -375,40 +441,17 @@ export default function GrafikPenjualanTab() {
   // Build Chart HTML
   const generateChartHtml = () => {
     const xaxis = getDatesBetween(moment(startDate), moment(endDate));
-    let datasets: any[] = [];
-    
-    if (Object.keys(chartDataAll).length > 0) {
-      datasets = Object.entries(chartDataAll)
-        .filter(([id_ecommerce, values]) => values.some(v => v !== 0) && (currentEcommerce === 0 || currentEcommerce === parseInt(id_ecommerce)))
-        .map(([id_ecommerce, values], idx) => {
-          const id_ecom = parseInt(id_ecommerce);
-          const label = id_ecom === 0 ? "Offline" : (ecommerceList.find(el => el.id == id_ecom)?.name || `ID ${id_ecom}`);
-          const color = CHART_COLORS[idx % CHART_COLORS.length];
-          return {
-            label,
-            data: values,
-            fill: false,
-            borderColor: color,
-            backgroundColor: color,
-            tension: 0.1
-          };
-      });
-    } else if (Object.keys(chartDataSingle).length > 0) {
-      datasets = Object.entries(chartDataSingle)
-        .filter(([sku, values]) => values.some(v => v !== 0))
-        .map(([sku, values], idx) => {
-          const name = resolveSingleSeriesLabel(sku);
-          const color = CHART_COLORS[idx % CHART_COLORS.length];
-          return {
-            label: name.substring(0, 45),
-            data: values,
-            fill: false,
-            borderColor: color,
-            backgroundColor: color,
-            tension: 0.1
-          };
-      });
-    }
+    const datasets = activeDatasets.map((ds, idx) => {
+      const color = CHART_COLORS[idx % CHART_COLORS.length];
+      return {
+        label: ds.label,
+        data: ds.data,
+        fill: false,
+        borderColor: color,
+        backgroundColor: color,
+        tension: 0.1,
+      };
+    });
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -568,6 +611,36 @@ export default function GrafikPenjualanTab() {
             </TouchableOpacity>
           ))}
         </ScrollView>
+
+        {currentEcommerce === 0 && (
+          <View style={styles.perStoreBar}>
+            <Text style={styles.perStoreHint}>
+              {showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko'}
+            </Text>
+            <TouchableOpacity
+              style={[
+                styles.perStoreToggleBtn,
+                showPerStore && styles.perStoreToggleBtnActive,
+              ]}
+              activeOpacity={0.75}
+              onPress={() => setShowPerStore((prev) => !prev)}
+            >
+              <Ionicons
+                name={showPerStore ? 'checkmark-circle' : 'storefront-outline'}
+                size={15}
+                color={showPerStore ? '#ffffff' : '#2563eb'}
+              />
+              <Text
+                style={[
+                  styles.perStoreToggleText,
+                  showPerStore && styles.perStoreToggleTextActive,
+                ]}
+              >
+                Tampilkan per Toko
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
@@ -707,6 +780,12 @@ const styles = StyleSheet.create({
   ecomTabActive: { borderColor: '#3b82f6' },
   ecomTabText: { fontSize: 12, fontWeight: 'bold', color: '#6b7280' },
   ecomTabTextActive: { color: '#3b82f6' },
+  perStoreBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#ffffff', paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderColor: '#e5e7eb' },
+  perStoreHint: { fontSize: 12, color: '#6b7280' },
+  perStoreToggleBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: '#2563eb', backgroundColor: '#ffffff' },
+  perStoreToggleBtnActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  perStoreToggleText: { fontSize: 12, fontWeight: '600', color: '#2563eb' },
+  perStoreToggleTextActive: { color: '#ffffff' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   topCard: { backgroundColor: 'white', margin: 12, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: '#e5e7eb' },
   topTitle: { fontWeight: 'bold', fontSize: 15, color: '#1f2937' },
