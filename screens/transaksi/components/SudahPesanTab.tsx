@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import KartuStokModal from '../../../components/KartuStokModal';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
 
 interface ItemSudahPesan {
   id: number;
@@ -73,6 +74,7 @@ export default function SudahPesanTab({
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
   const [showKartuStok, setShowKartuStok] = useState(false);
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
 
   // Filter nama / merk / kategori (sisi klien)
   const insets = useSafeAreaInsets();
@@ -469,9 +471,25 @@ export default function SudahPesanTab({
               </Text>
             </View>
             {item.po_status === 'sudah_po' && item.po_ids.length > 0 && (
-              <Text style={styles.poIds}>
-                PO: {item.po_ids.join(', ')}
-              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 }}>
+                {item.po_ids.map((poId) =>
+                  canOpenPreOrder ? (
+                    <TouchableOpacity
+                      key={poId}
+                      activeOpacity={0.7}
+                      style={styles.poChipLink}
+                      onPress={() => openPreOrder(poId)}
+                    >
+                      <Text style={styles.poChipLinkText}>PO #{poId}</Text>
+                      <Ionicons name="open-outline" size={12} color="#1d4ed8" />
+                    </TouchableOpacity>
+                  ) : (
+                    <Text key={poId} style={styles.poIds}>
+                      PO #{poId}
+                    </Text>
+                  )
+                )}
+              </View>
             )}
           </View>
         </View>
@@ -884,6 +902,23 @@ const styles = StyleSheet.create({
   poIds: {
     fontSize: 12,
     color: '#6b7280',
+  },
+  poChipLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1,
+    borderColor: '#bfdbfe',
+  },
+  poChipLinkText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#1d4ed8',
+    textDecorationLine: 'underline',
   },
   cardFooter: {
     borderTopWidth: 1,

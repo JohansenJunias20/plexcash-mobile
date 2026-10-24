@@ -26,6 +26,7 @@ import KartuStokModal from '../../components/KartuStokModal';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 import WarehouseStockModal from '../../components/WarehouseStockModal';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
 import { useAccess } from '../../context/AccessContext';
 
 // Types aligned with web Item interface (subset used for list)
@@ -86,19 +87,16 @@ export default function BarangListScreen() {
   const { begin: beginListFetch, isCurrent: isCurrentListFetch } = useRequestGuard();
 
   // PO pending di modal bisa diketuk untuk membuka menu Pre Order (hanya bila akun punya akses menunya)
-  const { user: authUser } = useAuth();
-  const { access: accessPerms, role: accessRole } = useAccess();
-  const canOpenPreOrder =
-    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((authUser as any)?.email) ||
-    accessRole === 'admin' ||
-    (() => {
-      const v = (accessPerms as any)?.transaksi?.pembelian?.preorder;
-      return !(v === undefined || v === null || v === false || v === 0 || v === '0' || v === '' || String(v).toLowerCase() === 'false');
-    })();
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
 
   const handleOpenPreOrder = (poId: number) => {
     setShowPreOrder(false);
-    (navigation as any).navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: poId } });
+    openPreOrder(poId);
+  };
+
+  const handleOpenPreOrderMenu = () => {
+    setShowPreOrder(false);
+    openPreOrder();
   };
 
   // Sync settings from server
@@ -793,6 +791,7 @@ export default function BarangListScreen() {
         itemNama={selectedItem?.nama}
         onClose={() => setShowPreOrder(false)}
         onOpenPreOrder={canOpenPreOrder ? handleOpenPreOrder : undefined}
+        onOpenPreOrderMenu={canOpenPreOrder ? handleOpenPreOrderMenu : undefined}
       />
     </SafeAreaView>
   );

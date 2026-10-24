@@ -16,6 +16,8 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import KartuStokModal from '../../../components/KartuStokModal';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
 
 export interface ForecastItem {
   id: number;
@@ -100,6 +102,14 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
   const [poModalItem, setPoModalItem] = useState<ForecastItem | null>(null);
   const [pendingPOs, setPendingPOs] = useState<PendingPO[]>([]);
   const [loadingPOs, setLoadingPOs] = useState(false);
+  const { begin: beginPoFetch, isCurrent: isCurrentPoFetch, invalidate: invalidatePoFetch } = useRequestGuard();
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
+
+  const closePoModal = useCallback(() => {
+    invalidatePoFetch();
+    setPoModalItem(null);
+    setLoadingPOs(false);
+  }, [invalidatePoFetch]);
 
   // Guards against out-of-order responses when filters change while a fetch is in flight
   const fetchIdRef = useRef(0);
@@ -219,16 +229,19 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
   };
 
   const openPendingPO = async (item: ForecastItem) => {
+    const requestId = beginPoFetch();
     setPoModalItem(item);
     setPendingPOs([]);
     setLoadingPOs(true);
     try {
       const res = await ApiService.get(`/get/masterbarang/stock-forecast/${item.id}/pending-po`);
+      if (!isCurrentPoFetch(requestId)) return;
       if (res?.status) setPendingPOs(res.data || []);
     } catch (e) {
+      if (!isCurrentPoFetch(requestId)) return;
       console.error('[StockForecast] Error fetching pending PO:', e);
     } finally {
-      setLoadingPOs(false);
+      if (isCurrentPoFetch(requestId)) setLoadingPOs(false);
     }
   };
 
@@ -462,7 +475,7 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
         visible={!!poModalItem}
         transparent
         animationType="fade"
-        onRequestClose={() => setPoModalItem(null)}
+        onRequestClose={closePoModal}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
@@ -470,7 +483,7 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
               <Text style={styles.modalTitle} numberOfLines={2}>
                 Incoming PO: {poModalItem?.nama}
               </Text>
-              <TouchableOpacity onPress={() => setPoModalItem(null)}>
+              <TouchableOpacity onPress={closePoModal}>
                 <Ionicons name="close" size={22} color="#6b7280" />
               </TouchableOpacity>
             </View>
@@ -481,9 +494,23 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
             ) : (
               <ScrollView style={{ maxHeight: 320 }}>
                 {pendingPOs.map((po, idx) => (
-                  <View key={`${po.id}-${idx}`} style={styles.poRow}>
+                  <TouchableOpacity
+                    key={`${po.id}-${idx}`}
+                    style={styles.poRow}
+                    activeOpacity={canOpenPreOrder ? 0.6 : 1}
+                    disabled={!canOpenPreOrder}
+                    onPress={() => {
+                      closePoModal();
+                      openPreOrder(po.id);
+                    }}
+                  >
                     <View style={styles.poRowHeader}>
-                      <Text style={styles.poId}>PO #{po.id}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={[styles.poId, !canOpenPreOrder && { color: '#111827' }, canOpenPreOrder && { textDecorationLine: 'underline' }]}>
+                          PO #{po.id}
+                        </Text>
+                        {canOpenPreOrder && <Ionicons name="open-outline" size={14} color="#2563eb" />}
+                      </View>
                       <Text style={styles.poQty}>Qty: {po.qty}</Text>
                     </View>
                     <Text style={styles.poMeta}>Supplier: {po.supplier_nama || '-'}</Text>
@@ -494,9 +521,22 @@ export default function StockForecastTab({ refreshing, onRefresh, onOrdered }: S
                       Perkiraan tiba:{' '}
                       {po.tanggal_perkiraan_sampai ? String(po.tanggal_perkiraan_sampai).slice(0, 10) : '-'}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 ))}
               </ScrollView>
+            )}
+            {canOpenPreOrder && (
+              <TouchableOpacity
+                style={styles.openPreOrderMenuBtn}
+                activeOpacity={0.7}
+                onPress={() => {
+                  closePoModal();
+                  openPreOrder();
+                }}
+              >
+                <Ionicons name="open-outline" size={16} color="#2563eb" />
+                <Text style={styles.openPreOrderMenuText}>Buka Menu Pre Order</Text>
+              </TouchableOpacity>
             )}
           </View>
         </View>
@@ -829,5 +869,22 @@ const styles = StyleSheet.create({
   poMeta: {
     fontSize: 12,
     color: '#6b7280',
+  },
+  openPreOrderMenuBtn: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#93c5fd',
+    backgroundColor: '#eff6ff',
+  },
+  openPreOrderMenuText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#2563eb',
   },
 });

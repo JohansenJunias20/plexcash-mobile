@@ -13,6 +13,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import KartuStokModal from '../../../components/KartuStokModal';
+import PreOrderBarangModal from '../../../components/PreOrderBarangModal';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
 
 interface ItemBelumPesan {
   id: number;
@@ -53,7 +55,9 @@ export default function BelumPesanTab({
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
   const [showKartuStok, setShowKartuStok] = useState(false);
+  const [preOrderModalItem, setPreOrderModalItem] = useState<{ id: number; nama: string } | null>(null);
   const [supplierFilter, setSupplierFilter] = useState<string>('ALL');
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
 
   // Collect unique suppliers from items
   const uniqueSuppliers = useMemo(() => {
@@ -172,9 +176,14 @@ export default function BelumPesanTab({
           {item.qty_preorder_pending > 0 && (
             <View style={styles.infoRow}>
               <Text style={styles.infoLabel}>Pending PO:</Text>
-              <Text style={[styles.infoValue, styles.pendingPO]}>
-                {item.qty_preorder_pending}
-              </Text>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setPreOrderModalItem({ id: item.id, nama: item.nama })}
+              >
+                <Text style={[styles.infoValue, styles.pendingPO, { textDecorationLine: 'underline' }]}>
+                  {item.qty_preorder_pending}
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
           <View style={styles.infoRow}>
@@ -306,6 +315,29 @@ export default function BelumPesanTab({
         itemId={kartuStokItemId}
         itemNama={kartuStokItemNama}
         onClose={() => setShowKartuStok(false)}
+      />
+
+      <PreOrderBarangModal
+        visible={!!preOrderModalItem}
+        itemId={preOrderModalItem?.id ?? null}
+        itemNama={preOrderModalItem?.nama}
+        onClose={() => setPreOrderModalItem(null)}
+        onOpenPreOrder={
+          canOpenPreOrder
+            ? (poId) => {
+                setPreOrderModalItem(null);
+                openPreOrder(poId);
+              }
+            : undefined
+        }
+        onOpenPreOrderMenu={
+          canOpenPreOrder
+            ? () => {
+                setPreOrderModalItem(null);
+                openPreOrder();
+              }
+            : undefined
+        }
       />
     </View>
   );

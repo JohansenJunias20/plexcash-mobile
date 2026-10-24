@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { API_BASE_URL } from '../services/api';
 import { getTokenAuth } from '../services/token';
 import { useRequestGuard } from '../hooks/useRequestGuard';
+import { extractPendingPreOrderRows, PendingPreOrderRow } from '../utils/preorderNavigationHelper';
 
 interface PreOrderBarangModalProps {
   visible: boolean;
@@ -20,17 +21,8 @@ interface PreOrderBarangModalProps {
   onClose: () => void;
   /** Bila diisi, kartu PO bisa diketuk untuk membuka Pre Order tsb di menu Pre Order. */
   onOpenPreOrder?: (poId: number) => void;
-}
-
-interface PendingPreOrder {
-  id: number;
-  tanggal_po: string | null;
-  tanggal_perkiraan_sampai: string | null;
-  supplier_nama: string | null;
-  notes: string | null;
-  qty: number;
-  harga: number;
-  satuan: string;
+  /** Bila diisi, tampilkan tombol langsung ke halaman daftar menu Pre Order. */
+  onOpenPreOrderMenu?: () => void;
 }
 
 const formatCurrency = (value: any): string => {
@@ -48,11 +40,18 @@ const formatDate = (value: any): string => {
   }
 };
 
-export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose, onOpenPreOrder }: PreOrderBarangModalProps) {
+export default function PreOrderBarangModal({
+  visible,
+  itemId,
+  itemNama,
+  onClose,
+  onOpenPreOrder,
+  onOpenPreOrderMenu,
+}: PreOrderBarangModalProps) {
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [rows, setRows] = useState<PendingPreOrder[]>([]);
+  const [rows, setRows] = useState<PendingPreOrderRow[]>([]);
 
   const fetchData = useCallback(async (id: number) => {
     const requestId = begin();
@@ -72,25 +71,7 @@ export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose
         setError('Gagal memuat data Pre Order.');
         return;
       }
-      // Pending = belum diconvert ke pembelian dan belum digabung (merge) ke PO lain.
-      // Endpoint hanya membuang PO yang dibatalkan, jadi status lain disaring di sini.
-      const pending: PendingPreOrder[] = [];
-      (json.data || []).forEach((po: any) => {
-        if (po.id_pembelian || po.merged_into_id) return;
-        (po.items || []).forEach((it: any) => {
-          pending.push({
-            id: po.id,
-            tanggal_po: po.tanggal_po,
-            tanggal_perkiraan_sampai: po.tanggal_perkiraan_sampai,
-            supplier_nama: po.supplier_nama,
-            notes: po.notes,
-            qty: Number(it.qty) || 0,
-            harga: Number(it.harga) || 0,
-            satuan: it.satuan || '',
-          });
-        });
-      });
-      setRows(pending);
+      setRows(extractPendingPreOrderRows(json.data));
     } catch (e) {
       if (!isCurrent(requestId)) return;
       console.error('Error fetching pre order barang:', e);
@@ -113,7 +94,7 @@ export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose
 
   const totalQty = rows.reduce((sum, r) => sum + r.qty, 0);
 
-  const renderItem = ({ item }: { item: PendingPreOrder }) => (
+  const renderItem = ({ item }: { item: PendingPreOrderRow }) => (
     <TouchableOpacity
       style={styles.card}
       activeOpacity={onOpenPreOrder ? 0.6 : 1}
@@ -184,6 +165,19 @@ export default function PreOrderBarangModal({ visible, itemId, itemNama, onClose
               />
             </>
           )}
+
+          {!!onOpenPreOrderMenu && (
+            <View style={styles.footer}>
+              <TouchableOpacity
+                style={styles.openMenuBtn}
+                activeOpacity={0.7}
+                onPress={onOpenPreOrderMenu}
+              >
+                <Ionicons name="open-outline" size={16} color="#2563eb" />
+                <Text style={styles.openMenuBtnText}>Buka Menu Pre Order</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       </View>
     </Modal>
@@ -239,4 +233,27 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
   meta: { fontSize: 12, color: '#6b7280', marginTop: 2 },
   notes: { fontSize: 12, color: '#6b7280', fontStyle: 'italic', marginTop: 6 },
+  footer: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#f3f4f6',
+    backgroundColor: '#ffffff',
+  },
+  openMenuBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6 as any,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#93c5fd',
+    backgroundColor: '#eff6ff',
+  },
+  openMenuBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#2563eb',
+  },
 });

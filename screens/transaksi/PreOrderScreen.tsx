@@ -28,6 +28,7 @@ import PreOrderDpPickerModal, { DPTautan, dpKey, dpLabel, formatRp } from '../..
 import PreOrderDpBaruModal, { DpBaru } from '../../components/PreOrderDpBaruModal';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/AccessContext';
+import { widenFiltersForTargetPreOrder } from '../../utils/preorderNavigationHelper';
 
 // Sama dengan CustomDrawerContent: akun admin selalu boleh
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
@@ -339,6 +340,7 @@ export default function PreOrderScreen() {
       if (requestId !== openPoReqRef.current) return; // ada permintaan buka PO yang lebih baru
       const found = (list || []).find(po => po.id === poId);
       if (found) {
+        setFilters(prev => widenFiltersForTargetPreOrder(prev, found));
         setCurrentPreOrder(found);
         setPendingAttachments([]);
         setShowDialog(true);

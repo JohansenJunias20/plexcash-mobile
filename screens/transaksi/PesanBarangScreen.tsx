@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import RNPrint from 'react-native-print';
 import ApiService from '../../services/api';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 // Import components (to be created)
 import BelumPesanTab from './components/BelumPesanTab';
@@ -77,9 +78,12 @@ export default function PesanBarangScreen() {
 
   // Refresh state
   const [refreshing, setRefreshing] = useState(false);
+  const { begin: beginBelumFetch, isCurrent: isCurrentBelumFetch } = useRequestGuard();
+  const { begin: beginSudahFetch, isCurrent: isCurrentSudahFetch } = useRequestGuard();
 
   // Fetch Belum Pesan items
   const fetchBelumPesan = async () => {
+    const requestId = beginBelumFetch();
     try {
       setLoadingBelum(true);
       
@@ -88,6 +92,7 @@ export default function PesanBarangScreen() {
         ApiService.get('/get/masterbarang/items-needing-order'),
         ApiService.get('/get/supplier')
       ]);
+      if (!isCurrentBelumFetch(requestId)) return;
 
       let suppliersMap = new Map();
       if (suppliersRes.status && suppliersRes.data) {
@@ -111,20 +116,23 @@ export default function PesanBarangScreen() {
         Alert.alert('Error', response.reason || 'Failed to load items');
       }
     } catch (error) {
+      if (!isCurrentBelumFetch(requestId)) return;
       console.error('Error fetching belum pesan:', error);
       Alert.alert('Error', 'Failed to load items needing order');
     } finally {
-      setLoadingBelum(false);
+      if (isCurrentBelumFetch(requestId)) setLoadingBelum(false);
     }
   };
 
   // Fetch Sudah Pesan items
   const fetchSudahPesan = async () => {
+    const requestId = beginSudahFetch();
     try {
       setLoadingSudah(true);
 
       // Fetch suppliers
       const suppliersRes = await ApiService.get('/get/supplier/sudahpesan');
+      if (!isCurrentSudahFetch(requestId)) return;
       if (suppliersRes.status) {
         const processedSuppliers = (suppliersRes.data || []).map((s: any) => ({
           id_supplier: s.id_supplier,
@@ -136,16 +144,18 @@ export default function PesanBarangScreen() {
 
       // Fetch ordered items with PO status
       const itemsRes = await ApiService.get('/get/masterbarang/sudahpesan/with-po-status');
+      if (!isCurrentSudahFetch(requestId)) return;
       if (itemsRes.status) {
         setItemsSudahPesan(itemsRes.data);
       } else {
         Alert.alert('Error', itemsRes.reason || 'Failed to load ordered items');
       }
     } catch (error) {
+      if (!isCurrentSudahFetch(requestId)) return;
       console.error('Error fetching sudah pesan:', error);
       Alert.alert('Error', 'Failed to load ordered items');
     } finally {
-      setLoadingSudah(false);
+      if (isCurrentSudahFetch(requestId)) setLoadingSudah(false);
     }
   };
 

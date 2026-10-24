@@ -20,7 +20,9 @@ import * as FileSystem from 'expo-file-system/legacy'; // API lama (writeAsStrin
 import * as Sharing from 'expo-sharing';
 import ApiService from '../../../services/api';
 import AppDateTimePicker from '../../../components/AppDateTimePicker';
+import PreOrderBarangModal from '../../../components/PreOrderBarangModal';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
 
 const PAGE_SIZE = 30;
 
@@ -129,6 +131,8 @@ export default function BarangTidakLakuTab() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [datePicker, setDatePicker] = useState<DateKey | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [preOrderModalItem, setPreOrderModalItem] = useState<{ id: number; nama: string } | null>(null);
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
   const loadingMoreRef = useRef(false);
 
   const queryString = (p: number, f: Filters, key: SortKey, desc: boolean, min: string, withSummary: boolean) => {
@@ -314,7 +318,18 @@ export default function BarangTidakLakuTab() {
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Pre Order (pending)</Text>
-            <Text style={[styles.value, preorder > 0 && { fontWeight: 'bold', color: '#d97706' }]}>{preorder}</Text>
+            {preorder > 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setPreOrderModalItem({ id: item.id, nama: item.nama })}
+              >
+                <Text style={[styles.value, { fontWeight: 'bold', color: '#2563eb', textDecorationLine: 'underline' }]}>
+                  {preorder}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.value}>0</Text>
+            )}
           </View>
           <View style={styles.row}>
             <Text style={styles.label}>Tgl Order Terakhir</Text>
@@ -563,6 +578,29 @@ export default function BarangTidakLakuTab() {
           )}
         </KeyboardAvoidingView>
       </Modal>
+
+      <PreOrderBarangModal
+        visible={!!preOrderModalItem}
+        itemId={preOrderModalItem?.id ?? null}
+        itemNama={preOrderModalItem?.nama}
+        onClose={() => setPreOrderModalItem(null)}
+        onOpenPreOrder={
+          canOpenPreOrder
+            ? (poId) => {
+                setPreOrderModalItem(null);
+                openPreOrder(poId);
+              }
+            : undefined
+        }
+        onOpenPreOrderMenu={
+          canOpenPreOrder
+            ? () => {
+                setPreOrderModalItem(null);
+                openPreOrder();
+              }
+            : undefined
+        }
+      />
     </View>
   );
 }
