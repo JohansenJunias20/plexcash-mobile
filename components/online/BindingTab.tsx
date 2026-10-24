@@ -76,6 +76,8 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
   const [productData, setProductData] = useState<ProductData | null>(null);
   const [platformsData, setPlatformsData] = useState<any[]>([]);
   const [syncingStock, setSyncingStock] = useState(false);
+  // Shopee menahan stok Flash Sale: stok marketplace tak akan sama dengan stok lokal, Sync Stok percuma
+  const [flashSaleReserve, setFlashSaleReserve] = useState<{ stock_allocated: number; start_time: string; end_time: string } | null>(null);
   const [bindingInProgress, setBindingInProgress] = useState(false);
   const [ecommerceList, setEcommerceList] = useState<EcommerceAccount[]>([]);
   const [showTambahBaru, setShowTambahBaru] = useState(false);
@@ -89,6 +91,22 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
   const canSeeHpp = !!access?.master?.show_hpp;
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const { begin: beginEc, isCurrent: isCurrentEc } = useRequestGuard();
+
+  const fsOnlineId = platforms[currentIndex]?.platform === 'SHOPEE' ? platforms[currentIndex]?.id_online : null;
+  const fsEcommerceId = platforms[currentIndex]?.id_ecommerce;
+  useEffect(() => {
+    setFlashSaleReserve(null);
+    if (!fsOnlineId || !fsEcommerceId) return;
+    let cancelled = false;
+    ApiService.authenticatedRequest(`/get/ecommerce/flash-sale-reserve?id_ecommerce=${fsEcommerceId}&id_online=${fsOnlineId}`)
+      .then((res) => {
+        if (!cancelled && res?.status && res.in_flash_sale) {
+          setFlashSaleReserve({ stock_allocated: res.stock_allocated, start_time: res.start_time, end_time: res.end_time });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [fsOnlineId, fsEcommerceId]);
 
   useEffect(() => {
     if (productId) {
@@ -809,6 +827,13 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
                       <View style={styles.syncBadgeError}>
                         <Text style={styles.syncBadgeErrorText}>❌ Tidak Sinkron</Text>
                       </View>
+                      {flashSaleReserve && (
+                        <View style={styles.flashSaleWarning}>
+                          <Text style={styles.flashSaleWarningText}>
+                            ⚠️ Item ini ikut Flash Sale ({flashSaleReserve.start_time.slice(0, 16)} s/d {flashSaleReserve.end_time.slice(0, 16)}, alokasi {flashSaleReserve.stock_allocated}). Shopee menahan stok Flash Sale, jadi Stok di Marketplace tetap berbeda dari stok lokal dan Sync Stok manual tidak akan menyamakannya (percuma) sampai Flash Sale selesai.
+                          </Text>
+                        </View>
+                      )}
                       <TouchableOpacity
                         style={[styles.syncButton, syncingStock && styles.syncButtonDisabled]}
                         onPress={handleSyncStock}
@@ -1314,9 +1339,23 @@ const styles = StyleSheet.create({
   },
   stockSyncContainer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 12,
     paddingTop: 12,
+  },
+  flashSaleWarning: {
+    width: '100%',
+    backgroundColor: '#fff7ed',
+    borderWidth: 1,
+    borderColor: '#fed7aa',
+    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  flashSaleWarningText: {
+    fontSize: 12,
+    color: '#c2410c',
   },
   syncButton: {
     flexDirection: 'row',
