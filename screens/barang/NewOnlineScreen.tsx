@@ -67,6 +67,7 @@ interface PlatformItem {
   isVariant?: boolean;
   id_ecommerce?: number;
   stok_platform?: number;
+  sold?: number;
   disconnected?: boolean;
   tiktok_status?: string;
   images?: string[];
@@ -614,6 +615,11 @@ export default function NewOnlineScreen(): JSX.Element {
                       <Text style={styles.platformDetailText}>
                         Stok Platform: <Text style={styles.platformDetailBold}>{p.stok_platform ?? '-'}</Text>
                       </Text>
+                      {p.platform === 'SHOPEE' && !p.disconnected && p.sold != null && Number(p.sold) >= 0 ? (
+                        <Text style={styles.platformDetailText}>
+                          Terjual: <Text style={[styles.platformDetailBold, { color: '#ea580c' }]}>{Number(p.sold).toLocaleString('id-ID')}</Text>
+                        </Text>
+                      ) : null}
                     </View>
 
                     {(() => {

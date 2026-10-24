@@ -45,6 +45,7 @@ export interface Item {
   sync_stock: boolean;
   total_warehouse_stock: number;
   total_warehouse_reserved: number;
+  terjual: number;
 }
 
 // Type for sync result per marketplace
@@ -70,6 +71,7 @@ export default function BarangListScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
   const [searchBy, setSearchBy] = useState<'nama' | 'sku'>('nama');
+  const [sortOption, setSortOption] = useState<'default' | 'terjual_desc' | 'terjual_asc' | 'stok_desc'>('default');
   const [filters, setFilters] = useState<{ merk?: string; kategori?: string; uploadFilter?: 'all' | 'not_uploaded' | 'uploaded'; jumlah_online?: number | null }>({ uploadFilter: 'all', jumlah_online: null });
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(true);
@@ -170,6 +172,16 @@ export default function BarangListScreen() {
     qs.set('nama', nama);
     qs.set('merk', filters.merk || '');
     qs.set('kategori', filters.kategori || '');
+    if (sortOption === 'terjual_desc') {
+      qs.set('sortBy', 'terjual');
+      qs.set('sortOrder', 'desc');
+    } else if (sortOption === 'terjual_asc') {
+      qs.set('sortBy', 'terjual');
+      qs.set('sortOrder', 'asc');
+    } else if (sortOption === 'stok_desc') {
+      qs.set('sortBy', 'stok');
+      qs.set('sortOrder', 'desc');
+    }
     const requestId = beginListFetch();
 
     try {
@@ -196,6 +208,7 @@ export default function BarangListScreen() {
           sync_stock: Boolean(it.sync_stock),
           total_warehouse_stock: Number(it.total_warehouse_stock) || 0,
           total_warehouse_reserved: Number(it.total_warehouse_reserved) || 0,
+          terjual: Number(it.terjual) || 0,
         }));
 
         setItems(prev => (reset ? newItems : [...prev, ...newItems]));
@@ -226,7 +239,7 @@ export default function BarangListScreen() {
 
   useEffect(() => {
     fetchItems(true);
-  }, [searchBy]);
+  }, [searchBy, sortOption]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -377,6 +390,7 @@ export default function BarangListScreen() {
         <Text style={styles.subtitle}>{item.sku} • {item.merk}</Text>
         <View style={styles.row}>
           <Text style={styles.badge}>Stok: {item.stok}</Text>
+          <Text style={styles.badgeTerjual}>Terjual: {(item.terjual || 0).toLocaleString('id-ID')}</Text>
           {(item.total_warehouse_stock !== 0 || item.total_warehouse_reserved !== 0) && (
             <TouchableOpacity
               onPress={(e) => {
@@ -499,6 +513,28 @@ export default function BarangListScreen() {
         <TouchableOpacity onPress={() => {/* open filter sheet */}}>
           <Ionicons name="filter" size={18} color="#9CA3AF" />
         </TouchableOpacity>
+      </View>
+
+      <View style={styles.sortBar}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sortScrollContent}>
+          {[
+            { key: 'default', label: 'Default' },
+            { key: 'terjual_desc', label: 'Terjual Terbanyak' },
+            { key: 'terjual_asc', label: 'Terjual Tersedikit' },
+            { key: 'stok_desc', label: 'Stok Terbanyak' },
+          ].map((opt) => {
+            const active = sortOption === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.sortChip, active && styles.sortChipActive]}
+                onPress={() => setSortOption(opt.key as any)}
+              >
+                <Text style={[styles.sortChipText, active && styles.sortChipTextActive]}>{opt.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
       </View>
 
       <FlatList
@@ -780,7 +816,14 @@ const styles = StyleSheet.create({
   badge: { backgroundColor: '#eef2ff', color: '#3730a3', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12 },
   badgeDpp: { backgroundColor: '#dbeafe', color: '#1e40af', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '600' },
   badgeHpp: { backgroundColor: '#fef3c7', color: '#92400e', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '600' },
+  badgeTerjual: { backgroundColor: '#ffedd5', color: '#c2410c', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '600' },
   badgeWarehouse: { backgroundColor: '#e0f2fe', color: '#0369a1', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12, fontWeight: '700', textDecorationLine: 'underline' },
+  sortBar: { backgroundColor: 'white', paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
+  sortScrollContent: { paddingHorizontal: 12, gap: 8 as any },
+  sortChip: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 16, backgroundColor: '#f3f4f6', borderWidth: 1, borderColor: '#e5e7eb' },
+  sortChipActive: { backgroundColor: '#fef3c7', borderColor: '#f59e0b' },
+  sortChipText: { fontSize: 12, color: '#4b5563', fontWeight: '500' },
+  sortChipTextActive: { color: '#b45309', fontWeight: '700' },
   kebab: { paddingHorizontal: 8, justifyContent: 'center' },
   loadMore: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 12 },
   fab: { position: 'absolute', bottom: 20, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#f59e0b', alignItems: 'center', justifyContent: 'center', elevation: 4 },

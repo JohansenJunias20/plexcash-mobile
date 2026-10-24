@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
 import SearchOnlineModal from './SearchOnlineModal';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 interface Platform {
   platform: string;
@@ -30,6 +31,7 @@ interface Platform {
   expected_price?: number;
   price_match?: number;
   stok_platform?: number;
+  sold?: number;
   tiktok_status?: string;
   image_url?: string;
   images?: string[];
@@ -80,17 +82,27 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
     from: 'BIND' | 'VARIANT' | null;
     id_ecommerce: number;
   }>({ visible: false, from: null, id_ecommerce: 0 });
+  const { begin, isCurrent, invalidate } = useRequestGuard();
+  const { begin: beginEc, isCurrent: isCurrentEc } = useRequestGuard();
 
   useEffect(() => {
     if (productId) {
+      setPlatforms([]);
+      setProductData(null);
+      setCurrentIndex(0);
       fetchData();
       fetchEcommerceList();
+    } else {
+      invalidate();
+      setLoading(false);
     }
   }, [productId]);
 
   const fetchEcommerceList = async () => {
+    const reqId = beginEc();
     try {
       const response = await ApiService.authenticatedRequest('/get/ecommerce');
+      if (!isCurrentEc(reqId)) return;
       if (response?.status && response.data) {
         const approvedAccounts = response.data.filter(
           (acc: EcommerceAccount) => acc.status === 'APPROVED'
@@ -98,11 +110,13 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
         setEcommerceList(approvedAccounts);
       }
     } catch (error) {
+      if (!isCurrentEc(reqId)) return;
       console.error('Error fetching ecommerce list:', error);
     }
   };
 
   const fetchData = async () => {
+    const reqId = begin();
     try {
       setLoading(true);
 
@@ -110,6 +124,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
       const response = await ApiService.authenticatedRequest(
         `/get/ecommerce/ALL/product?id_database=${productId}&from=${from}`
       );
+      if (!isCurrent(reqId)) return;
 
       console.log('🔍 [BINDING] API Response:', JSON.stringify(response, null, 2));
 
@@ -135,6 +150,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
           expected_price: p.expected_price,
           price_match: p.price_match,
           stok_platform: p.stok_platform,
+          sold: typeof p.sold === 'number' ? p.sold : undefined,
           tiktok_status: p.tiktok_status,
           image_url: p.image_url || p.image || p.picture || p.foto || (Array.isArray(p.images) ? p.images[0] : undefined),
           images: Array.isArray(p.images) ? p.images : (p.image_url ? [p.image_url] : []),
@@ -155,6 +171,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
           `/get/masterbarang/condition/and/id:equal:${productId}`
         );
       }
+      if (!isCurrent(reqId)) return;
 
       if (masterResponse?.status) {
         const data = from === 'bundling' ? masterResponse.data : masterResponse.data?.[0];
@@ -174,10 +191,13 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
       }
 
     } catch (error) {
+      if (!isCurrent(reqId)) return;
       console.error('Error fetching data:', error);
       Alert.alert('Error', 'Failed to load product data');
     } finally {
-      setLoading(false);
+      if (isCurrent(reqId)) {
+        setLoading(false);
+      }
     }
   };
 
@@ -587,6 +607,13 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
                     <Text style={styles.badgeText}>Variant</Text>
                   </View>
                 )}
+                {platform.platform === 'SHOPEE' && !platform.disconnected && platform.sold != null && Number(platform.sold) >= 0 && (
+                  <View style={[styles.badge, { backgroundColor: '#ffedd5' }]}>
+                    <Text style={[styles.badgeText, { color: '#c2410c' }]}>
+                      Terjual: {Number(platform.sold).toLocaleString('id-ID')}
+                    </Text>
+                  </View>
+                )}
                 {platform.disconnected && (
                   <View style={[styles.badge, styles.badgeDisconnected]}>
                     <Text style={[styles.badgeText, styles.badgeTextDisconnected]}>
@@ -714,6 +741,20 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
                 <Text style={styles.priceLabel}>Stok di Marketplace</Text>
                 <Text style={styles.stockMarketplace}>
                   {platforms[currentIndex].stok_platform}
+                </Text>
+              </View>
+            )}
+
+            {/* Total Terjual (Khusus Shopee) */}
+            {platforms[currentIndex].platform === 'SHOPEE' &&
+             platforms[currentIndex].sold != null &&
+             Number(platforms[currentIndex].sold) >= 0 && (
+              <View style={styles.priceRow}>
+                <Text style={styles.priceLabel}>
+                  Total Terjual di Shopee{platforms[currentIndex].isVariant ? ' (produk)' : ''}
+                </Text>
+                <Text style={[styles.stockMarketplace, { color: '#ea580c' }]}>
+                  {Number(platforms[currentIndex].sold).toLocaleString('id-ID')}
                 </Text>
               </View>
             )}

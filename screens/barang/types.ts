@@ -10,5 +10,6 @@ export interface Item {
   hargajual2: number;
   jumlah_online: number;
   sync_stock: boolean;
+  terjual?: number;
 }
 
