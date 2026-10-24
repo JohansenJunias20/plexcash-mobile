@@ -219,14 +219,23 @@ const labelProcessedBy = (raw: any): string => {
   return String(raw);
 };
 
-// Status approve baris retur (sama dengan logika filter di website)
+// Status approve baris retur (sama dengan ReturOnlineStatusHelper di website)
 const getRowStatus = (dt: any): 'pending' | 'approved' | 'rejected' => {
-  const statusStr = (dt?.status || '').toString().toLowerCase();
-  const approvedVal = dt?.approved ?? dt?.id_database;
-  const isApproved = approvedVal === 1 || approvedVal === true || approvedVal === 'approved' || statusStr === 'approved';
-  const isRejected = approvedVal === -1 || approvedVal === 'rejected' || statusStr === 'rejected';
-  if (isApproved) return 'approved';
-  if (isRejected) return 'rejected';
+  if (!dt || typeof dt !== 'object') return 'pending';
+  const ap = dt.approved;
+  if (ap === 1 || ap === true || ap === '1' || String(ap).toLowerCase() === 'approved') return 'approved';
+  if (ap === -1 || ap === '-1' || String(ap).toLowerCase() === 'rejected') return 'rejected';
+  if (ap === 0 || ap === '0') return 'pending';
+
+  const statusStr = (dt.status ?? '').toString().trim().toLowerCase();
+  if (statusStr === 'approved' || statusStr === 'disetujui') return 'approved';
+  if (statusStr === 'rejected' || statusStr === 'ditolak') return 'rejected';
+  if (statusStr === 'pending') return 'pending';
+
+  const dbId = Number(dt.id_database);
+  if (!Number.isNaN(dbId) && dbId !== 0) {
+    return dbId > 0 ? 'approved' : 'rejected';
+  }
   return 'pending';
 };
 
@@ -573,13 +582,16 @@ export default function ReturOnlineScreen() {
         if (!isCurrent(requestId)) return;
         if (res?.status && Array.isArray(res.data)) {
           setData2(
-            res.data.map((rd: any) => ({
-              ...rd,
-              check: false,
-              reason: Reason,
-              approved:
-                rd.status === 'pending' ? 0 : rd.status === 'approved' || rd.approved === 1 || rd.approved === true ? 1 : -1,
-            }))
+            res.data.map((rd: any) => {
+              const st = getRowStatus(rd);
+              return {
+                ...rd,
+                check: false,
+                reason: Reason,
+                status: st,
+                approved: st === 'approved' ? 1 : st === 'rejected' ? -1 : 0,
+              };
+            })
           );
         } else {
           setData2([]);
@@ -771,6 +783,7 @@ export default function ReturOnlineScreen() {
     status: 'approved',
     id_database: Math.abs(Number(dt.id_database)) || 1,
     approve_by: currentUserEmail || 'ADMIN',
+    cancel_by: getRowStatus(dt) === 'rejected' ? null : dt.cancel_by,
     approve_time: moment().format('YYYY-MM-DD HH:mm:ss'),
     error_reason: '',
   });
@@ -786,6 +799,7 @@ export default function ReturOnlineScreen() {
 
   const pendingPatch = () => ({
     approved: 0,
+    id_database: 0,
     status: 'pending',
     cancel_by: '',
     approve_by: '',
@@ -806,8 +820,9 @@ export default function ReturOnlineScreen() {
         onPress: async () => {
           try {
             setProcessingRowId(key);
+            const absDbId = Math.abs(Number(row.id_database));
             const response = await ApiService.post('/ecommerce/returonline/reopen', {
-              id: Number(row.id_database) > 0 ? Number(row.id_database) : undefined,
+              id: absDbId > 0 ? absDbId : undefined,
               id_online: row.id_online || undefined,
               id_retur: row.id_reverse || row.id_retur || undefined,
             });
@@ -966,7 +981,7 @@ export default function ReturOnlineScreen() {
 
   // ---------- Lainnya (Pengiriman Gagal / Dibatalkan): setujui / tolak ----------
   const handleBulkApproveLainnya = (filteredRows: any[]) => {
-    const rows = filteredRows.filter((r) => selectedRowIds.has(rowKey(r))).filter((r) => !r.approved);
+    const rows = filteredRows.filter((r) => selectedRowIds.has(rowKey(r))).filter((r) => getRowStatus(r) !== 'approved');
     if (rows.length === 0) {
       Alert.alert('Peringatan', 'Pilih minimal 1 pesanan untuk disetujui, dan belum disetujui sebelumnya');
       return;
@@ -1006,7 +1021,7 @@ export default function ReturOnlineScreen() {
                       const failed = failList.find((f) => String(f.id) === String(dt.id_online) || String(f.id) === String(dt.id));
                       if (failed) return { ...dt, error_reason: reasonToText(failed.reason) };
                       if (Array.isArray(res?.data) && res.data.some((s: any) => s.id == dt.id_online || s.id == dt.id)) {
-                        return { ...dt, approved: 1 };
+                        return { ...dt, ...approvedPatch(dt) };
                       }
                       return dt;
                     })
@@ -1033,7 +1048,7 @@ export default function ReturOnlineScreen() {
                     prev.map((dt) => {
                       const failed = failList.find((f) => String(f.id) === String(dt.id_online) || String(f.id) === String(dt.id));
                       if (failed) return { ...dt, error_reason: reasonToText(failed.reason) };
-                      if (ids.has(rowKey(dt))) return { ...dt, approved: 1 };
+                      if (ids.has(rowKey(dt))) return { ...dt, ...approvedPatch(dt) };
                       return dt;
                     })
                   );
@@ -1384,15 +1399,18 @@ export default function ReturOnlineScreen() {
           setDetailItems(baseItems);
 
           // Fetch online_masterbarang details to populate name/sku
-          const ids = row.items.map((dit: any) => dit.child_id || dit.product_id).filter(Boolean);
+          const ids = row.items.map((dit: any) => dit.child_id || dit.product_id || dit.item_id_online || dit.id_parent).filter(Boolean);
           if (ids.length > 0) {
             const mbRes = await ApiService.get(`/get/online_masterbarang?list=${encodeURIComponent(JSON.stringify(ids))}`).catch(() => null);
             if (!detailGuard.isCurrent(detailRequestId)) return;
             if (mbRes?.status && Array.isArray(mbRes.data)) {
               setDetailItems((prev) =>
                 prev.map((item) => {
+                  const targetMpId = item.child_id || item.product_id || item.item_id_online || item.id_parent;
                   const matched = mbRes.data.find(
                     (rd: any) =>
+                      rd.id_online === targetMpId ||
+                      rd.id_parent === targetMpId ||
                       rd.id_online === item.child_id ||
                       rd.id_parent === item.product_id ||
                       rd.id_online === item.product_id
@@ -1510,6 +1528,14 @@ export default function ReturOnlineScreen() {
 
     try {
       setDetailLoading(true);
+      if (
+        !(await konfirmasiResepRetur(
+          [selectedRowForDetail?.id_online, selectedRowForDetail?.invoice_tokped, selectedRowForDetail?.invoice],
+          'menyetujui retur'
+        ))
+      ) {
+        return;
+      }
       const res = await ApiService.post('/returonline', {
         status: 'approve',
         data: [{ ...selectedRowForDetail, items: detailItems }],
@@ -1718,9 +1744,11 @@ export default function ReturOnlineScreen() {
 
   const filteredRows = getFilteredData();
   const selectedItemsArr = filteredRows.filter((r) => selectedRowIds.has(rowKey(r)));
-  // Aksi massal komplain hanya berlaku untuk baris berstatus Pending (tanpa sub-tab, pilihan bisa campur status)
+  // Aksi massal komplain: TOLAK hanya untuk Pending, sedangkan SETUJU boleh untuk Pending maupun Ditolak (sama dengan website)
   const selectedPendingKomplain = Tipe === 'komplain' ? selectedItemsArr.filter((r) => getRowStatus(r) === 'pending') : [];
+  const selectedApprovableKomplain = Tipe === 'komplain' ? selectedItemsArr.filter((r) => getRowStatus(r) !== 'approved') : [];
   const hasPendingKomplain = selectedPendingKomplain.length > 0;
+  const hasApprovableKomplain = selectedApprovableKomplain.length > 0;
   const hasSelectionLainnya = Tipe === 'lainnya' && selectedItemsArr.length > 0;
 
   // RENDER CARD COMPONENT
@@ -1993,7 +2021,7 @@ export default function ReturOnlineScreen() {
           {/* Notes */}
           <NotesField row={item} onSave={saveNotes} onShowHistory={setNotesHistoryRow} />
 
-          {/* Aksi per baris: Komplain ditolak -> kembalikan ke Pending */}
+          {/* Aksi per baris: Komplain ditolak -> bisa kembalikan ke Pending atau langsung Setujui */}
           {Tipe === 'komplain' && isRejected && (
             <View style={styles.rowActions}>
               <TouchableOpacity
@@ -2007,6 +2035,20 @@ export default function ReturOnlineScreen() {
                   <>
                     <Ionicons name="arrow-undo-outline" size={16} color="#fff" />
                     <Text style={styles.rowActionText}>KEMBALIKAN KE PENDING</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={processingRowId === key}
+                onPress={() => approveKomplainRows([item], key)}
+                style={[styles.rowActionBtn, { backgroundColor: '#16a34a' }]}
+              >
+                {processingRowId === key ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark-circle-outline" size={16} color="#fff" />
+                    <Text style={styles.rowActionText}>SETUJU</Text>
                   </>
                 )}
               </TouchableOpacity>
@@ -2055,6 +2097,7 @@ export default function ReturOnlineScreen() {
 
   const detailStatus = selectedRowForDetail ? getRowStatus(selectedRowForDetail) : 'pending';
   const detailIsPending = detailStatus === 'pending';
+  const detailCanApprove = detailStatus !== 'approved';
   const detailShopeeInfo = formatShopeeLiveStatusLabel(selectedRowForDetail?.shopee_status || selectedRowForDetail?.status_shopee || '');
 
   const displayIdReturDetail = selectedRowForDetail?.id_retur &&
@@ -2308,7 +2351,7 @@ export default function ReturOnlineScreen() {
           <Text style={styles.bulkCountText}>{selectedItemsArr.length} terpilih</Text>
 
           <View style={[styles.bulkActionLayout, { flexWrap: 'wrap' }]}>
-            {hasPendingKomplain && (
+            {hasApprovableKomplain && (
               <>
                 <TouchableOpacity onPress={() => setShowBaganAkunModal(true)} style={styles.coaSelectButton}>
                   <Ionicons name="card-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
@@ -2319,18 +2362,20 @@ export default function ReturOnlineScreen() {
                   </Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity
-                  disabled={processingBulk}
-                  onPress={() => rejectKomplainRows(selectedPendingKomplain)}
-                  style={[styles.bulkApproveBtn, { backgroundColor: '#ef4444', marginLeft: 8 }]}
-                >
-                  <Ionicons name="close-circle" size={18} color="#fff" />
-                  <Text style={styles.bulkApproveText}>TOLAK</Text>
-                </TouchableOpacity>
+                {hasPendingKomplain && (
+                  <TouchableOpacity
+                    disabled={processingBulk}
+                    onPress={() => rejectKomplainRows(selectedPendingKomplain)}
+                    style={[styles.bulkApproveBtn, { backgroundColor: '#ef4444', marginLeft: 8 }]}
+                  >
+                    <Ionicons name="close-circle" size={18} color="#fff" />
+                    <Text style={styles.bulkApproveText}>TOLAK</Text>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   disabled={processingBulk}
-                  onPress={() => approveKomplainRows(selectedPendingKomplain)}
+                  onPress={() => approveKomplainRows(selectedApprovableKomplain)}
                   style={[styles.bulkApproveBtn, { marginLeft: 8 }]}
                 >
                   {processingBulk ? (
@@ -2971,7 +3016,7 @@ export default function ReturOnlineScreen() {
                         {/* Quantity Modifier */}
                         <View>
                           <Text style={styles.itemDetailLabel}>Quantity Retur</Text>
-                          {Tipe === 'komplain' && detailIsPending ? (
+                          {Tipe === 'komplain' && detailCanApprove ? (
                             <View style={styles.qtyControl}>
                               <TouchableOpacity onPress={() => handleDetailQtyChange(item.id, false)} style={styles.qtyBtn}>
                                 <Ionicons name="remove" size={16} color="#4f46e5" />
@@ -3033,7 +3078,7 @@ export default function ReturOnlineScreen() {
                 </View>
 
                 {/* Internal PlexSeller Approval Form */}
-                {Tipe === 'komplain' && detailIsPending && (
+                {Tipe === 'komplain' && detailCanApprove && (
                   <View style={styles.detailActionBox}>
                     <Text style={styles.detailActionBoxTitle}>PLEXSELLER INTERNAL DECISION</Text>
                     <Text style={styles.detailActionBoxDesc}>Proses penyesuaian stok dan pencatatan kas/jurnal di PlexSeller</Text>
@@ -3050,10 +3095,12 @@ export default function ReturOnlineScreen() {
                     </TouchableOpacity>
 
                     <View style={styles.dualButtonRow}>
-                      <TouchableOpacity onPress={handlePlexSellerRejectFromDetail} style={[styles.actionBtnDetail, styles.actionBtnReject]}>
-                        <Ionicons name="close-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
-                        <Text style={styles.actionBtnTextDetail}>TOLAK INTERNAL</Text>
-                      </TouchableOpacity>
+                      {detailIsPending && (
+                        <TouchableOpacity onPress={handlePlexSellerRejectFromDetail} style={[styles.actionBtnDetail, styles.actionBtnReject]}>
+                          <Ionicons name="close-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
+                          <Text style={styles.actionBtnTextDetail}>TOLAK INTERNAL</Text>
+                        </TouchableOpacity>
+                      )}
                       <TouchableOpacity onPress={handlePlexSellerApproveFromDetail} style={[styles.actionBtnDetail, styles.actionBtnApprove]}>
                         <Ionicons name="checkmark-circle-outline" size={18} color="#fff" style={{ marginRight: 6 }} />
                         <Text style={styles.actionBtnTextDetail}>SETUJU INTERNAL</Text>
