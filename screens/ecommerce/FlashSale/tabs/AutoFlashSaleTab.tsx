@@ -41,6 +41,7 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
   const [editStock, setEditStock] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const fetchItems = useCallback(async () => {
     const requestId = begin(); // permintaan toko sebelumnya yang belum selesai otomatis diabaikan
@@ -69,6 +70,7 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
   }, [idEcommerce, begin, isCurrent]);
 
   useEffect(() => {
+    setSearchQuery('');
     fetchItems();
   }, [fetchItems]);
 
@@ -90,16 +92,55 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
     });
   };
 
+  const filteredItems = useMemo(() => {
+    if (!searchQuery.trim()) return items;
+    const q = searchQuery.toLowerCase().trim();
+    return items.filter((item) => {
+      const cat = lookupMap[String(item.item_id)];
+      const displayName =
+        cat?.name ||
+        (item.product_name && item.product_name !== 'Unknown Product'
+          ? item.product_name
+          : '') ||
+        item.item_name ||
+        item.name ||
+        '';
+      const displaySku =
+        cat?.sku ||
+        (item.sku && item.sku !== '-' ? item.sku : '') ||
+        item.item_sku ||
+        '';
+      const itemIdStr = String(item.item_id || '');
+
+      return (
+        displayName.toLowerCase().includes(q) ||
+        displaySku.toLowerCase().includes(q) ||
+        itemIdStr.toLowerCase().includes(q)
+      );
+    });
+  }, [items, searchQuery, lookupMap]);
+
   const selectAll = () => {
-    if (selectedIds.size === items.length) {
-      setSelectedIds(new Set());
+    const visibleIds = filteredItems.map((i) => i.id);
+    const allVisibleSelected =
+      visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+    if (allVisibleSelected) {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        visibleIds.forEach((id) => next.delete(id));
+        return next;
+      });
     } else {
-      setSelectedIds(new Set(items.map((i) => i.id)));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        visibleIds.forEach((id) => next.add(id));
+        return next;
+      });
     }
   };
 
   const selectRejectedOnly = () => {
-    const rejectedIds = items
+    const rejectedIds = filteredItems
       .filter((i) => i.last_sync_status === 'failed' || !!i.reason_failed)
       .map((i) => i.id);
 
@@ -108,7 +149,11 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
       return;
     }
 
-    setSelectedIds(new Set(rejectedIds));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      rejectedIds.forEach((id) => next.add(id));
+      return next;
+    });
   };
 
   const handleDeleteSelected = () => {
@@ -215,22 +260,50 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
   };
 
   const rejectedCount = useMemo(() => {
-    return items.filter((i) => i.last_sync_status === 'failed' || !!i.reason_failed).length;
-  }, [items]);
+    return filteredItems.filter((i) => i.last_sync_status === 'failed' || !!i.reason_failed).length;
+  }, [filteredItems]);
 
   return (
     <View style={styles.container}>
+      {/* Search Bar */}
+      {items.length > 0 && (
+        <View style={styles.searchContainer}>
+          <Ionicons name="search" size={18} color="#9CA3AF" style={styles.searchIcon} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Cari nama produk, SKU, Item ID..."
+            placeholderTextColor="#9CA3AF"
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            returnKeyType="search"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
+
       {/* Action Toolbar */}
       {items.length > 0 && (
         <View style={styles.toolbar}>
           <TouchableOpacity style={styles.toolBtn} onPress={selectAll}>
             <Ionicons
-              name={selectedIds.size === items.length ? 'checkbox' : 'square-outline'}
+              name={
+                filteredItems.length > 0 &&
+                filteredItems.every((i) => selectedIds.has(i.id))
+                  ? 'checkbox'
+                  : 'square-outline'
+              }
               size={18}
               color="#4B5563"
             />
             <Text style={styles.toolBtnText}>
-              {selectedIds.size === items.length ? 'Batal Semua' : 'Pilih Semua'}
+              {filteredItems.length > 0 &&
+              filteredItems.every((i) => selectedIds.has(i.id))
+                ? 'Batal Semua'
+                : 'Pilih Semua'}
             </Text>
           </TouchableOpacity>
 
@@ -287,7 +360,18 @@ export default function AutoFlashSaleTab({ idEcommerce }: AutoFlashSaleTabProps)
         </View>
       ) : (
         <FlatList
-          data={items}
+          data={filteredItems}
+          ListEmptyComponent={
+            items.length > 0 && filteredItems.length === 0 ? (
+              <View style={styles.centerBox}>
+                <Ionicons name="search-outline" size={48} color="#D1D5DB" />
+                <Text style={styles.emptyTitle}>Tidak Ditemukan</Text>
+                <Text style={styles.emptySubtitle}>
+                  Tidak ada produk auto flash sale yang cocok dengan "{searchQuery}"
+                </Text>
+              </View>
+            ) : null
+          }
           keyExtractor={(item) => String(item.id)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={styles.listContent}
@@ -528,6 +612,27 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F9FAFB',
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 4,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: '#111827',
   },
   toolbar: {
     flexDirection: 'row',
