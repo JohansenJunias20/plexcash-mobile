@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
 import SearchOnlineModal from './SearchOnlineModal';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { useAccess } from '../../context/AccessContext';
+import { markupPct, fmtMarkup } from '../../services/ecommerce/onlinePrice';
 
 interface Platform {
   platform: string;
@@ -45,6 +47,7 @@ interface ProductData {
   nama: string;
   sku: string;
   hargajual2: number;
+  hpp?: number;
   stok: number;
   berat: number;
   foto?: string;
@@ -82,6 +85,8 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
     from: 'BIND' | 'VARIANT' | null;
     id_ecommerce: number;
   }>({ visible: false, from: null, id_ecommerce: 0 });
+  const { access } = useAccess();
+  const canSeeHpp = !!access?.master?.show_hpp;
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const { begin: beginEc, isCurrent: isCurrentEc } = useRequestGuard();
 
@@ -181,6 +186,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
             nama: data.nama,
             sku: data.sku,
             hargajual2: data.hargajual2 || data.harga || data.hargajual || 0,
+            hpp: from === 'bundling' ? undefined : Number(data.hpp) || 0,
             stok: data.stok || 0,
             berat: data.berat || 0,
             foto: data.foto || data.image_url || data.image || data.picture,
@@ -685,9 +691,25 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
             {platforms[currentIndex].price_marketplace != null && (
               <View style={styles.priceRow}>
                 <Text style={styles.priceLabel}>Harga di Marketplace</Text>
-                <Text style={styles.priceMarketplace}>
-                  {formatCurrency(platforms[currentIndex].price_marketplace)}
-                </Text>
+                <View style={styles.priceMarketplaceRow}>
+                  <Text style={styles.priceMarketplace}>
+                    {formatCurrency(platforms[currentIndex].price_marketplace)}
+                  </Text>
+                  {(() => {
+                    // Badge markup dari HPP: hanya barang master & user berizin show_hpp
+                    const m = canSeeHpp && from !== 'bundling'
+                      ? markupPct(platforms[currentIndex].price_marketplace, productData.hpp)
+                      : null;
+                    if (m == null) return null;
+                    return (
+                      <View style={[styles.markupBadge, m < 0 && styles.markupBadgeNeg]}>
+                        <Text style={[styles.markupBadgeText, m < 0 && styles.markupBadgeTextNeg]}>
+                          Markup {fmtMarkup(m)}
+                        </Text>
+                      </View>
+                    );
+                  })()}
+                </View>
               </View>
             )}
 
@@ -1201,6 +1223,29 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     color: '#059669',
+  },
+  priceMarketplaceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  markupBadge: {
+    backgroundColor: '#dcfce7',
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  markupBadgeNeg: {
+    backgroundColor: '#fee2e2',
+  },
+  markupBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#166534',
+  },
+  markupBadgeTextNeg: {
+    color: '#991b1b',
   },
   priceOriginal: {
     fontSize: 16,
