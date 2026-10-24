@@ -843,9 +843,16 @@ export default function ReturOnlineScreen() {
   };
 
   // Modal rincian hasil persetujuan massal (pesanan gagal + alasannya)
+  const doesFailMatchRow = (failId: any, r: any): boolean => {
+    if (failId === null || failId === undefined || failId === '' || !r) return false;
+    const t = String(failId).trim();
+    return [r.id, r.id_reverse, r.id_retur, r.id_online, r.invoice, r.order_id, rowKey(r)]
+      .some((c) => c !== null && c !== undefined && String(c).trim() === t);
+  };
+
   const showApproveResult = (successCount: number, failList: { id: any; reason: any }[], selectedRows: any[]) => {
     const items = failList.map((f) => {
-      const row = selectedRows.find((r) => String(r.id_online) === String(f.id) || String(r.id) === String(f.id));
+      const row = selectedRows.find((r) => doesFailMatchRow(f.id, r));
       const text = reasonToText(f.reason);
       const hint = text.toLowerCase().includes('penjualan belum dibuat')
         ? 'Pesanan ini belum tercatat sebagai Penjualan di PlexSeller (belum diproses/dikirim lewat PlexSeller). Buat penjualannya dulu, atau Tolak jika memang tidak perlu retur.'
@@ -895,13 +902,18 @@ export default function ReturOnlineScreen() {
         if (failList.length === 0) {
           Alert.alert('Gagal', reasonToText(res?.reason || 'Terjadi kesalahan sistem'));
         } else {
+          const selectedKeys = new Set(rows.map(rowKey));
+          const successCount = Math.max(0, rows.length - failList.length);
           setData((prev) =>
             prev.map((item) => {
-              const fail = failList.find((f) => String(f.id) === rowKey(item));
-              return fail ? { ...item, error_reason: reasonToText(fail.reason) } : item;
+              const fail = failList.find((f) => doesFailMatchRow(f.id, item));
+              if (fail) return { ...item, error_reason: reasonToText(fail.reason) };
+              if (selectedKeys.has(rowKey(item))) return { ...item, ...approvedPatch(item) };
+              return item;
             })
           );
-          showApproveResult(Math.max(0, rows.length - failList.length), failList, rows);
+          if (successCount > 0) setSelectedRowIds(new Set());
+          showApproveResult(successCount, failList, rows);
         }
       }
     } catch (e) {
