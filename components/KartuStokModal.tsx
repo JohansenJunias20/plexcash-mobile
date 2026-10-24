@@ -241,13 +241,14 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
       <Text style={[tableStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
       <Text style={[tableStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
+      <Text style={[tableStyles.td, { width: 130 }]}>{item.shop_name || '-'}</Text>
       <Text style={[tableStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
       <Text style={[tableStyles.td, { width: 200 }]}>{item.keterangan || '-'}</Text>
     </View>
   );
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
-      <View style={[tableStyles.container, { flex: 1, minWidth: 840 }]}>
+      <View style={[tableStyles.container, { flex: 1, minWidth: 970 }]}>
         <View style={tableStyles.headerRow}>
           <Text style={[tableStyles.th, { width: 100 }]}>Tanggal</Text>
           <Text style={[tableStyles.th, { width: 80 }]}>From</Text>
@@ -255,6 +256,7 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
           <Text style={[tableStyles.th, { width: 60 }]}>Masuk</Text>
           <Text style={[tableStyles.th, { width: 60 }]}>Keluar</Text>
           <Text style={[tableStyles.th, { width: 70 }]}>Total Qty</Text>
+          <Text style={[tableStyles.th, { width: 130 }]}>Nama Toko</Text>
           <Text style={[tableStyles.th, { width: 110 }]}>Harga</Text>
           <Text style={[tableStyles.th, { width: 200 }]}>Keterangan</Text>
         </View>

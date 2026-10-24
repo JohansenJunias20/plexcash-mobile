@@ -27,7 +27,7 @@ const formatDate = (value: any): string => {
   }
 };
 
-export default function KartustokScreen(): JSX.Element {
+export default function KartustokScreen() {
   const route = useRoute<Route>();
   const id = route.params.id;
   const { access } = useAccess();
@@ -37,19 +37,24 @@ export default function KartustokScreen(): JSX.Element {
   const [rows, setRows] = useState<any[]>([]);
   const [itemInfo, setItemInfo] = useState<{ sku: string; nama: string; merk: string; kategori: string; stok: number } | null>(null);
   const { begin, isCurrent } = useRequestGuard();
+  const infoGuard = useRequestGuard();
   const { getTarget } = useKartuStokNavigation();
 
-  useEffect(() => { fetchItemInfo(); }, []);
-  useEffect(() => { fetchData(); }, [tab]);
+  useEffect(() => { fetchItemInfo(); }, [id]);
+  useEffect(() => { fetchData(); }, [tab, id]);
 
   const fetchItemInfo = async () => {
+    const reqId = infoGuard.begin();
+    setItemInfo(null);
     try {
       const token = await getTokenAuth();
+      if (!infoGuard.isCurrent(reqId)) return;
       if (!token) return;
       const res = await fetch(`${API_BASE_URL}/get/masterbarang/condition/and/id:equal:${id}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       const json = await res.json();
+      if (!infoGuard.isCurrent(reqId)) return;
       if (json.status && json.data && json.data.length > 0) {
         const item = json.data[0];
         setItemInfo({
@@ -61,6 +66,7 @@ export default function KartustokScreen(): JSX.Element {
         });
       }
     } catch (e) {
+      if (!infoGuard.isCurrent(reqId)) return;
       console.error('Error fetching item info:', e);
     }
   };
@@ -228,6 +234,7 @@ export default function KartustokScreen(): JSX.Element {
         <Text style={[tStyles.td, { width: 60 }]}>{item.masuk ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 60 }]}>{item.keluar ?? '-'}</Text>
         <Text style={[tStyles.td, { width: 70 }]}>{item.totalqty ?? '-'}</Text>
+        <Text style={[tStyles.td, { width: 130 }]}>{item.shop_name || '-'}</Text>
         <Text style={[tStyles.td, { width: 110 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>
         <Text style={[tStyles.td, { width: 200 }]}>{item.keterangan || '-'}</Text>
         {/* DPP Hidden */}
@@ -236,7 +243,7 @@ export default function KartustokScreen(): JSX.Element {
     );
     return (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
-        <View style={[tStyles.container, { flex: 1, minWidth: 860 + (showHpp ? 110 : 0) }]}>
+        <View style={[tStyles.container, { flex: 1, minWidth: 990 + (showHpp ? 110 : 0) }]}>
           <View style={tStyles.headerRow}>
             <Text style={[tStyles.th, { width: 100 }]}>Tanggal</Text>
             <Text style={[tStyles.th, { width: 80 }]}>From</Text>
@@ -244,6 +251,7 @@ export default function KartustokScreen(): JSX.Element {
             <Text style={[tStyles.th, { width: 60 }]}>Masuk</Text>
             <Text style={[tStyles.th, { width: 60 }]}>Keluar</Text>
             <Text style={[tStyles.th, { width: 70 }]}>Total Qty</Text>
+            <Text style={[tStyles.th, { width: 130 }]}>Nama Toko</Text>
             <Text style={[tStyles.th, { width: 110 }]}>Harga</Text>
             <Text style={[tStyles.th, { width: 200 }]}>Keterangan</Text>
             {/* DPP Hidden */}
