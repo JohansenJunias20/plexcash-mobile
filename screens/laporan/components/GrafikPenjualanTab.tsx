@@ -65,6 +65,9 @@ const CHART_COLORS = [
   '#65a30d',
 ];
 
+// Batas garis di grafik agar tetap terbaca saat banyak barang dipilih (ringkasan & export CSV tetap lengkap)
+const MAX_CHART_SERIES = 20;
+
 // URL foto marketplace: lengkapi protokol dan pakai host CDN Shopee yang bisa dimuat langsung
 const cleanImageUrl = (url: string) => {
   let clean = (url || '').trim();
@@ -340,6 +343,14 @@ export default function GrafikPenjualanTab() {
       }));
   }, [currentEcommerce, showPerStore, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate, selectedBarangs, ecommerceList]);
 
+  // Grafik hanya menampilkan MAX_CHART_SERIES garis dengan total qty terbesar
+  const chartDatasets = useMemo(() => {
+    if (activeDatasets.length <= MAX_CHART_SERIES) return activeDatasets;
+    const sum = (ds: { data: number[] }) => ds.data.reduce((acc, v) => acc + (Number(v) || 0), 0);
+    return [...activeDatasets].sort((a, b) => sum(b) - sum(a)).slice(0, MAX_CHART_SERIES);
+  }, [activeDatasets]);
+  const isChartTrimmed = activeDatasets.length > chartDatasets.length;
+
   // Top 10 barang terlaris (berdasarkan qty terjual). Hanya untuk mode "Semua Barang"; mengikuti
   // tab toko (SEMUA = semua marketplace + offline) dan rentang tanggal. Barang bundling dihitung terpisah
   // sebagai satu barang (jumlah paket), sama seperti Laba Rugi.
@@ -534,7 +545,7 @@ export default function GrafikPenjualanTab() {
   // Build Chart HTML
   const generateChartHtml = () => {
     const xaxis = getDatesBetween(moment(startDate), moment(endDate));
-    const datasets = activeDatasets.map((ds, idx) => {
+    const datasets = chartDatasets.map((ds, idx) => {
       const color = CHART_COLORS[idx % CHART_COLORS.length];
       return {
         label: ds.label,
@@ -755,6 +766,12 @@ export default function GrafikPenjualanTab() {
           />
         </View>
 
+        {isChartTrimmed && (
+          <Text style={styles.chartTrimNote}>
+            Grafik menampilkan {MAX_CHART_SERIES} teratas dari {activeDatasets.length} (berdasarkan total qty). Daftar lengkap ada di bawah.
+          </Text>
+        )}
+
         {/* Ringkasan Total Qty Terjual per Barang Terpilih */}
         {selectedBarangs.length > 0 && !isLoading && (
           <View style={styles.topCard}>
@@ -953,6 +970,7 @@ const styles = StyleSheet.create({
   perStoreToggleText: { fontSize: 12, fontWeight: '600', color: '#2563eb' },
   perStoreToggleTextActive: { color: '#ffffff' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
+  chartTrimNote: { fontSize: 11, color: '#1d4ed8', backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6 },
   topCard: { backgroundColor: 'white', margin: 12, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: '#e5e7eb' },
   summaryHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 },
   grandTotalBadge: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
