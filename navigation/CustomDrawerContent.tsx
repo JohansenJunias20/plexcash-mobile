@@ -377,7 +377,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.ecommerce?.notifikasi) &&<DrawerItem label="Notifikasi" icon="notifications" onPress={() => navigation.navigate('Notifikasi')} active={currentRoute === 'Notifikasi'} />}
       {checkAccess(a?.ecommerce?.penarikan) && <DrawerItem label="Penarikan" icon="wallet" onPress={() => navigation.navigate('Penarikan')} active={currentRoute === 'Penarikan'} />}
       {checkAccess(a?.ecommerce?.returonline) && <DrawerItem label="Retur Online" icon="return-up-back" onPress={() => navigation.navigate('ReturOnline')} active={currentRoute === 'ReturOnline'} />}
-      {SHOW_UNFINISHED_MENUS && checkAccess(a?.ecommerce?.booking_orders) &&<DrawerItem label="Booking Orders" icon="airplane" onPress={() => navigation.navigate('BookingOrders')} active={currentRoute === 'BookingOrders'} badge="NEW" />}
+      {checkAccess(a?.ecommerce?.booking_orders) && <DrawerItem label="Booking Orders" icon="airplane" onPress={() => navigation.navigate('BookingOrders')} active={currentRoute === 'BookingOrders'} badge="NEW" />}
       {checkAccess(a?.ecommerce?.integration) && <DrawerItem label="Integration" icon="git-network" onPress={() => navigation.navigate('Integration')} active={currentRoute === 'Integration'} />}
       {checkAccess(a?.ecommerce?.pack) && <DrawerItem label="Pack" icon="cube-outline" onPress={() => navigation.navigate('Pack')} active={currentRoute === 'Pack'} />}
       {checkAccess(a?.ecommerce?.kesehatan_toko) && <DrawerItem label="Kesehatan Toko" icon="heart-half-outline" onPress={() => navigation.navigate('KesehatanToko')} active={currentRoute === 'KesehatanToko'} />}
