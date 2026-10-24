@@ -105,9 +105,16 @@ function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; 
 // ─── Kartu peringatan toko (token mendekati kedaluwarsa) ─────────────────────────────────────────────
 function daysLeft(date?: string | null): number | null {
   if (!date) return null;
-  const t = new Date(date).getTime();
+  const dayMs = 1000 * 3600 * 24;
+  const s = String(date).trim();
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s) || /^(\d{4})-(\d{2})-(\d{2})T00:00:00/.exec(s);
+  if (ymdMatch) {
+    const end = new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]), 23, 59, 59, 999);
+    return Math.ceil((end.getTime() - Date.now()) / dayMs);
+  }
+  const t = new Date(s).getTime();
   if (isNaN(t)) return null;
-  return Math.ceil((t - Date.now()) / (1000 * 3600 * 24));
+  return Math.ceil((t - Date.now()) / dayMs);
 }
 
 function StoreAlertCard({ refreshKey }: { refreshKey: number }) {
@@ -141,12 +148,16 @@ function StoreAlertCard({ refreshKey }: { refreshKey: number }) {
           out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Belum terkoneksi' });
         } else if (main !== null && main <= 0) {
           out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Expired' });
+        } else if (t.status === 'CHAT_EXPIRED' || (chat !== null && chat <= 0)) {
+          out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Chat: Expired' });
+        } else if (t.status === 'ADS_EXPIRED' || (ads !== null && ads <= 0)) {
+          out.push({ name: t.name, platform: t.platform, level: 'error', text: 'Ads: Expired' });
         } else if (main !== null && main <= 30) {
           out.push({ name: t.name, platform: t.platform, level: 'warning', text: `Segera kadaluarsa (sisa ${main} hari)` });
         } else if (chat !== null && chat <= 30) {
-          out.push({ name: t.name, platform: t.platform, level: chat <= 0 ? 'error' : 'warning', text: chat <= 0 ? 'Chat: Expired' : `Chat: sisa ${chat} hari` });
+          out.push({ name: t.name, platform: t.platform, level: 'warning', text: `Chat: sisa ${chat} hari` });
         } else if (ads !== null && ads <= 30) {
-          out.push({ name: t.name, platform: t.platform, level: ads <= 0 ? 'error' : 'warning', text: ads <= 0 ? 'Ads: Expired' : `Ads: sisa ${ads} hari` });
+          out.push({ name: t.name, platform: t.platform, level: 'warning', text: `Ads: sisa ${ads} hari` });
         }
       }
       out.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
