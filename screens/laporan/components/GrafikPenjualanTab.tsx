@@ -9,9 +9,12 @@ import {
   Image,
   Platform,
   Alert,
+  TextInput,
+  Modal,
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import moment, { Moment } from 'moment';
 import { WebView } from 'react-native-webview';
@@ -22,6 +25,8 @@ import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
+import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
+import { fetchOrdersByIds } from '../../../services/dashboardWidgets';
 
 function getDatesBetween(startDate: Moment, endDate: Moment): string[] {
   let dates: string[] = [];
@@ -37,6 +42,25 @@ function getUniqueValuesByKey(array: any[], key: string): any[] {
   return [...new Set(array.map(item => item[key]))];
 }
 
+// Sama dengan layar Pesanan V2 / WidgetDetailScreen: samakan flag cetak/scan/pack
+function normalizeOrderFlags(rd: any) {
+  const isScanned = (!!rd.scanned && rd.scanned !== '0' && String(rd.scanned).toLowerCase() !== 'false') || !!rd.scan_timestamp;
+  const isPrinted = (!!rd.print && rd.print !== '0' && String(rd.print).toLowerCase() !== 'false') || !!rd.print_timestamp;
+  const isPacked = (!!rd.packed && rd.packed !== '0' && String(rd.packed).toLowerCase() !== 'false') || !!rd.pack_timestamp;
+  return { ...rd, print: isPrinted, scanned: isScanned, packed: isPacked };
+}
+
+function buildVariasiMap(items?: any[]): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const it of items || []) {
+    const v = [it?.nama_variasi, it?.nama_variasi2].filter(Boolean).join(' / ');
+    if (!v) continue;
+    if (it.sku) map[`sku:${it.sku}`] = v;
+    if (it.id_online) map[`id:${it.id_online}`] = v;
+  }
+  return map;
+}
+
 interface ITopItem {
   key: string;
   nama: string;
@@ -50,6 +74,12 @@ interface SelectedBarangItem {
   id_barang?: number;
   id_bundling?: number;
   sku: string;
+}
+
+interface FilterOrderItemState {
+  sku: string;
+  nama: string;
+  isBundling: boolean;
 }
 
 const CHART_COLORS = [
@@ -76,6 +106,7 @@ const cleanImageUrl = (url: string) => {
 };
 
 export default function GrafikPenjualanTab() {
+  const navigation = useNavigation<any>();
   const [startDate, setStartDate] = useState(moment().subtract(7, 'days').toDate());
   const [endDate, setEndDate] = useState(moment().toDate());
   const [showStartPicker, setShowStartPicker] = useState(false);
@@ -98,12 +129,43 @@ export default function GrafikPenjualanTab() {
 
   const [topImages, setTopImages] = useState<Record<string, string>>({}); // sku -> url foto
 
+  // Sub-tab Opsi A: Ringkasan vs Daftar Penjualan (card Pesanan V2)
+  const [bottomSubTab, setBottomSubTab] = useState<'summary' | 'orders'>('summary');
+  const [filterOrderDate, setFilterOrderDate] = useState<string | null>(null);
+  const [filterOrderItem, setFilterOrderItem] = useState<FilterOrderItemState | null>(null);
+  const [filterOrderStoreId, setFilterOrderStoreId] = useState<number | null>(null);
+  const [orderSearchInput, setOrderSearchInput] = useState('');
+  const [debouncedOrderSearch, setDebouncedOrderSearch] = useState('');
+  const [orderSort, setOrderSort] = useState<'terbaru' | 'terlama'>('terbaru');
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderTotalPages, setOrderTotalPages] = useState(0);
+  const [orderLoading, setOrderLoading] = useState(false);
+  const [orderRows, setOrderRows] = useState<any[]>([]);
+  const [hydratedOrders, setHydratedOrders] = useState<Record<string, any>>({});
+  const [orderSummary, setOrderSummary] = useState<{
+    total_records: number;
+    total_online: number;
+    total_offline: number;
+    total_matched_qty: number;
+    min_price: number | null;
+    max_price: number | null;
+  }>({
+    total_records: 0,
+    total_online: 0,
+    total_offline: 0,
+    total_matched_qty: 0,
+    min_price: null,
+    max_price: null,
+  });
+  const [selectedOfflineRow, setSelectedOfflineRow] = useState<any | null>(null);
+
   const webViewRef = useRef<WebView>(null);
   const { width: screenWidth } = useWindowDimensions();
   const chartHeight = Math.round(Math.min(380, Math.max(260, screenWidth * 0.9)));
   const fetchGuard = useRequestGuard();
   const imageGuard = useRequestGuard();
   const ecommerceGuard = useRequestGuard();
+  const orderListGuard = useRequestGuard();
 
   useEffect(() => {
     const requestId = ecommerceGuard.begin();
@@ -153,8 +215,213 @@ export default function GrafikPenjualanTab() {
     fetchData();
   }, [startDate, endDate, selectedBarangs]);
 
+  // Debounce pencarian daftar penjualan
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedOrderSearch(orderSearchInput.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [orderSearchInput]);
+
+  // Reset filter drill-down & data lama ketika filter utama (tanggal, barang, tab toko) berganti (Rule 35)
+  useEffect(() => {
+    orderListGuard.invalidate();
+    setFilterOrderDate(null);
+    setFilterOrderItem(null);
+    setFilterOrderStoreId(null);
+    setOrderPage(1);
+    setOrderRows([]);
+    setHydratedOrders({});
+    setOrderTotalPages(0);
+    setOrderSummary({
+      total_records: 0,
+      total_online: 0,
+      total_offline: 0,
+      total_matched_qty: 0,
+      min_price: null,
+      max_price: null,
+    });
+  }, [startDate, endDate, selectedBarangs, currentEcommerce]);
+
+  // Reset halaman ke 1 saat sub-filter daftar penjualan berubah
+  useEffect(() => {
+    setOrderPage(1);
+  }, [
+    filterOrderDate,
+    filterOrderItem?.sku,
+    filterOrderItem?.isBundling,
+    filterOrderStoreId,
+    debouncedOrderSearch,
+    orderSort,
+  ]);
+
+  const effectiveOrderEcommerce = filterOrderStoreId !== null ? filterOrderStoreId : currentEcommerce;
+
+  // Fetch Daftar Penjualan (Anti Respons Usang - Rule 35)
+  useEffect(() => {
+    if (bottomSubTab !== 'orders' || !startDate || !endDate) {
+      return;
+    }
+
+    const requestId = orderListGuard.begin();
+    setOrderLoading(true);
+    setOrderRows([]);
+    setHydratedOrders({});
+
+    const startStr = moment(startDate).startOf('day').format('YYYY-MM-DD HH:mm:ss');
+    const endStr = moment(endDate).endOf('day').format('YYYY-MM-DD HH:mm:ss');
+    const idBarang = selectedBarangs.map((b) => b.id_barang).filter(Boolean).join(',') || '0';
+    const idBundling = selectedBarangs.map((b) => b.id_bundling).filter(Boolean).join(',') || '0';
+
+    const qs = new URLSearchParams();
+    qs.set('id_barang', idBarang);
+    qs.set('id_bundling', idBundling);
+    qs.set('startDate', startStr);
+    qs.set('endDate', endStr);
+    qs.set('id_ecommerce', String(effectiveOrderEcommerce));
+    qs.set('page', String(orderPage));
+    qs.set('per_page', '20');
+    qs.set('sort', orderSort);
+    if (filterOrderDate) qs.set('date', filterOrderDate);
+    if (filterOrderItem?.sku) {
+      qs.set('filter_sku', filterOrderItem.sku);
+      qs.set('filter_is_bundling', filterOrderItem.isBundling ? '1' : '0');
+    }
+    if (debouncedOrderSearch) qs.set('search', debouncedOrderSearch);
+
+    (async () => {
+      try {
+        const res = await ApiService.get(`/get/laporan-barang-penjualan-list?${qs.toString()}`);
+        if (!orderListGuard.isCurrent(requestId)) return;
+
+        if (!res || !res.status) {
+          setOrderRows([]);
+          setHydratedOrders({});
+          setOrderTotalPages(0);
+          setOrderSummary({
+            total_records: 0,
+            total_online: 0,
+            total_offline: 0,
+            total_matched_qty: 0,
+            min_price: null,
+            max_price: null,
+          });
+          return;
+        }
+
+        const listRows: any[] = Array.isArray(res.data) ? res.data : [];
+        setOrderRows(listRows);
+        setOrderTotalPages(Number(res.pagination?.total_pages ?? res.total_pages ?? 0));
+        setOrderSummary(
+          res.summary || {
+            total_records: Number(res.pagination?.total_records ?? res.total ?? 0),
+            total_online: 0,
+            total_offline: 0,
+            total_matched_qty: 0,
+            min_price: null,
+            max_price: null,
+          }
+        );
+
+        const onlineIds = Array.from(
+          new Set(
+            listRows
+              .filter((r) => r.kind === 'online' && r.id_online)
+              .map((r) => String(r.id_online))
+          )
+        );
+
+        if (onlineIds.length > 0) {
+          try {
+            const fullOrders = await fetchOrdersByIds(onlineIds);
+            if (!orderListGuard.isCurrent(requestId)) return;
+            const map: Record<string, any> = {};
+            for (const o of fullOrders) {
+              if (o?.id_online) map[String(o.id_online)] = normalizeOrderFlags(o);
+            }
+            setHydratedOrders(map);
+          } catch {
+            // Fallback tetap tampil menggunakan data baris laporan-barang-penjualan-list
+          }
+        }
+      } catch (err) {
+        if (!orderListGuard.isCurrent(requestId)) return;
+        console.error('[GrafikPenjualanTab] Gagal memuat daftar penjualan:', err);
+      } finally {
+        if (orderListGuard.isCurrent(requestId)) {
+          setOrderLoading(false);
+        }
+      }
+    })();
+  }, [
+    bottomSubTab,
+    startDate,
+    endDate,
+    selectedBarangs,
+    effectiveOrderEcommerce,
+    orderPage,
+    orderSort,
+    filterOrderDate,
+    filterOrderItem?.sku,
+    filterOrderItem?.isBundling,
+    debouncedOrderSearch,
+  ]);
+
+  const highlightSkus = useMemo(() => {
+    const skus = new Set<string>();
+    if (filterOrderItem?.sku) skus.add(filterOrderItem.sku);
+    selectedBarangs.forEach((b) => {
+      if (b.sku) skus.add(b.sku);
+    });
+    return Array.from(skus);
+  }, [filterOrderItem, selectedBarangs]);
+
+  const openOnlineOrder = (item: any) => {
+    navigation.navigate('OrderDetail', {
+      id: item.isBookingOrder ? item.order_sn || item.booking_sn || item.id_online : item.id_online,
+      id_ecommerce: item.ecommerce_id || item.id_ecommerce,
+      scan_timestamp: item.scan_timestamp,
+      print: item.print,
+      print_timestamp: item.print_timestamp,
+      scanned: item.scanned,
+      packed: item.packed,
+      pack_timestamp: item.pack_timestamp,
+      booking_sn: item.isBookingOrder ? item.booking_sn : undefined,
+      buyer_username: item.buyer_username,
+      buyer_id: item.buyer_id,
+      platform: item.platform,
+      ecommerce_name: item.ecommerce_name,
+      shop_id: item.shop_id || item.id_toko,
+      order_status: item.status,
+      has_penjualan: item.has_penjualan,
+      has_retur: item.has_retur || item.retur,
+      source: 'pesanan_v2',
+      payment_method: item.payment_method,
+      variasi_map: buildVariasiMap(item.items),
+      kilat_order_data: item.isBookingOrder
+        ? {
+            buyer_username: item.buyer_username,
+            buyer_city: item.buyer_city,
+            nama_kurir: item.nama_kurir,
+            no_resi: item.no_resi,
+            tanggal_order: item.tanggal_order,
+            total_harga: item.total_harga,
+            ecommerce_name: item.ecommerce_name,
+            platform: item.platform,
+            status: item.status,
+            items: (item.items || []).map((it: any) => ({
+              sku: it.sku || '-',
+              nama: it.nama || it.name || '-',
+              qty: it.qty || 1,
+              harga_jual: it.harga_jual || it.price || 0,
+            })),
+          }
+        : undefined,
+    });
+  };
+
   const resolveStoreLabel = (idEcom: number) => {
-    if (idEcom === 0) return 'Offline';
+    if (idEcom === 0 || idEcom === -1) return 'Offline';
     return ecommerceList.find((el) => el.id == idEcom)?.name || `Toko #${idEcom}`;
   };
 
@@ -542,7 +809,7 @@ export default function GrafikPenjualanTab() {
     }
   };
 
-  // Build Chart HTML
+  // Build Chart HTML (mendukung tap titik tanggal untuk langsung memfilter Daftar Penjualan)
   const generateChartHtml = () => {
     const xaxis = getDatesBetween(moment(startDate), moment(endDate));
     const datasets = chartDatasets.map((ds, idx) => {
@@ -584,6 +851,18 @@ export default function GrafikPenjualanTab() {
             options: {
               responsive: true,
               maintainAspectRatio: false,
+              onClick: function(evt, elements, chart) {
+                try {
+                  var pts = chart.getElementsAtEventForMode(evt, 'nearest', { intersect: false }, true);
+                  if (pts && pts.length > 0) {
+                    var idx = pts[0].index;
+                    var clickedDate = data.labels[idx];
+                    if (clickedDate && window.ReactNativeWebView) {
+                      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'selectDate', date: clickedDate }));
+                    }
+                  }
+                } catch (e) {}
+              },
               plugins: {
                 legend: { position: 'top', labels: { boxWidth: 12 } }
               },
@@ -599,6 +878,9 @@ export default function GrafikPenjualanTab() {
     `;
     return htmlContent;
   };
+
+  const hasActiveOrderDrillFilter =
+    Boolean(filterOrderDate) || Boolean(filterOrderItem) || filterOrderStoreId !== null;
 
   return (
     <View style={styles.container}>
@@ -747,7 +1029,7 @@ export default function GrafikPenjualanTab() {
         )}
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 24 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
         {/* Chart View */}
         <View style={[styles.chartContainer, { height: chartHeight }]}>
           {isLoading && (
@@ -763,6 +1045,17 @@ export default function GrafikPenjualanTab() {
             scalesPageToFit={true}
             scrollEnabled={false}
             nestedScrollEnabled
+            onMessage={(event) => {
+              try {
+                const msg = JSON.parse(event.nativeEvent.data || '{}');
+                if (msg.type === 'selectDate' && msg.date) {
+                  setFilterOrderDate(String(msg.date));
+                  setBottomSubTab('orders');
+                }
+              } catch {
+                // ignore malformed message
+              }
+            }}
           />
         </View>
 
@@ -772,120 +1065,674 @@ export default function GrafikPenjualanTab() {
           </Text>
         )}
 
-        {/* Ringkasan Total Qty Terjual per Barang Terpilih */}
-        {selectedBarangs.length > 0 && !isLoading && (
-          <View style={styles.topCard}>
-            <View style={styles.summaryHeaderRow}>
-              <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={styles.topTitle}>
-                  Total Qty Terjual ({selectedItemsTotals.items.length} Barang)
-                </Text>
-                <Text style={styles.topSubtitle}>
-                  {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
+        {/* Sub-Tab Switcher Opsi A: Ringkasan vs Daftar Penjualan */}
+        <View style={styles.subTabWrapper}>
+          <View style={styles.subTabContainer}>
+            <TouchableOpacity
+              style={[styles.subTabBtn, bottomSubTab === 'summary' && styles.subTabBtnActive]}
+              activeOpacity={0.8}
+              onPress={() => setBottomSubTab('summary')}
+            >
+              <Ionicons
+                name="stats-chart"
+                size={15}
+                color={bottomSubTab === 'summary' ? '#1d4ed8' : '#6b7280'}
+              />
+              <Text style={[styles.subTabText, bottomSubTab === 'summary' && styles.subTabTextActive]}>
+                {selectedBarangs.length > 0
+                  ? `Ringkasan (${selectedItemsTotals.items.length})`
+                  : 'Ringkasan Barang'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.subTabBtn, bottomSubTab === 'orders' && styles.subTabBtnActive]}
+              activeOpacity={0.8}
+              onPress={() => setBottomSubTab('orders')}
+            >
+              <Ionicons
+                name="receipt-outline"
+                size={15}
+                color={bottomSubTab === 'orders' ? '#1d4ed8' : '#6b7280'}
+              />
+              <Text style={[styles.subTabText, bottomSubTab === 'orders' && styles.subTabTextActive]}>
+                Daftar Penjualan
+              </Text>
+              {orderSummary.total_records > 0 && (
+                <View
+                  style={[
+                    styles.subTabBadge,
+                    bottomSubTab === 'orders' && styles.subTabBadgeActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.subTabBadgeText,
+                      bottomSubTab === 'orders' && styles.subTabBadgeTextActive,
+                    ]}
+                  >
+                    {orderSummary.total_records.toLocaleString('id-ID')}
+                  </Text>
+                </View>
+              )}
+              {hasActiveOrderDrillFilter && <View style={styles.subTabFilterDot} />}
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.subTabHint}>
+            Ketuk titik tanggal di grafik atau baris barang untuk cek daftar pesanan & harga jual
+          </Text>
+        </View>
+
+        {/* SUB-TAB 1: RINGKASAN */}
+        {bottomSubTab === 'summary' && (
+          <>
+            {/* Ringkasan Total Qty Terjual per Barang Terpilih */}
+            {selectedBarangs.length > 0 && !isLoading && (
+              <View style={styles.topCard}>
+                <View style={styles.summaryHeaderRow}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.topTitle}>
+                      Total Qty Terjual ({selectedItemsTotals.items.length} Barang)
+                    </Text>
+                    <Text style={styles.topSubtitle}>
+                      {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
+                    </Text>
+                  </View>
+                  <View style={styles.grandTotalBadge}>
+                    <Text style={styles.grandTotalBadgeText}>
+                      Total: {selectedItemsTotals.grandTotalQty.toLocaleString('id-ID')} pcs
+                    </Text>
+                  </View>
+                </View>
+
+                {selectedItemsTotals.items.map((item: any, i: number) => {
+                  const maxQty = selectedItemsTotals.items[0]?.totalQty || 0;
+                  const barPct = maxQty > 0 && item.totalQty > 0
+                    ? Math.max(2, (item.totalQty / maxQty) * 100)
+                    : 0;
+                  return (
+                    <TouchableOpacity
+                      key={item.key}
+                      activeOpacity={0.75}
+                      style={styles.topRow}
+                      onPress={() => {
+                        if (item.sku) {
+                          setFilterOrderItem({
+                            sku: item.sku,
+                            nama: item.nama,
+                            isBundling: Boolean(item.isBundlingItem),
+                          });
+                        } else {
+                          setFilterOrderItem(null);
+                        }
+                        setFilterOrderStoreId(null);
+                        setBottomSubTab('orders');
+                      }}
+                    >
+                      <View style={styles.topRowMain}>
+                        <Text style={styles.topRank}>{i + 1}</Text>
+                        <View style={styles.topThumb}>
+                          {item.sku && topImages[item.sku] ? (
+                            <Image source={{ uri: cleanImageUrl(topImages[item.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
+                          ) : null}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.topName} numberOfLines={2}>
+                            {item.isBundlingItem ? `[Bundling] ${item.nama}` : item.nama}
+                          </Text>
+                          {item.sku ? <Text style={styles.topSku}>SKU: {item.sku}</Text> : null}
+                          {!item.isBundlingItem && item.bundlingQty > 0 && (
+                            <Text style={styles.bundlingSplitNote}>
+                              Ecer: {item.ecerQty.toLocaleString('id-ID')} + Bundling: {item.bundlingQty.toLocaleString('id-ID')}
+                            </Text>
+                          )}
+                          {currentEcommerce === 0 && showPerStore && item.perStore.length > 0 && (
+                            <View style={styles.perStorePillsRow}>
+                              {item.perStore.map((st: any) => (
+                                <TouchableOpacity
+                                  key={st.id_ecommerce}
+                                  style={styles.perStorePill}
+                                  activeOpacity={0.7}
+                                  onPress={() => {
+                                    if (item.sku) {
+                                      setFilterOrderItem({
+                                        sku: item.sku,
+                                        nama: item.nama,
+                                        isBundling: Boolean(item.isBundlingItem),
+                                      });
+                                    }
+                                    setFilterOrderStoreId(st.id_ecommerce === 0 ? -1 : st.id_ecommerce);
+                                    setBottomSubTab('orders');
+                                  }}
+                                >
+                                  <Text style={styles.perStorePillText}>
+                                    {st.storeName}: {st.qty.toLocaleString('id-ID')}
+                                  </Text>
+                                </TouchableOpacity>
+                              ))}
+                            </View>
+                          )}
+                        </View>
+                        <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+                          <Text
+                            style={[
+                              styles.topQty,
+                              { marginLeft: 0 },
+                              item.totalQty === 0 && { color: '#9ca3af' },
+                            ]}
+                          >
+                            {item.totalQty.toLocaleString('id-ID')} {item.isBundlingItem ? 'paket' : 'pcs'}
+                          </Text>
+                          <Text style={styles.cekPesananLink}>Cek Pesanan ›</Text>
+                        </View>
+                      </View>
+                      <View style={styles.topBarTrack}>
+                        <View style={[styles.topBarFill, { width: `${barPct}%` }]} />
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            {/* Top 10 barang terlaris (mengikuti tab toko & tanggal; hanya mode Semua Barang) */}
+            {selectedBarangs.length === 0 && !isLoading && topItems.length > 0 && (
+              <View style={styles.topCard}>
+                <View style={styles.summaryHeaderRow}>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={styles.topTitle}>Top 10 Barang Terlaris</Text>
+                    <Text style={styles.topSubtitle}>
+                      {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.seeAllOrdersBtn}
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      setFilterOrderItem(null);
+                      setFilterOrderStoreId(null);
+                      setBottomSubTab('orders');
+                    }}
+                  >
+                    <Text style={styles.seeAllOrdersBtnText}>Semua Pesanan ›</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {topItems.map((t, i) => (
+                  <TouchableOpacity
+                    key={t.key}
+                    activeOpacity={0.75}
+                    style={styles.topRow}
+                    onPress={() => {
+                      if (t.sku) {
+                        setFilterOrderItem({
+                          sku: t.sku,
+                          nama: t.nama,
+                          isBundling: Boolean(t.isBundling),
+                        });
+                      } else {
+                        setFilterOrderItem(null);
+                      }
+                      setFilterOrderStoreId(null);
+                      setBottomSubTab('orders');
+                    }}
+                  >
+                    <View style={styles.topRowMain}>
+                      <Text style={styles.topRank}>{i + 1}</Text>
+                      <View style={styles.topThumb}>
+                        {t.sku && topImages[t.sku] ? (
+                          <Image source={{ uri: cleanImageUrl(topImages[t.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
+                        ) : null}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.topName} numberOfLines={2}>
+                          {t.nama}
+                          {t.isBundling ? ' (Bundling)' : ''}
+                        </Text>
+                        {t.sku ? <Text style={styles.topSku}>SKU: {t.sku}</Text> : null}
+                      </View>
+                      <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+                        <Text style={[styles.topQty, { marginLeft: 0 }]}>{t.qty.toLocaleString('id-ID')} pcs</Text>
+                        <Text style={styles.cekPesananLink}>Cek Pesanan ›</Text>
+                      </View>
+                    </View>
+                    <View style={styles.topBarTrack}>
+                      <View
+                        style={[
+                          styles.topBarFill,
+                          { width: `${topItems[0].qty > 0 ? Math.max(2, (t.qty / topItems[0].qty) * 100) : 0}%` },
+                        ]}
+                      />
+                    </View>
+                  </TouchableOpacity>
+                ))}
+                <Text style={styles.topHint}>
+                  Diurutkan dari qty terjual terbanyak. Ketuk barang untuk melihat daftar pesanan & harga jualnya.
                 </Text>
               </View>
-              <View style={styles.grandTotalBadge}>
-                <Text style={styles.grandTotalBadgeText}>
-                  Total: {selectedItemsTotals.grandTotalQty.toLocaleString('id-ID')} pcs
+            )}
+
+            {selectedBarangs.length === 0 && !isLoading && topItems.length === 0 && (
+              <View style={styles.emptySummaryCard}>
+                <Ionicons name="bar-chart-outline" size={28} color="#9ca3af" />
+                <Text style={styles.emptySummaryText}>
+                  Tidak ada data penjualan pada rentang tanggal & toko ini.
+                </Text>
+              </View>
+            )}
+          </>
+        )}
+
+        {/* SUB-TAB 2: DAFTAR PENJUALAN (Card List seperti Pesanan V2) */}
+        {bottomSubTab === 'orders' && (
+          <View style={styles.ordersSection}>
+            {/* Summary Strip */}
+            <View style={styles.orderSummaryStrip}>
+              <View style={styles.orderSummaryBox}>
+                <Text style={styles.orderSummaryLabel}>Transaksi</Text>
+                <Text style={styles.orderSummaryVal}>
+                  {orderSummary.total_records.toLocaleString('id-ID')}
+                </Text>
+              </View>
+              <View style={styles.orderSummaryDivider} />
+              <View style={styles.orderSummaryBox}>
+                <Text style={styles.orderSummaryLabel}>Qty Terjual</Text>
+                <Text style={[styles.orderSummaryVal, { color: '#1d4ed8' }]}>
+                  {orderSummary.total_matched_qty.toLocaleString('id-ID')} pcs
+                </Text>
+              </View>
+              <View style={styles.orderSummaryDivider} />
+              <View style={[styles.orderSummaryBox, { flex: 1.5 }]}>
+                <Text style={styles.orderSummaryLabel}>Rentang Harga Jual</Text>
+                <Text style={[styles.orderSummaryVal, { color: '#059669', fontSize: 12 }]} numberOfLines={1}>
+                  {orderSummary.min_price == null
+                    ? '-'
+                    : orderSummary.min_price === orderSummary.max_price
+                    ? `Rp ${Math.round(orderSummary.min_price).toLocaleString('id-ID')}`
+                    : `Rp ${Math.round(orderSummary.min_price).toLocaleString('id-ID')} – Rp ${Math.round(orderSummary.max_price || 0).toLocaleString('id-ID')}`}
                 </Text>
               </View>
             </View>
 
-            {selectedItemsTotals.items.map((item: any, i: number) => {
-              const maxQty = selectedItemsTotals.items[0]?.totalQty || 0;
-              const barPct = maxQty > 0 && item.totalQty > 0
-                ? Math.max(2, (item.totalQty / maxQty) * 100)
-                : 0;
-              return (
-                <View key={item.key} style={styles.topRow}>
-                  <View style={styles.topRowMain}>
-                    <Text style={styles.topRank}>{i + 1}</Text>
-                    <View style={styles.topThumb}>
-                      {item.sku && topImages[item.sku] ? (
-                        <Image source={{ uri: cleanImageUrl(topImages[item.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
-                      ) : null}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.topName} numberOfLines={2}>
-                        {item.isBundlingItem ? `[Bundling] ${item.nama}` : item.nama}
-                      </Text>
-                      {item.sku ? <Text style={styles.topSku}>SKU: {item.sku}</Text> : null}
-                      {!item.isBundlingItem && item.bundlingQty > 0 && (
-                        <Text style={styles.bundlingSplitNote}>
-                          Ecer: {item.ecerQty.toLocaleString('id-ID')} + Bundling: {item.bundlingQty.toLocaleString('id-ID')}
-                        </Text>
-                      )}
-                      {currentEcommerce === 0 && showPerStore && item.perStore.length > 0 && (
-                        <View style={styles.perStorePillsRow}>
-                          {item.perStore.map((st: any) => (
-                            <View key={st.id_ecommerce} style={styles.perStorePill}>
-                              <Text style={styles.perStorePillText}>
-                                {st.storeName}: {st.qty.toLocaleString('id-ID')}
-                              </Text>
-                            </View>
-                          ))}
-                        </View>
-                      )}
-                    </View>
-                    <Text
-                      style={[
-                        styles.topQty,
-                        item.totalQty === 0 && { color: '#9ca3af' },
-                      ]}
-                    >
-                      {item.totalQty.toLocaleString('id-ID')} {item.isBundlingItem ? 'paket' : 'pcs'}
+            {/* Active Drill-Down Filter Chips */}
+            {hasActiveOrderDrillFilter && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={{ marginBottom: 10 }}
+                contentContainerStyle={{ gap: 6, alignItems: 'center' }}
+              >
+                {filterOrderDate && (
+                  <View style={styles.drillChip}>
+                    <Ionicons name="calendar" size={13} color="#1d4ed8" />
+                    <Text style={styles.drillChipText}>
+                      {moment(filterOrderDate).format('DD MMM YYYY')}
                     </Text>
+                    <TouchableOpacity onPress={() => setFilterOrderDate(null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                      <Ionicons name="close-circle" size={16} color="#1d4ed8" />
+                    </TouchableOpacity>
                   </View>
-                  <View style={styles.topBarTrack}>
-                    <View style={[styles.topBarFill, { width: `${barPct}%` }]} />
+                )}
+                {filterOrderItem && (
+                  <View style={[styles.drillChip, { backgroundColor: '#f5f3ff', borderColor: '#ddd6fe' }]}>
+                    <Ionicons name="pricetag" size={13} color="#6d28d9" />
+                    <Text style={[styles.drillChipText, { color: '#6d28d9', maxWidth: 180 }]} numberOfLines={1}>
+                      {filterOrderItem.isBundling ? `[Bundling] ${filterOrderItem.nama}` : filterOrderItem.nama}
+                    </Text>
+                    <TouchableOpacity onPress={() => setFilterOrderItem(null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                      <Ionicons name="close-circle" size={16} color="#6d28d9" />
+                    </TouchableOpacity>
                   </View>
-                </View>
-              );
-            })}
-          </View>
-        )}
+                )}
+                {filterOrderStoreId !== null && (
+                  <View style={[styles.drillChip, { backgroundColor: '#ecfdf5', borderColor: '#a7f3d0' }]}>
+                    <Ionicons name="storefront" size={13} color="#059669" />
+                    <Text style={[styles.drillChipText, { color: '#059669' }]}>
+                      {resolveStoreLabel(filterOrderStoreId)}
+                    </Text>
+                    <TouchableOpacity onPress={() => setFilterOrderStoreId(null)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+                      <Ionicons name="close-circle" size={16} color="#059669" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </ScrollView>
+            )}
 
-        {/* Top 10 barang terlaris (mengikuti tab toko & tanggal; hanya mode Semua Barang) */}
-        {selectedBarangs.length === 0 && !isLoading && topItems.length > 0 && (
-          <View style={styles.topCard}>
-            <Text style={styles.topTitle}>Top 10 Barang Terlaris</Text>
-            <Text style={styles.topSubtitle}>
-              {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
-            </Text>
-            {topItems.map((t, i) => (
-              <View key={t.key} style={styles.topRow}>
-                <View style={styles.topRowMain}>
-                  <Text style={styles.topRank}>{i + 1}</Text>
-                  <View style={styles.topThumb}>
-                    {t.sku && topImages[t.sku] ? (
-                      <Image source={{ uri: cleanImageUrl(topImages[t.sku]) }} style={styles.topThumbImg} resizeMode="cover" />
-                    ) : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.topName} numberOfLines={2}>
-                      {t.nama}
-                      {t.isBundling ? ' (Bundling)' : ''}
-                    </Text>
-                    {t.sku ? <Text style={styles.topSku}>SKU: {t.sku}</Text> : null}
-                  </View>
-                  <Text style={styles.topQty}>{t.qty.toLocaleString('id-ID')} pcs</Text>
-                </View>
-                <View style={styles.topBarTrack}>
-                  <View
-                    style={[
-                      styles.topBarFill,
-                      { width: `${topItems[0].qty > 0 ? Math.max(2, (t.qty / topItems[0].qty) * 100) : 0}%` },
-                    ]}
-                  />
-                </View>
+            {/* Search & Sort Controls */}
+            <View style={styles.orderSearchBarRow}>
+              <View style={styles.orderSearchInputBox}>
+                <Ionicons name="search-outline" size={17} color="#9ca3af" />
+                <TextInput
+                  value={orderSearchInput}
+                  onChangeText={setOrderSearchInput}
+                  placeholder="Cari no. pesanan, pembeli, resi, SKU..."
+                  placeholderTextColor="#9ca3af"
+                  style={styles.orderSearchInput}
+                />
+                {orderSearchInput.length > 0 && (
+                  <TouchableOpacity onPress={() => setOrderSearchInput('')}>
+                    <Ionicons name="close-circle" size={17} color="#9ca3af" />
+                  </TouchableOpacity>
+                )}
               </View>
-            ))}
-            <Text style={styles.topHint}>
-              Diurutkan dari qty terjual terbanyak. Pesanan dibatalkan tidak dihitung. Barang bundling dihitung sebagai satu barang (jumlah paket).
-            </Text>
+              <TouchableOpacity
+                style={styles.orderSortBtn}
+                activeOpacity={0.75}
+                onPress={() => setOrderSort((prev) => (prev === 'terbaru' ? 'terlama' : 'terbaru'))}
+              >
+                <Ionicons
+                  name={orderSort === 'terbaru' ? 'arrow-down' : 'arrow-up'}
+                  size={15}
+                  color="#374151"
+                />
+                <Text style={styles.orderSortBtnText}>
+                  {orderSort === 'terbaru' ? 'Terbaru' : 'Terlama'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* List / Loading / Empty */}
+            {orderLoading ? (
+              <View style={styles.orderLoadingBox}>
+                <ActivityIndicator size="large" color="#2563eb" />
+                <Text style={styles.orderLoadingText}>Memuat daftar penjualan...</Text>
+              </View>
+            ) : orderRows.length === 0 ? (
+              <View style={styles.emptySummaryCard}>
+                <Ionicons name="receipt-outline" size={30} color="#9ca3af" />
+                <Text style={styles.emptySummaryText}>
+                  Tidak ada pesanan yang cocok dengan filter saat ini.
+                </Text>
+              </View>
+            ) : (
+              <View>
+                {orderRows.map((row) => {
+                  if (row.kind === 'online') {
+                    const hydrated = hydratedOrders[String(row.id_online)];
+                    const fallbackMatchedItems: any[] = Array.isArray(row.matched_items) ? row.matched_items : [];
+                    const fallbackTotal = fallbackMatchedItems.reduce(
+                      (sum: number, m: any) =>
+                        sum + Number(m.raw_qty ?? m.qty ?? 0) * Number(m.harga_jual ?? 0),
+                      0
+                    );
+                    const cardOrder = hydrated || {
+                      id: row.po_id,
+                      id_online: row.id_online,
+                      ecommerce_id: row.ecommerce_id,
+                      ecommerce_name: row.ecommerce_name,
+                      platform: row.platform,
+                      shop_id: row.shop_id,
+                      status: row.status,
+                      buyer_username: row.buyer_username,
+                      buyer_city: row.buyer_city,
+                      nama_kurir: row.nama_kurir,
+                      no_resi: row.no_resi,
+                      tanggal_order: row.tanggal,
+                      total_harga: fallbackTotal,
+                      items: fallbackMatchedItems.map((m: any) => ({
+                        sku: m.sku || '-',
+                        nama: m.via_bundling && m.bundling_name ? `[Bundling] ${m.bundling_name}` : m.nama,
+                        qty: m.raw_qty ?? m.qty ?? 1,
+                        harga_jual: m.harga_jual ?? 0,
+                      })),
+                      print: false,
+                      scanned: false,
+                      packed: false,
+                    };
+                    const bundlingMatches = fallbackMatchedItems.filter(
+                      (m: any) => m.is_component_bundling
+                    );
+
+                    return (
+                      <View key={`on-${row.po_id || row.id_online}`}>
+                        {bundlingMatches.length > 0 && (
+                          <View style={styles.bundlingMatchBanner}>
+                            <Ionicons name="layers-outline" size={13} color="#6d28d9" />
+                            <Text style={styles.bundlingMatchBannerText} numberOfLines={2}>
+                              Terjual via Paket Bundling:{' '}
+                              {bundlingMatches
+                                .map(
+                                  (m: any) =>
+                                    `${m.nama} (${m.qty} pcs dari ${m.bundling_name || 'Bundling'} @ Rp ${Math.round(Number(m.harga_jual || 0)).toLocaleString('id-ID')})`
+                                )
+                                .join(', ')}
+                            </Text>
+                          </View>
+                        )}
+                        <PesananV2OrderCard
+                          order={cardOrder}
+                          hideCheckbox
+                          hideActions
+                          showItemPrice
+                          highlightSkus={highlightSkus}
+                          onPress={() => openOnlineOrder(cardOrder)}
+                        />
+                      </View>
+                    );
+                  }
+
+                  // Kartu Penjualan Offline (gaya selaras dengan PesananV2OrderCard + klik untuk rincian)
+                  const offItems: any[] = Array.isArray(row.items) && row.items.length > 0
+                    ? row.items
+                    : (row.matched_items || []);
+                  return (
+                    <TouchableOpacity
+                      key={`off-${row.penjualan_id}`}
+                      activeOpacity={0.8}
+                      style={styles.offlineCard}
+                      onPress={() => setSelectedOfflineRow(row)}
+                    >
+                      <View style={styles.offlineCardHeader}>
+                        <View style={styles.offlineBadge}>
+                          <Text style={styles.offlineBadgeText}>OFFLINE</Text>
+                        </View>
+                        <Text style={styles.offlineStatusText}>SELESAI</Text>
+                      </View>
+                      <View style={styles.offlineCardBody}>
+                        <View style={styles.offlineMetaRow}>
+                          <Ionicons name="receipt-outline" size={14} color="#6B7280" />
+                          <Text style={styles.offlineIdText}> {row.no_penjualan || `OFF-${row.penjualan_id}`}</Text>
+                        </View>
+                        <View style={styles.offlineMetaRow}>
+                          <Ionicons name="person-outline" size={14} color="#6B7280" />
+                          <Text style={styles.offlineInfoText}> {row.customer_name || 'Pelanggan Offline'}</Text>
+                        </View>
+                        <View style={styles.offlineMetaRow}>
+                          <Ionicons name="time-outline" size={14} color="#6B7280" />
+                          <Text style={styles.offlineInfoText}>
+                            {' '}
+                            {row.tanggal ? moment(row.tanggal).format('DD/MM/YYYY HH:mm') : '-'}
+                          </Text>
+                        </View>
+
+                        <View style={styles.offlineItemsBox}>
+                          {offItems.slice(0, 3).map((it: any, idx: number) => {
+                            const isHl = highlightSkus.some(
+                              (s) => s.toLowerCase() === String(it.sku || '').toLowerCase()
+                            );
+                            return (
+                              <View key={idx} style={styles.offlineItemRow}>
+                                <Text
+                                  style={[
+                                    styles.offlineItemName,
+                                    isHl && { color: '#1D4ED8', fontWeight: '600' },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {it.qty}x {it.sku || '-'} - {it.nama}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.offlineItemPrice,
+                                    isHl && { color: '#1D4ED8' },
+                                  ]}
+                                >
+                                  @ Rp {Math.round(Number(it.harga_jual || 0)).toLocaleString('id-ID')}
+                                </Text>
+                              </View>
+                            );
+                          })}
+                          {offItems.length > 3 && (
+                            <Text style={styles.offlineMoreItems}>
+                              + {offItems.length - 3} produk lainnya
+                            </Text>
+                          )}
+                        </View>
+
+                        <View style={styles.offlineFooter}>
+                          <Text style={styles.offlineDetailHint}>Ketuk untuk rincian ›</Text>
+                          <Text style={styles.offlineTotalText}>
+                            Rp {Math.round(Number(row.total_harga || 0)).toLocaleString('id-ID')}
+                          </Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+
+                {/* Pagination */}
+                {orderTotalPages > 1 && (
+                  <View style={styles.paginationRow}>
+                    <TouchableOpacity
+                      disabled={orderPage <= 1}
+                      style={[styles.pageBtn, orderPage <= 1 && styles.pageBtnDisabled]}
+                      onPress={() => setOrderPage((p) => Math.max(1, p - 1))}
+                    >
+                      <Ionicons
+                        name="chevron-back"
+                        size={16}
+                        color={orderPage <= 1 ? '#9ca3af' : '#1f2937'}
+                      />
+                      <Text style={[styles.pageBtnText, orderPage <= 1 && { color: '#9ca3af' }]}>
+                        Sebelumnya
+                      </Text>
+                    </TouchableOpacity>
+
+                    <Text style={styles.pageInfoText}>
+                      Hal {orderPage} / {orderTotalPages}
+                    </Text>
+
+                    <TouchableOpacity
+                      disabled={orderPage >= orderTotalPages}
+                      style={[
+                        styles.pageBtn,
+                        orderPage >= orderTotalPages && styles.pageBtnDisabled,
+                      ]}
+                      onPress={() => setOrderPage((p) => Math.min(orderTotalPages, p + 1))}
+                    >
+                      <Text
+                        style={[
+                          styles.pageBtnText,
+                          orderPage >= orderTotalPages && { color: '#9ca3af' },
+                        ]}
+                      >
+                        Berikutnya
+                      </Text>
+                      <Ionicons
+                        name="chevron-forward"
+                        size={16}
+                        color={orderPage >= orderTotalPages ? '#9ca3af' : '#1f2937'}
+                      />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>
+
+      {/* Modal Rincian Penjualan Offline */}
+      <Modal
+        visible={Boolean(selectedOfflineRow)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedOfflineRow(null)}
+      >
+        <TouchableOpacity
+          style={styles.offlineModalOverlay}
+          activeOpacity={1}
+          onPress={() => setSelectedOfflineRow(null)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.offlineModalSheet}>
+            <View style={styles.offlineModalHeader}>
+              <View>
+                <Text style={styles.offlineModalTitle}>
+                  Rincian Penjualan Offline {selectedOfflineRow?.no_penjualan || `#${selectedOfflineRow?.penjualan_id}`}
+                </Text>
+                <Text style={styles.offlineModalSubtitle}>
+                  {selectedOfflineRow?.customer_name || 'Pelanggan Offline'} ·{' '}
+                  {selectedOfflineRow?.tanggal
+                    ? moment(selectedOfflineRow.tanggal).format('DD MMM YYYY HH:mm')
+                    : '-'}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setSelectedOfflineRow(null)}>
+                <Ionicons name="close" size={24} color="#6b7280" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 340, paddingHorizontal: 16, paddingVertical: 12 }}>
+              {(selectedOfflineRow?.items || selectedOfflineRow?.matched_items || []).map((it: any, idx: number) => {
+                const qty = Number(it.qty || 0);
+                const price = Number(it.harga_jual || 0);
+                const sub = Number(it.subtotal ?? qty * price);
+                return (
+                  <View key={idx} style={styles.offlineModalItemRow}>
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={styles.offlineModalItemName}>{it.nama || '-'}</Text>
+                      <Text style={styles.offlineModalItemMeta}>
+                        {it.sku ? `SKU: ${it.sku} · ` : ''}
+                        {qty} x Rp {Math.round(price).toLocaleString('id-ID')}
+                      </Text>
+                    </View>
+                    <Text style={styles.offlineModalItemSub}>
+                      Rp {Math.round(sub).toLocaleString('id-ID')}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.offlineModalFooter}>
+              {Number(selectedOfflineRow?.diskon || 0) > 0 && (
+                <View style={styles.offlineModalSumRow}>
+                  <Text style={styles.offlineModalSumLabel}>Diskon Nota</Text>
+                  <Text style={[styles.offlineModalSumVal, { color: '#dc2626' }]}>
+                    - Rp {Math.round(Number(selectedOfflineRow?.diskon || 0)).toLocaleString('id-ID')}
+                  </Text>
+                </View>
+              )}
+              <View style={styles.offlineModalSumRow}>
+                <Text style={[styles.offlineModalSumLabel, { fontWeight: '700', color: '#111827' }]}>
+                  Total Penjualan
+                </Text>
+                <Text style={[styles.offlineModalSumVal, { fontSize: 16, color: '#1d4ed8' }]}>
+                  Rp {Math.round(Number(selectedOfflineRow?.total_harga || 0)).toLocaleString('id-ID')}
+                </Text>
+              </View>
+
+              {selectedOfflineRow?.penjualan_id ? (
+                <TouchableOpacity
+                  style={styles.openNotaBtn}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const targetId = Number(selectedOfflineRow.penjualan_id);
+                    setSelectedOfflineRow(null);
+                    (navigation as any).navigate('PenjualanSearch', {
+                      screen: 'PenjualanRincian',
+                      params: { id: targetId },
+                    });
+                  }}
+                >
+                  <Ionicons name="open-outline" size={16} color="#ffffff" />
+                  <Text style={styles.openNotaBtnText}>Buka Nota Penjualan Lengkap</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Modals */}
       <SearchBarangModal 
@@ -971,14 +1818,29 @@ const styles = StyleSheet.create({
   perStoreToggleTextActive: { color: '#ffffff' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   chartTrimNote: { fontSize: 11, color: '#1d4ed8', backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6 },
+  subTabWrapper: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 },
+  subTabContainer: { flexDirection: 'row', backgroundColor: '#e5e7eb', borderRadius: 10, padding: 3 },
+  subTabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 8, borderRadius: 8 },
+  subTabBtnActive: { backgroundColor: '#ffffff', shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  subTabText: { fontSize: 12.5, fontWeight: '600', color: '#6b7280' },
+  subTabTextActive: { color: '#1d4ed8', fontWeight: '700' },
+  subTabBadge: { backgroundColor: '#d1d5db', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 1 },
+  subTabBadgeActive: { backgroundColor: '#dbeafe' },
+  subTabBadgeText: { fontSize: 10, fontWeight: '700', color: '#374151' },
+  subTabBadgeTextActive: { color: '#1d4ed8' },
+  subTabFilterDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#2563eb' },
+  subTabHint: { fontSize: 11, color: '#6b7280', marginTop: 6, textAlign: 'center' },
   topCard: { backgroundColor: 'white', margin: 12, padding: 14, borderRadius: 8, borderWidth: 1, borderColor: '#e5e7eb' },
   summaryHeaderRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 4 },
   grandTotalBadge: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
   grandTotalBadgeText: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
+  seeAllOrdersBtn: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 14, paddingHorizontal: 10, paddingVertical: 4 },
+  seeAllOrdersBtnText: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
   bundlingSplitNote: { fontSize: 10, color: '#7c3aed', fontWeight: '500', marginTop: 2 },
   perStorePillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 4 },
-  perStorePill: { backgroundColor: '#f3f4f6', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2 },
-  perStorePillText: { fontSize: 10, color: '#4b5563', fontWeight: '600' },
+  perStorePill: { backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#dbeafe', borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+  perStorePillText: { fontSize: 10, color: '#1e40af', fontWeight: '600' },
+  cekPesananLink: { fontSize: 10.5, color: '#2563eb', fontWeight: '600', marginTop: 2 },
   topTitle: { fontWeight: 'bold', fontSize: 15, color: '#1f2937' },
   topSubtitle: { fontSize: 11, color: '#6b7280', marginTop: 2, marginBottom: 6 },
   topRow: { paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#f3f4f6' },
@@ -992,6 +1854,62 @@ const styles = StyleSheet.create({
   topBarTrack: { height: 6, borderRadius: 3, backgroundColor: '#e5e7eb', marginTop: 4, marginLeft: 22 + 48 },
   topBarFill: { height: 6, borderRadius: 3, backgroundColor: '#2563eb' },
   topHint: { fontSize: 11, color: '#6b7280', marginTop: 8 },
+  emptySummaryCard: { backgroundColor: '#ffffff', margin: 12, padding: 24, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  emptySummaryText: { fontSize: 13, color: '#6b7280', textAlign: 'center' },
+  ordersSection: { paddingHorizontal: 12, paddingTop: 10 },
+  orderSummaryStrip: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', paddingVertical: 10, paddingHorizontal: 10, marginBottom: 10 },
+  orderSummaryBox: { flex: 1, alignItems: 'center' },
+  orderSummaryDivider: { width: 1, height: 26, backgroundColor: '#e5e7eb' },
+  orderSummaryLabel: { fontSize: 10.5, color: '#6b7280', marginBottom: 2 },
+  orderSummaryVal: { fontSize: 13.5, fontWeight: '700', color: '#111827' },
+  drillChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 4 },
+  drillChipText: { fontSize: 12, fontWeight: '600', color: '#1d4ed8' },
+  orderSearchBarRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  orderSearchInputBox: { flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 10, height: 40, gap: 6 },
+  orderSearchInput: { flex: 1, fontSize: 13, color: '#111827', paddingVertical: 0 },
+  orderSortBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 10, height: 40 },
+  orderSortBtnText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  orderLoadingBox: { paddingVertical: 36, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  orderLoadingText: { fontSize: 13, color: '#6b7280' },
+  bundlingMatchBanner: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#f5f3ff', borderWidth: 1, borderColor: '#ddd6fe', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5, marginBottom: 4 },
+  bundlingMatchBannerText: { flex: 1, fontSize: 11, color: '#6d28d9', fontWeight: '600' },
+  offlineCard: { backgroundColor: '#ffffff', borderRadius: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e5e7eb', overflow: 'hidden' },
+  offlineCardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  offlineBadge: { backgroundColor: '#f3f4f6', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 4, paddingHorizontal: 6, paddingVertical: 2 },
+  offlineBadgeText: { fontSize: 10, fontWeight: '700', color: '#374151' },
+  offlineStatusText: { fontSize: 12, fontWeight: '700', color: '#059669' },
+  offlineCardBody: { padding: 12 },
+  offlineMetaRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 5 },
+  offlineIdText: { fontSize: 13, fontWeight: '600', color: '#1f2937' },
+  offlineInfoText: { fontSize: 13, color: '#4b5563' },
+  offlineItemsBox: { backgroundColor: '#f9fafb', padding: 8, borderRadius: 6, marginTop: 4, marginBottom: 8 },
+  offlineItemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3 },
+  offlineItemName: { flex: 1, fontSize: 12, color: '#374151', marginRight: 8 },
+  offlineItemPrice: { fontSize: 12, fontWeight: '700', color: '#111827' },
+  offlineMoreItems: { fontSize: 11, color: '#6b7280', fontStyle: 'italic', marginTop: 2 },
+  offlineFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
+  offlineDetailHint: { fontSize: 11.5, color: '#2563eb', fontWeight: '600' },
+  offlineTotalText: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, marginTop: 2 },
+  pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  pageBtnDisabled: { opacity: 0.5 },
+  pageBtnText: { fontSize: 12.5, fontWeight: '600', color: '#1f2937' },
+  pageInfoText: { fontSize: 12.5, fontWeight: '600', color: '#4b5563' },
+  offlineModalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  offlineModalSheet: { backgroundColor: '#ffffff', borderTopLeftRadius: 16, borderTopRightRadius: 16, paddingBottom: 24 },
+  offlineModalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  offlineModalTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  offlineModalSubtitle: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  offlineModalItemRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#f3f4f6' },
+  offlineModalItemName: { fontSize: 13, fontWeight: '600', color: '#1f2937' },
+  offlineModalItemMeta: { fontSize: 11.5, color: '#6b7280', marginTop: 2 },
+  offlineModalItemSub: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  offlineModalFooter: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
+  offlineModalSumRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  offlineModalSumLabel: { fontSize: 13, color: '#4b5563' },
+  offlineModalSumVal: { fontSize: 13.5, fontWeight: '700', color: '#111827' },
+  openNotaBtn: { marginTop: 10, backgroundColor: '#2563eb', borderRadius: 10, paddingVertical: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  openNotaBtnText: { color: '#ffffff', fontSize: 13.5, fontWeight: '700' },
   loaderOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.7)', zIndex: 10, alignItems: 'center', justifyContent: 'center' },
   webview: { flex: 1, opacity: 0.99, overflow: 'hidden' }
 });

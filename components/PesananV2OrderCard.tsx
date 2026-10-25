@@ -65,12 +65,13 @@ const PLATFORM_LOGO: any = {
     tokopedia: { bg: '#ECFDF5', color: '#059669', border: '#A7F3D0' },
     tiktok: { bg: '#F0F9FF', color: '#0369A1', border: '#7DD3FC' },
     lazada: { bg: '#F5F3FF', color: '#7C3AED', border: '#C4B5FD' },
+    blibli: { bg: '#EFF6FF', color: '#2563EB', border: '#93C5FD' },
 };
 
 interface Props {
   order: any;
-  isSelected: boolean;
-  onToggleSelect: () => void;
+  isSelected?: boolean;
+  onToggleSelect?: () => void;
   onPress: () => void;
   isUnpaidTab?: boolean;
   isPesananBaruTab?: boolean;
@@ -82,11 +83,15 @@ interface Props {
   scheduledInfo?: { scheduled_at: string; delay_minutes: number; status?: string };
   onCancelSchedule?: (order: any) => void;
   onRejectOrder?: (order: any) => void;
+  hideCheckbox?: boolean;
+  hideActions?: boolean;
+  showItemPrice?: boolean;
+  highlightSkus?: string[];
 }
 
 export default function PesananV2OrderCard({
   order,
-  isSelected,
+  isSelected = false,
   onToggleSelect,
   onPress,
   isUnpaidTab = false,
@@ -99,6 +104,10 @@ export default function PesananV2OrderCard({
   scheduledInfo,
   onCancelSchedule,
   onRejectOrder,
+  hideCheckbox = false,
+  hideActions = false,
+  showItemPrice = false,
+  highlightSkus,
 }: Props) {
   const { access } = useAccess();
   const [showHpp, setShowHpp] = useState(false);
@@ -302,6 +311,19 @@ export default function PesananV2OrderCard({
   const isUnpaid = isUnpaidTab || (order.status || '').toUpperCase() === 'BELUM DIBAYAR';
   const isPesananBaru = isPesananBaruTab || (order.status || '').toUpperCase() === 'PESANAN BARU';
 
+  const highlightSkuSet = new Set(
+    (highlightSkus || []).map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+  );
+  const rawOrderItems: any[] = Array.isArray(order.items) ? order.items : [];
+  const orderedCardItems =
+    showItemPrice && highlightSkuSet.size > 0
+      ? [
+          ...rawOrderItems.filter((it) => highlightSkuSet.has(String(it?.sku || '').trim().toLowerCase())),
+          ...rawOrderItems.filter((it) => !highlightSkuSet.has(String(it?.sku || '').trim().toLowerCase())),
+        ]
+      : rawOrderItems;
+  const maxVisibleItems = showItemPrice ? 3 : 2;
+
   const handleSendReminder = async () => {
     if (isReminded || localReminded || reminderLoading) return;
 
@@ -368,13 +390,15 @@ export default function PesananV2OrderCard({
     <View style={[styles.card, isSelected && styles.cardSelected]}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.checkboxContainer} onPress={onToggleSelect}>
-          <Ionicons
-            name={isSelected ? "checkbox" : "square-outline"}
-            size={22}
-            color={isSelected ? C.primary : "#D1D5DB"}
-          />
-        </TouchableOpacity>
+        {!hideCheckbox && (
+          <TouchableOpacity style={styles.checkboxContainer} onPress={onToggleSelect}>
+            <Ionicons
+              name={isSelected ? "checkbox" : "square-outline"}
+              size={22}
+              color={isSelected ? C.primary : "#D1D5DB"}
+            />
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity style={styles.headerContent} onPress={onPress}>
           <View style={styles.rowBetween}>
@@ -481,13 +505,36 @@ export default function PesananV2OrderCard({
 
         {/* Items Summary */}
         <View style={styles.itemsBox}>
-            {order.items?.slice(0, 2).map((item: any, idx: number) => (
-                <Text key={idx} style={styles.itemText} numberOfLines={1}>
-                    {item.qty}x {item.sku || '-'} - {item.nama}
-                </Text>
-            ))}
-            {(order.items?.length || 0) > 2 && (
-                <Text style={styles.itemMoreText}>+ {(order.items?.length || 0) - 2} produk lainnya</Text>
+            {orderedCardItems.slice(0, maxVisibleItems).map((item: any, idx: number) => {
+                if (!showItemPrice) {
+                    return (
+                        <Text key={idx} style={styles.itemText} numberOfLines={1}>
+                            {item.qty}x {item.sku || '-'} - {item.nama}
+                        </Text>
+                    );
+                }
+                const isHighlighted = highlightSkuSet.has(String(item?.sku || '').trim().toLowerCase());
+                const unitPrice = Math.round(Number(item.harga_jual ?? item.price ?? 0));
+                return (
+                    <View key={idx} style={styles.itemPriceRow}>
+                        <Text
+                            style={[
+                                styles.itemText,
+                                { flex: 1, marginBottom: 0, marginRight: 8 },
+                                isHighlighted && { color: '#1D4ED8', fontWeight: '600' },
+                            ]}
+                            numberOfLines={1}
+                        >
+                            {item.qty}x {item.sku || '-'} - {item.nama}
+                        </Text>
+                        <Text style={[styles.itemPriceText, isHighlighted && { color: '#1D4ED8' }]}>
+                            @ Rp {unitPrice.toLocaleString('id-ID')}
+                        </Text>
+                    </View>
+                );
+            })}
+            {orderedCardItems.length > maxVisibleItems && (
+                <Text style={styles.itemMoreText}>+ {orderedCardItems.length - maxVisibleItems} produk lainnya</Text>
             )}
         </View>
 
@@ -528,7 +575,7 @@ export default function PesananV2OrderCard({
       </TouchableOpacity>
 
       {/* Payment Reminder Action Bar */}
-      {isUnpaid && (
+      {!hideActions && isUnpaid && (
         <View style={styles.reminderBar}>
           <TouchableOpacity
             style={[
@@ -569,7 +616,7 @@ export default function PesananV2OrderCard({
       )}
 
       {/* Terima Pesanan Action Bar */}
-      {isPesananBaru && onAcceptOrder && (
+      {!hideActions && isPesananBaru && onAcceptOrder && (
         <View style={[styles.acceptOrderBar, scheduledInfo?.status === 'PENDING' && { backgroundColor: '#F0F9FF', borderTopColor: '#BAE6FD' }]}>
           {scheduledInfo?.status === 'PENDING' ? (
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -743,6 +790,8 @@ const styles = StyleSheet.create({
   codText: { color: '#D97706', fontWeight: '700' },
   itemsBox: { backgroundColor: '#F9FAFB', padding: 8, borderRadius: 6, marginTop: 4, marginBottom: 8 },
   itemText: { fontSize: 12, color: '#374151', marginBottom: 2 },
+  itemPriceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3 },
+  itemPriceText: { fontSize: 12, fontWeight: '700', color: '#111827' },
   itemMoreText: { fontSize: 11, color: '#6B7280', fontStyle: 'italic', marginTop: 2 },
   footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
   badgesRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap', flex: 1, marginRight: 8 },
