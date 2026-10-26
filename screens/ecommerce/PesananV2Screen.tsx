@@ -1039,30 +1039,78 @@ export default function PesananV2Screen() {
   const bulkBuatRetur = async () => {
       if (!userInfo.canUpdate) return Alert.alert('Permission Error', 'Anda tidak memiliki akses.');
       
-      const selectedArr = Array.from(selectedOrders);
-      if (selectedArr.length === 0) return;
+      const picked = selectionPool.filter(o => selectedOrders.has(o.id_online));
+      if (picked.length === 0) return;
+
+      // Pesanan yang sudah diretur dilewati (server juga idempoten, tapi tidak perlu diproses ulang)
+      const alreadyReturned = picked.filter(o => o.has_retur || o.retur || o.isReturned);
+      const target = picked.filter(o => !(o.has_retur || o.retur || o.isReturned));
+      if (target.length === 0) {
+          Alert.alert('Buat Retur', 'Semua pesanan yang dipilih sudah diretur.');
+          return;
+      }
+      const selectedArr = target.map(o => o.id_online);
+      const skipText = alreadyReturned.length > 0 ? `\n(${alreadyReturned.length} pesanan yang sudah diretur dilewati.)` : '';
+
+      // Pesanan yang masih berjalan di marketplace (belum dibatalkan): retur tetap boleh, tapi stok ikut kembali.
+      const aktif = target.filter(o => {
+          const s = String(o.status || '').toUpperCase();
+          return s !== 'DIBATALKAN';
+      });
+      const lanjut = async () => {
+          // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
+          if (await konfirmasiResepRetur(selectedArr, 'membuat retur')) executeBulkBuatRetur(selectedArr);
+      };
+
+      if (aktif.length === 0) {
+          Alert.alert(
+              'Konfirmasi',
+              `Buat retur untuk ${selectedArr.length} pesanan?${skipText}`,
+              [
+                  { text: 'Batal', style: 'cancel' },
+                  { text: 'Ya, Buat', onPress: lanjut }
+              ]
+          );
+          return;
+      }
+
+      const label = (s: string) => {
+          switch ((s || '').toUpperCase()) {
+              case 'PESANAN BARU': return 'Pesanan Baru';
+              case 'DIPROSES': return 'Siap Dikirim';
+              case 'PERJALANAN': return 'Perjalanan';
+              case 'SELESAI': return 'Selesai';
+              case 'PEMBATALAN': return 'Menunggu Pembatalan';
+              case 'BELUM DIBAYAR': return 'Belum Dibayar';
+              default: return s || 'Status lain';
+          }
+      };
+      const perStatus = new Map<string, number>();
+      aktif.forEach(o => perStatus.set(label(o.status), (perStatus.get(label(o.status)) || 0) + 1));
+      const rincian = Array.from(perStatus.entries()).map(([k, v]) => `• ${k}: ${v} pesanan`).join('\n');
+      const tanpaPenjualan = aktif.filter(o => !o.has_penjualan).length;
+      const catatanPenjualan = tanpaPenjualan > 0
+          ? `\n\n${tanpaPenjualan} pesanan belum dibuat penjualannya — retur untuk pesanan itu akan ditolak sistem (stok memang belum berkurang).`
+          : '';
 
       Alert.alert(
-          'Konfirmasi',
-          `Buat retur untuk ${selectedArr.length} pesanan?`,
+          '⚠️ Pesanan belum dibatalkan',
+          `${aktif.length} dari ${selectedArr.length} pesanan masih berstatus aktif di marketplace:\n${rincian}\n\n` +
+          'Jika diretur, stok barang akan DIKEMBALIKAN ke gudang dan pesanan ditandai diretur, padahal pesanan ini mungkin masih akan dikirim atau sudah diterima pembeli. ' +
+          `Stok bisa jadi lebih besar dari stok fisik.${catatanPenjualan}${skipText}\n\nTetap buat retur?`,
           [
               { text: 'Batal', style: 'cancel' },
-              {
-                  text: 'Ya, Buat',
-                  onPress: async () => {
-                      // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
-                      if (await konfirmasiResepRetur(selectedArr, 'membuat retur')) executeBulkBuatRetur(selectedArr);
-                  }
-              }
+              { text: 'Tetap Retur', style: 'destructive', onPress: lanjut }
           ]
       );
   };
 
   const executeBulkBuatRetur = async (selectedArr: string[]) => {
       setBuatProgress({ open: true, processed: 0, total: selectedArr.length, status: 'Mempersiapkan...', title: 'Membuat Retur...' });
-      
-      const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
-      
+
+      const idSet = new Set(selectedArr);
+      const ordersToProcess = selectionPool.filter(o => idSet.has(o.id_online));
+
       const CHUNK_SIZE = 5;
       let successCount = 0;
       let failCount = 0;
@@ -1506,7 +1554,7 @@ export default function PesananV2Screen() {
                           </TouchableOpacity>
                       </>
                   )}
-                  {currentTab === 'DIBATALKAN' && (
+                  {currentTab !== 'PEMBATALAN' && (
                       <TouchableOpacity style={[styles.actionBtn, { backgroundColor: '#EF4444' }]} onPress={bulkBuatRetur}>
                           <Text style={styles.actionBtnText}>Buat Retur</Text>
                       </TouchableOpacity>
