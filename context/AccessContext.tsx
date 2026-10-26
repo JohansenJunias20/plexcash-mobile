@@ -15,6 +15,7 @@ interface AccessPermissions {
     baganakun?: boolean;
     import_barang?: boolean;
     show_hpp?: boolean;
+    rak?: boolean;
     warehouse?: boolean;
     karyawan?: boolean;
   };

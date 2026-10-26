@@ -12,6 +12,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  BackHandler,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -28,6 +29,13 @@ import WarehouseStockModal from '../../components/WarehouseStockModal';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
 import { useAccess } from '../../context/AccessContext';
+import {
+  BulkPriceModal,
+  BulkEditModal,
+  BulkRakModal,
+  BulkSkipReportModal,
+  BulkSkipItem,
+} from './components/BarangBulkModals';
 
 // Types aligned with web Item interface (subset used for list)
 export interface Item {
@@ -64,6 +72,15 @@ interface SyncPlatformResult {
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'BarangList'>;
 
+function BulkAction({ icon, label, onPress, color = '#374151' }: { icon: any; label: string; onPress: () => void; color?: string }) {
+  return (
+    <TouchableOpacity style={styles.bulkAction} onPress={onPress} activeOpacity={0.7}>
+      <Ionicons name={icon} size={22} color={color} />
+      <Text style={[styles.bulkActionText, { color }]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
 export default function BarangListScreen() {
   const navigation = useNavigation<Nav>();
   const { signOut } = (require('../../context/AuthContext') as any).useAuth?.() || {};
@@ -85,6 +102,28 @@ export default function BarangListScreen() {
   const [showPreOrder, setShowPreOrder] = useState(false);
   const [warehouseModalItem, setWarehouseModalItem] = useState<Item | null>(null);
   const { begin: beginListFetch, isCurrent: isCurrentListFetch } = useRequestGuard();
+  const { access } = useAccess();
+
+  // ---- Mode pilih (seleksi massal) ----
+  // Disimpan sebagai Map id -> item agar data (mis. stok) tetap ada walau daftar dimuat ulang / dicari lagi.
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selected, setSelected] = useState<Map<number, Item>>(new Map());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkPriceField, setBulkPriceField] = useState<'hargajual' | 'hargajual2' | null>(null);
+  const [showBulkEdit, setShowBulkEdit] = useState(false);
+  const [showBulkRak, setShowBulkRak] = useState(false);
+  const [skipReport, setSkipReport] = useState<{
+    field: 'hargajual' | 'hargajual2';
+    operation: 'increase' | 'decrease';
+    updated: number;
+    skippedCount: number;
+    items: BulkSkipItem[];
+  } | null>(null);
+  const canUpdate = !!access?.actions?.update;
+  const canDelete = !!access?.actions?.delete;
+  const canRak = !!access?.master?.rak;
+  const canSeeHpp = !!access?.master?.show_hpp;
+  const selectedIds = useMemo(() => Array.from(selected.keys()), [selected]);
 
   // PO pending di modal bisa diketuk untuk membuka menu Pre Order (hanya bila akun punya akses menunya)
   const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
@@ -376,13 +415,164 @@ export default function BarangListScreen() {
     }
   };
 
+  // ---------------- Seleksi massal ----------------
+  const exitSelection = () => {
+    setSelectionMode(false);
+    setSelected(new Map());
+  };
+
+  const toggleSelect = (item: Item) => {
+    setSelected(prev => {
+      const next = new Map(prev);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.set(item.id, item);
+      return next;
+    });
+  };
+
+  const startSelection = (item?: Item) => {
+    setSelectionMode(true);
+    if (item) setSelected(new Map([[item.id, item]]));
+  };
+
+  const allLoadedSelected = items.length > 0 && items.every(it => selected.has(it.id));
+  const toggleSelectAllLoaded = () => {
+    setSelected(prev => {
+      const next = new Map(prev);
+      if (items.every(it => next.has(it.id))) items.forEach(it => next.delete(it.id));
+      else items.forEach(it => next.set(it.id, it));
+      return next;
+    });
+  };
+
+  // Tombol Back Android menutup mode pilih dulu
+  useEffect(() => {
+    if (!selectionMode) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      exitSelection();
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectionMode]);
+
+  // Setelah aksi massal sukses: keluar dari mode pilih dan muat ulang daftar
+  const afterBulkSuccess = () => {
+    exitSelection();
+    fetchItems(true);
+  };
+
+  const onPricePress = (field: 'hargajual' | 'hargajual2') => {
+    if (field === 'hargajual2' && settingsLoaded && !syncPriceEnabled) {
+      Alert.alert(
+        'Harga Jual Online Tidak Bisa Diubah',
+        'Harga Jual Online menjadi dasar harga di marketplace, jadi hanya bisa diubah bila "Sync Price Automatis" menyala agar perubahannya ikut terkirim. Aktifkan dulu di Pengaturan. Harga Jual Offline tetap bisa diubah kapan saja.'
+      );
+      return;
+    }
+    setBulkPriceField(field);
+  };
+
+  const handleBulkSyncStock = (enabled: boolean) => {
+    const ids = selectedIds;
+    if (ids.length === 0) return;
+    Alert.alert(
+      enabled ? 'Aktifkan Auto Sync Stok' : 'Matikan Auto Sync Stok',
+      `${enabled ? 'Aktifkan' : 'Matikan'} auto sync stok untuk ${ids.length} barang?`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ya',
+          onPress: async () => {
+            setBulkBusy(true);
+            let failed = 0;
+            try {
+              // Sama dengan web: update per barang lewat PATCH /masterbarang, dibatasi 10 permintaan paralel
+              for (let i = 0; i < ids.length; i += 10) {
+                const chunk = ids.slice(i, i + 10);
+                const results = await Promise.all(
+                  chunk.map(id =>
+                    ApiService.patch('/masterbarang', { id: { key: 'id', value: id }, data: [{ sync_stock: enabled }] })
+                      .then(r => (r && r.status === true ? 0 : 1))
+                      .catch(() => 1)
+                  )
+                );
+                failed += results.reduce<number>((a, b) => a + b, 0);
+              }
+            } finally {
+              setBulkBusy(false);
+            }
+            if (failed > 0) {
+              Alert.alert('Sebagian gagal', `${ids.length - failed} barang berhasil, ${failed} gagal diubah.`);
+            } else {
+              Alert.alert('Berhasil', `Auto sync stok ${enabled ? 'diaktifkan' : 'dimatikan'} untuk ${ids.length} barang.`);
+            }
+            afterBulkSuccess();
+          },
+        },
+      ]
+    );
+  };
+
+  const handleBulkDelete = () => {
+    const chosen = Array.from(selected.values());
+    if (chosen.length === 0) return;
+    // Aturan web: hanya barang dengan stok 0 yang boleh dihapus
+    const withStock = chosen.filter(it => it.stok !== 0);
+    if (withStock.length > 0) {
+      const list = withStock.slice(0, 15).map(it => `- ${it.sku} / ${it.nama} (Stok: ${it.stok})`).join('\n');
+      Alert.alert(
+        'Tidak bisa menghapus',
+        `${withStock.length} barang stoknya tidak 0:\n\n${list}${withStock.length > 15 ? '\n…' : ''}\n\nSesuaikan stok di Stok Opname terlebih dahulu.`
+      );
+      return;
+    }
+    Alert.alert('Hapus Barang', `Hapus ${chosen.length} barang? Tindakan ini tidak bisa dibatalkan.`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Hapus',
+        style: 'destructive',
+        onPress: async () => {
+          setBulkBusy(true);
+          try {
+            const res = await ApiService.delete('/masterbarang', { data: chosen.map(it => ({ id: it.id })) });
+            if (res && res.status) {
+              Alert.alert('Berhasil', `${chosen.length} barang dihapus.`);
+              afterBulkSuccess();
+            } else {
+              Alert.alert('Gagal', res?.reason || 'Gagal menghapus barang.');
+            }
+          } catch {
+            Alert.alert('Gagal', 'Terjadi kesalahan saat menghapus barang.');
+          } finally {
+            setBulkBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
   const formatCurrency = (value: number | null | undefined): string => {
     if (value == null || value === 0) return 'Rp 0';
     return `Rp ${value.toLocaleString('id-ID')}`;
   };
 
-  const renderItem = ({ item }: { item: Item }) => (
-    <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('BarangEdit', { id: item.id })}>
+  const renderItem = ({ item }: { item: Item }) => {
+    const isSelected = selected.has(item.id);
+    return (
+    <TouchableOpacity
+      style={[styles.card, isSelected && styles.cardSelected]}
+      onPress={() => (selectionMode ? toggleSelect(item) : navigation.navigate('BarangEdit', { id: item.id }))}
+      onLongPress={() => (selectionMode ? toggleSelect(item) : startSelection(item))}
+      delayLongPress={350}
+    >
+      {selectionMode && (
+        <Ionicons
+          name={isSelected ? 'checkbox' : 'square-outline'}
+          size={24}
+          color={isSelected ? '#f59e0b' : '#9ca3af'}
+          style={{ marginRight: 10 }}
+        />
+      )}
       <View style={{ flex: 1 }}>
         <Text style={styles.title} numberOfLines={1}>{item.nama}</Text>
         <Text style={styles.subtitle}>{item.sku} • {item.merk}</Text>
@@ -406,20 +596,23 @@ export default function BarangListScreen() {
           <Text style={styles.badge}>Online: {formatCurrency(item.hargajual2)}</Text>
         </View>
       </View>
-      <View style={styles.cardActions}>
-        {/* Kartu Stok info button */}
-        <TouchableOpacity
-          style={styles.infoBtn}
-          onPress={() => openKartuStokInline(item)}
-        >
-          <Ionicons name="information-circle" size={22} color="#3b82f6" />
-        </TouchableOpacity>
-        <TouchableOpacity style={styles.kebab} onPress={() => handleActionSheet(item)}>
-          <Ionicons name="ellipsis-vertical" size={18} color="#6B7280" />
-        </TouchableOpacity>
-      </View>
+      {!selectionMode && (
+        <View style={styles.cardActions}>
+          {/* Kartu Stok info button */}
+          <TouchableOpacity
+            style={styles.infoBtn}
+            onPress={() => openKartuStokInline(item)}
+          >
+            <Ionicons name="information-circle" size={22} color="#3b82f6" />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.kebab} onPress={() => handleActionSheet(item)}>
+            <Ionicons name="ellipsis-vertical" size={18} color="#6B7280" />
+          </TouchableOpacity>
+        </View>
+      )}
     </TouchableOpacity>
-  );
+    );
+  };
 
   const ListFooter = () => (
     <View style={{ paddingVertical: 12 }}>
@@ -485,14 +678,31 @@ export default function BarangListScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header with Hamburger Menu */}
       <View style={styles.header}>
-        <TouchableOpacity
-          style={styles.hamburgerButton}
-          onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
-        >
-          <Ionicons name="menu" size={28} color="#f59e0b" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Barang</Text>
-        <View style={styles.headerRight} />
+        {selectionMode ? (
+          <TouchableOpacity style={styles.hamburgerButton} onPress={exitSelection}>
+            <Ionicons name="close" size={28} color="#f59e0b" />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.hamburgerButton}
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+          >
+            <Ionicons name="menu" size={28} color="#f59e0b" />
+          </TouchableOpacity>
+        )}
+        <Text style={styles.headerTitle}>{selectionMode ? `${selected.size} dipilih` : 'Barang'}</Text>
+        <View style={styles.headerRight}>
+          {selectionMode ? (
+            <TouchableOpacity style={styles.headerBtn} onPress={toggleSelectAllLoaded}>
+              <Text style={styles.headerBtnText}>{allLoadedSelected ? 'Batal Semua' : 'Pilih Semua'}</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.headerBtn} onPress={() => startSelection()}>
+              <Ionicons name="checkbox-outline" size={18} color="#f59e0b" />
+              <Text style={styles.headerBtnText}>Pilih</Text>
+            </TouchableOpacity>
+          )}
+        </View>
       </View>
 
       <View style={styles.searchBar}>
@@ -539,14 +749,102 @@ export default function BarangListScreen() {
         data={items}
         keyExtractor={(it) => String(it.id)}
         renderItem={renderItem}
+        extraData={{ selected, selectionMode }}
+        contentContainerStyle={selectionMode ? { paddingBottom: 90 } : undefined}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         onEndReachedThreshold={0.5}
         ListFooterComponent={<ListFooter />}
       />
 
-      <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('BarangEdit') /* open add new */}>
-        <Ionicons name="add" size={28} color="#fff" />
-      </TouchableOpacity>
+      {!selectionMode && (
+        <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('BarangEdit') /* open add new */}>
+          <Ionicons name="add" size={28} color="#fff" />
+        </TouchableOpacity>
+      )}
+
+      {/* Bilah aksi massal */}
+      {selectionMode && (
+        <View style={styles.bulkBar}>
+          {selected.size === 0 ? (
+            <Text style={styles.bulkHint}>Ketuk barang untuk memilih</Text>
+          ) : bulkBusy ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, gap: 8 as any }}>
+              <ActivityIndicator />
+              <Text style={styles.bulkHint}>Memproses…</Text>
+            </View>
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkBarContent}>
+              {canUpdate && (
+                <>
+                  <BulkAction icon="pricetag-outline" label="Harga Offline" onPress={() => onPricePress('hargajual')} />
+                  <BulkAction
+                    icon={settingsLoaded && !syncPriceEnabled ? 'lock-closed-outline' : 'cloud-outline'}
+                    label="Harga Online"
+                    onPress={() => onPricePress('hargajual2')}
+                  />
+                  <BulkAction icon="create-outline" label="Edit Massal" onPress={() => setShowBulkEdit(true)} />
+                  <BulkAction icon="sync-outline" label="Auto Sync On" color="#059669" onPress={() => handleBulkSyncStock(true)} />
+                  <BulkAction icon="sync-outline" label="Auto Sync Off" color="#dc2626" onPress={() => handleBulkSyncStock(false)} />
+                </>
+              )}
+              {canRak && <BulkAction icon="file-tray-stacked-outline" label="Rak" onPress={() => setShowBulkRak(true)} />}
+              {canDelete && <BulkAction icon="trash-outline" label="Hapus" color="#dc2626" onPress={handleBulkDelete} />}
+              {!canUpdate && !canRak && !canDelete && <Text style={styles.bulkHint}>Akun Anda tidak punya izin mengubah barang</Text>}
+            </ScrollView>
+          )}
+        </View>
+      )}
+
+      {/* Modal aksi massal */}
+      <BulkPriceModal
+        visible={bulkPriceField !== null}
+        field={bulkPriceField || 'hargajual'}
+        ids={selectedIds}
+        canSeeHpp={canSeeHpp}
+        onClose={() => setBulkPriceField(null)}
+        onDone={info => {
+          setBulkPriceField(null);
+          if (info.skipped > 0) {
+            setSkipReport({ field: info.field, operation: info.operation, updated: info.updated, skippedCount: info.skipped, items: info.skippedItems });
+          } else {
+            Alert.alert(
+              'Berhasil',
+              `${info.updated} barang diubah.${info.field === 'hargajual2' ? ' Harga dikirim ke marketplace di latar belakang.' : ''}`
+            );
+          }
+          afterBulkSuccess();
+        }}
+      />
+      <BulkEditModal
+        visible={showBulkEdit}
+        ids={selectedIds}
+        onlinePriceLocked={settingsLoaded && !syncPriceEnabled}
+        onClose={() => setShowBulkEdit(false)}
+        onDone={info => {
+          setShowBulkEdit(false);
+          Alert.alert('Berhasil', `${info.updated} barang diubah${info.failed > 0 ? `, ${info.failed} gagal` : ''}.`);
+          afterBulkSuccess();
+        }}
+      />
+      <BulkRakModal
+        visible={showBulkRak}
+        ids={selectedIds}
+        onClose={() => setShowBulkRak(false)}
+        onDone={info => {
+          setShowBulkRak(false);
+          Alert.alert('Berhasil', `${selectedIds.length} barang dipindahkan (${info.rakName}).`);
+          afterBulkSuccess();
+        }}
+      />
+      <BulkSkipReportModal
+        visible={skipReport !== null}
+        field={skipReport?.field || 'hargajual'}
+        operation={skipReport?.operation || 'increase'}
+        updated={skipReport?.updated || 0}
+        skippedCount={skipReport?.skippedCount || 0}
+        items={skipReport?.items || []}
+        onClose={() => setSkipReport(null)}
+      />
 
       {/* Action Sheet Modal */}
       <Modal
@@ -802,7 +1100,15 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
   hamburgerButton: { padding: 5 },
   headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827', flex: 1, textAlign: 'center' },
-  headerRight: { width: 38 },
+  headerRight: { minWidth: 38, alignItems: 'flex-end' },
+  headerBtn: { flexDirection: 'row', alignItems: 'center', gap: 4 as any, paddingVertical: 6, paddingHorizontal: 8 },
+  headerBtnText: { color: '#f59e0b', fontWeight: '700', fontSize: 14 },
+  cardSelected: { backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#f59e0b' },
+  bulkBar: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'white', borderTopWidth: 1, borderTopColor: '#e5e7eb', paddingBottom: 8, elevation: 8 },
+  bulkBarContent: { paddingHorizontal: 8, paddingVertical: 8 },
+  bulkAction: { alignItems: 'center', justifyContent: 'center', minWidth: 78, paddingHorizontal: 8, paddingVertical: 6, gap: 2 as any },
+  bulkActionText: { fontSize: 11, fontWeight: '600' },
+  bulkHint: { textAlign: 'center', color: '#6b7280', fontSize: 13, paddingVertical: 14 },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8 as any, padding: 12, backgroundColor: 'white' },
   input: { flex: 1, paddingHorizontal: 8, height: 40 },
   toggle: { marginHorizontal: 8, color: '#6B7280', fontWeight: '600' },
