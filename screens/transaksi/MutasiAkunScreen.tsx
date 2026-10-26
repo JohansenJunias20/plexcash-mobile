@@ -1,14 +1,16 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
   Alert, ActivityIndicator, Modal, ScrollView, TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
 import WDDetailModal from './components/WDDetailModal';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const MONTHS = [
   'January','February','March','April','May','June',
@@ -16,6 +18,7 @@ const MONTHS = [
 ];
 
 interface TransaksiItem {
+  rowKey: string; // kunci centang rekonsiliasi (stabil antar muat ulang)
   tanggal: string;
   id: string;
   keterangan: string;
@@ -253,12 +256,20 @@ export default function MutasiAkunScreen() {
   const [showPeriodModal, setShowPeriodModal] = useState(false);
   const [showWDModal, setShowWDModal] = useState(false);
   const [selectedWD, setSelectedWD] = useState<any>(null);
+  // Centang untuk rekonsiliasi bank; disimpan di HP per akun + periode
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  const checkStorageKey = useRef('');
+  const { begin, isCurrent, invalidate } = useRequestGuard();
 
   const getData = async (b: string, t: number, kode: string) => {
     if (!kode) { Alert.alert('Info', 'Pilih bagan akun terlebih dahulu.'); return; }
+    const requestId = begin();
     try {
       setIsLoading(true);
       setItems([]);
+      setChecked({});
+      checkStorageKey.current = '';
       setSaldoAwal(0);
       setLoadingMsg('Memuat saldo awal...');
 
@@ -271,9 +282,11 @@ export default function MutasiAkunScreen() {
         fetch(`${API_BASE_URL}/get/transaksi/${kode}/${mBulan}/${t}`, { headers }),
       ]);
 
+      if (!isCurrent(requestId)) return;
       setLoadingMsg('Memproses data...');
       const saldoData = await resSaldo.json();
       const trxData = await resTrx.json();
+      if (!isCurrent(requestId)) return;
 
       const initSaldo = parseFloat(saldoData.data || '0');
       setSaldoAwal(initSaldo);
@@ -292,9 +305,13 @@ export default function MutasiAkunScreen() {
           new Date(a.tanggal.replace(' ', 'T')).getTime() -
           new Date(b.tanggal.replace(' ', 'T')).getTime()
         );
+        const seen: Record<string, number> = {};
         const mapped: TransaksiItem[] = rows.map((r: any) => {
           running += (r.debit || 0) - (r.kredit || 0);
+          const base = `${r.id}|${r.tanggal}|${r.debit || 0}|${r.kredit || 0}`;
+          seen[base] = (seen[base] || 0) + 1; // baris kembar tetap punya kunci sendiri
           return {
+            rowKey: `${base}#${seen[base]}`,
             tanggal: r.tanggal,
             id: r.id,
             keterangan: r.keterangan || '',
@@ -305,20 +322,53 @@ export default function MutasiAkunScreen() {
             originalIds: r.originalIds,
           };
         });
+        const storageKey = `mutasi_check:${kode}:${t}:${mBulan}`;
+        let saved: Record<string, boolean> = {};
+        try {
+          const raw = await AsyncStorage.getItem(storageKey);
+          if (raw) saved = JSON.parse(raw);
+        } catch { /* centang gagal dimuat: mulai kosong */ }
+        if (!isCurrent(requestId)) return;
+        checkStorageKey.current = storageKey;
+        setChecked(saved);
         setItems(mapped);
       } else {
         Alert.alert('Error', trxData.reason || 'Gagal memuat data transaksi.');
       }
     } catch (e) {
+      if (!isCurrent(requestId)) return;
       console.error(e);
       Alert.alert('Error', 'Terjadi kesalahan saat memuat data.');
     } finally {
-      setIsLoading(false);
-      setLoadingMsg('');
+      if (isCurrent(requestId)) {
+        setIsLoading(false);
+        setLoadingMsg('');
+      }
     }
   };
 
+  const persistChecked = (next: Record<string, boolean>) => {
+    setChecked(next);
+    if (checkStorageKey.current) {
+      AsyncStorage.setItem(checkStorageKey.current, JSON.stringify(next)).catch(() => {});
+    }
+  };
+
+  const toggleChecked = (rowKey: string) => {
+    const next = { ...checked };
+    if (next[rowKey]) delete next[rowKey]; else next[rowKey] = true;
+    persistChecked(next);
+  };
+
+  const clearChecked = () => {
+    Alert.alert('Hapus semua centang?', `Centang pada ${bulan} ${tahun} akun ini akan dikosongkan.`, [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Hapus', style: 'destructive', onPress: () => persistChecked({}) },
+    ]);
+  };
+
   const handleSelectAkun = (item: BaganAkun) => {
+    invalidate();
     setKodeBaganAkun(item.kode);
     setNamaBaganAkun(item.nama);
     getData(bulan, tahun, item.kode);
@@ -332,6 +382,13 @@ export default function MutasiAkunScreen() {
 
   const totalDebit = items.reduce((a, i) => a + i.debit, 0);
   const totalKredit = items.reduce((a, i) => a + i.kredit, 0);
+  const checkedItems = items.filter(i => checked[i.rowKey]);
+  const checkedDebit = checkedItems.reduce((a, i) => a + i.debit, 0);
+  const checkedKredit = checkedItems.reduce((a, i) => a + i.kredit, 0);
+  const visibleItems = useMemo(
+    () => (onlyUnchecked ? items.filter(i => !checked[i.rowKey]) : items),
+    [items, checked, onlyUnchecked],
+  );
 
   const handleIdClick = (item: TransaksiItem) => {
     if (item.isGrouped && item.id && /^WD\d*\//.test(item.id.toString())) {
@@ -396,9 +453,22 @@ export default function MutasiAkunScreen() {
   };
 
   const renderItem = ({ item }: { item: TransaksiItem }) => (
-    <View style={s.row}>
+    <View style={[s.row, checked[item.rowKey] && s.rowChecked]}>
       <View style={s.rowTop}>
-        <Text style={s.rowDate}>{formatDate(item.tanggal)}</Text>
+        <TouchableOpacity
+          style={s.checkBox}
+          onPress={() => toggleChecked(item.rowKey)}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: !!checked[item.rowKey] }}
+        >
+          <Ionicons
+            name={checked[item.rowKey] ? 'checkbox' : 'square-outline'}
+            size={26}
+            color={checked[item.rowKey] ? '#10B981' : '#9CA3AF'}
+          />
+        </TouchableOpacity>
+        <Text style={[s.rowDate, { flex: 1 }]}>{formatDate(item.tanggal)}</Text>
         <TouchableOpacity style={[s.idBadge, item.isGrouped && s.idBadgeGrouped]} onPress={() => handleIdClick(item)}>
           {item.isGrouped && (
             <Text style={s.groupedTag}>GROUP</Text>
@@ -512,9 +582,32 @@ export default function MutasiAkunScreen() {
               </View>
             </View>
           )}
+          {items.length > 0 && (
+            <View style={s.checkSummary}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.summaryLabel}>
+                  Tercentang {checkedItems.length}/{items.length}
+                </Text>
+                <Text style={s.checkSummaryValue} numberOfLines={1}>
+                  D {currency(checkedDebit)}  ·  K {currency(checkedKredit)}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[s.checkChip, onlyUnchecked && s.checkChipActive]}
+                onPress={() => setOnlyUnchecked(v => !v)}
+              >
+                <Text style={[s.checkChipText, onlyUnchecked && { color: '#fff' }]}>Belum dicentang</Text>
+              </TouchableOpacity>
+              {checkedItems.length > 0 && (
+                <TouchableOpacity style={s.checkChip} onPress={clearChecked}>
+                  <Text style={s.checkChipText}>Reset</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
           <FlatList
-            data={items}
-            keyExtractor={(_, i) => String(i)}
+            data={visibleItems}
+            keyExtractor={i => i.rowKey}
             renderItem={renderItem}
             contentContainerStyle={s.listContent}
             ListEmptyComponent={
@@ -621,6 +714,20 @@ const s = StyleSheet.create({
   summaryItem: { flex: 1, alignItems: 'center' },
   summaryLabel: { fontSize: 11, color: '#6B7280', marginBottom: 2 },
   summaryValue: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  checkSummary: {
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    marginHorizontal: 16, marginTop: 8, padding: 10,
+    backgroundColor: '#ECFDF5', borderRadius: 10, borderWidth: 1, borderColor: '#A7F3D0',
+  },
+  checkSummaryValue: { fontSize: 13, fontWeight: '700', color: '#065F46' },
+  checkChip: {
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14,
+    backgroundColor: '#fff', borderWidth: 1, borderColor: '#A7F3D0',
+  },
+  checkChipActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
+  checkChipText: { fontSize: 12, fontWeight: '600', color: '#065F46' },
+  checkBox: { marginRight: 10 },
+  rowChecked: { backgroundColor: '#F0FDF4' },
   summarySep: { width: 1, backgroundColor: '#E5E7EB', marginHorizontal: 4 },
 
   // List
