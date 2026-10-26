@@ -14,6 +14,7 @@ import { acceptOrders, rejectCancellation, TCancelRejectReason, cancelSellerOrde
 import CancelReasonModal from '../../components/CancelReasonModal';
 import TolakPesananModal from '../../components/TolakPesananModal';
 import { transformErrorMessage } from '../../utils/transformErrorMessage';
+import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
@@ -29,7 +30,7 @@ export type OrderDetail = {
   status?: string;
   total_price?: string | number;
   ekspedisi?: string;
-  items?: { sku: string; name: string; qty: number; price?: number; id_online?: string; id_parent?: string; image_url?: string; variasi?: string }[];
+  items?: { sku: string; name: string; qty: number; price?: number; hpp?: number | null; id_online?: string; id_parent?: string; image_url?: string; variasi?: string }[];
   orderType?: string;
   booking_sn_ref?: string;
   booking_sn?: string;
@@ -160,8 +161,10 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const getVariasi = (it: { sku?: string; id_online?: string }) =>
     (it.sku && variasi_map?.[`sku:${it.sku}`]) || (it.id_online && variasi_map?.[`id:${it.id_online}`]) || undefined;
 
+  const { access: ctxAccess } = useAccess();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
-  const [access, setAccess] = useState<{ actions?: { create?: boolean } } | undefined>();
+  const [access, setAccess] = useState<{ actions?: { create?: boolean }; master?: { show_hpp?: boolean } } | undefined>();
+  const showHpp = Boolean(ctxAccess?.master?.show_hpp || access?.master?.show_hpp);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showImages, setShowImages] = useState(false);
@@ -178,6 +181,22 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const [isTolakPesananLoading, setIsTolakPesananLoading] = useState(false);
   const [rakMap, setRakMap] = useState<RakMap>({ hasRak: false, skuRakMap: {}, onlineRakMap: {} });
   const [finance, setFinance] = useState<OrderFinance | null>(null);
+  const [orderHppItems, setOrderHppItems] = useState<{ sku?: string; id_online?: string; qty: number; harga_jual: number; hpp: number | null }[]>([]);
+
+  const resolveItemHpp = (it: { sku?: string; id_online?: string; hpp?: number | null }): number | null => {
+    if (!showHpp) return null;
+    if (it.hpp != null && Number(it.hpp) > 0) return Number(it.hpp);
+    if (it.id_online) {
+      const byOnline = orderHppItems.find(h => h.id_online && String(h.id_online) === String(it.id_online) && h.hpp != null && h.hpp > 0);
+      if (byOnline?.hpp != null) return Number(byOnline.hpp);
+    }
+    const skuTrim = String(it.sku || '').trim();
+    if (skuTrim && skuTrim !== '-') {
+      const bySku = orderHppItems.find(h => String(h.sku || '').trim() === skuTrim && h.hpp != null && h.hpp > 0);
+      if (bySku?.hpp != null) return Number(bySku.hpp);
+    }
+    return null;
+  };
 
   // Resolve the rak (shelf) location of an item, mirroring the web Pesanan screen:
   // match by SKU first, then fall back to the marketplace binding (id_online).
@@ -332,9 +351,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     })();
   }, [showImages, imagesLoaded]);
 
-  const fetchRakMap = async () => {
+  const { begin, isCurrent } = useRequestGuard();
+
+  const fetchRakMap = async (expectedRequestId?: number) => {
     try {
       const res = await ApiService.post('/get/picking_rak', {});
+      if (expectedRequestId !== undefined && !isCurrent(expectedRequestId)) return;
       if (res?.status && res.has_rak) {
         setRakMap({
           hasRak: true,
@@ -350,9 +372,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  // Rincian keuangan (cair/belum + biaya marketplace) memakai endpoint Pesanan V2 agar angkanya
+  // Rincian keuangan (cair/belum + biaya marketplace + item HPP) memakai endpoint Pesanan V2 agar angkanya
   // identik dengan web. Window tanggal dipersempit di sekitar tanggal order supaya query ringan.
-  const fetchFinance = async (orderDate?: string | null) => {
+  const fetchFinance = async (orderDate?: string | null, expectedRequestId?: number) => {
     try {
       const pad = (n: number) => String(n).padStart(2, '0');
       const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -375,8 +397,24 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         id_ecommerce: String(id_ecommerce),
       });
       const res = await ApiService.authenticatedRequest(`/get/pesanan-v2/orders?${qs.toString()}`);
+      if (expectedRequestId !== undefined && !isCurrent(expectedRequestId)) return;
       const row = (res?.data || []).find((o: any) => o.id_online === String(id) || (o.booking_sn && o.booking_sn === String(id)));
-      if (!row) { setFinance(null); return; }
+      if (!row) {
+        setFinance(null);
+        setOrderHppItems([]);
+        return;
+      }
+      setOrderHppItems(
+        Array.isArray(row.items)
+          ? row.items.map((it: any) => ({
+              sku: it.sku,
+              id_online: it.id_online,
+              qty: Number(it.qty || 0),
+              harga_jual: Number(it.harga_jual || 0),
+              hpp: it.hpp != null ? Number(it.hpp) : null,
+            }))
+          : []
+      );
       setFinance({
         lunas: !!row.lunas,
         tgl_pelunasan: row.tgl_pelunasan || null,
@@ -398,16 +436,18 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  const { begin, isCurrent } = useRequestGuard();
-
   const fetchOrderDetail = async (isRefresh = false) => {
     // Anti respons usang (AGENTS.md #35): hasil permintaan lama tidak boleh menimpa pesanan yang sedang dibuka
     const requestId = begin();
     try {
       if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+      else {
+        setLoading(true);
+        setFinance(null);
+        setOrderHppItems([]);
+      }
 
-      fetchRakMap();
+      fetchRakMap(requestId);
 
       const encodedId = encodeURIComponent(id || '');
       const res = await ApiService.authenticatedRequest(`/get/ecommerce/order?id=${encodedId}&id_ecommerce=${id_ecommerce}`);
@@ -476,7 +516,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           waktu_bayar: d.waktu_bayar || undefined,
           payment_method: d.payment_method || payment_method || undefined,
         });
-        fetchFinance(d.date);
+        fetchFinance(d.date, requestId);
       } else if (booking_sn) {
         // Kilat order: the marketplace API might not support lookup by booking_sn.
         // Use pre-fetched kilat_order_data from navigation params (items, shipping, etc.)
@@ -496,6 +536,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             name: it.nama || it.name || '-',
             qty: it.qty || 1,
             price: it.harga_jual || it.price || 0,
+            hpp: it.hpp != null ? Number(it.hpp) : null,
             id_online: undefined,
             id_parent: undefined,
             image_url: '',
@@ -516,7 +557,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           has_retur: has_retur,
           payment_method: payment_method || undefined,
         });
-        fetchFinance(kd?.tanggal_order);
+        fetchFinance(kd?.tanggal_order, requestId);
       }
     } catch (e) {
       if (!isCurrent(requestId)) return;
@@ -1469,6 +1510,57 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             ) : (
               <Text style={styles.financeHint}>Dana belum dicairkan / belum dilunaskan di menu Penarikan.</Text>
             )}
+
+            {showHpp && (() => {
+              const sourceItems = orderHppItems.length > 0
+                ? orderHppItems
+                : (detail.items || []).map(it => ({
+                    sku: it.sku,
+                    id_online: it.id_online,
+                    qty: Number(it.qty || 0),
+                    harga_jual: Number(it.price || 0),
+                    hpp: resolveItemHpp(it),
+                  }));
+              const validHppItems = sourceItems.filter(it => it.hpp != null && Number(it.hpp) > 0);
+              if (validHppItems.length === 0) return null;
+              const totalHpp = validHppItems.reduce((sum, it) => sum + Number(it.hpp || 0) * Number(it.qty || 0), 0);
+              const isPartial = validHppItems.length < sourceItems.length;
+              const omsetBase = Number(finance.omset || detail.total_price || 0);
+              const labaKotor = omsetBase - totalHpp;
+              const marginKotorPct = omsetBase > 0 ? ((labaKotor / omsetBase) * 100).toFixed(1) : '0.0';
+              const hasEscrow = (finance.lunas || finance.dana_masuk) && finance.bayar > 0;
+              const labaBersih = hasEscrow ? finance.bayar - totalHpp : null;
+              const marginBersihPct = hasEscrow && omsetBase > 0 && labaBersih !== null
+                ? ((labaBersih / omsetBase) * 100).toFixed(1)
+                : null;
+              return (
+                <View style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#E5E7EB' }}>
+                  <View style={styles.financeRow}>
+                    <Text style={styles.financeLabel}>Total HPP{isPartial ? ' (Parsial*)' : ''}</Text>
+                    <Text style={[styles.financeValue, { color: '#374151' }]}>- {formatRupiah(totalHpp)}</Text>
+                  </View>
+                  <View style={[styles.financeRow, labaBersih === null && { borderBottomWidth: 0 }]}>
+                    <Text style={styles.financeLabel}>Est. Laba Kotor{isPartial ? '*' : ''}</Text>
+                    <Text style={[styles.financeValue, { color: labaKotor >= 0 ? '#059669' : '#DC2626' }]}>
+                      {labaKotor < 0 ? '- ' : ''}{formatRupiah(labaKotor)} ({marginKotorPct}%)
+                    </Text>
+                  </View>
+                  {labaBersih !== null && (
+                    <View style={[styles.financeRow, { borderBottomWidth: 0 }]}>
+                      <Text style={[styles.financeLabel, { fontWeight: '700' }]}>Laba Bersih (Dana − HPP){isPartial ? '*' : ''}</Text>
+                      <Text style={[styles.financeValue, { color: labaBersih >= 0 ? '#059669' : '#DC2626' }]}>
+                        {labaBersih < 0 ? '- ' : ''}{formatRupiah(labaBersih)}{marginBersihPct ? ` (${marginBersihPct}%)` : ''}
+                      </Text>
+                    </View>
+                  )}
+                  {isPartial && (
+                    <Text style={[styles.financeHint, { color: '#D97706', fontStyle: 'italic', marginTop: 2 }]}>
+                      * Baru {validHppItems.length} dari {sourceItems.length} produk pada pesanan ini memiliki HPP.
+                    </Text>
+                  )}
+                </View>
+              );
+            })()}
           </View>
         )}
 
@@ -1587,6 +1679,26 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                       </Text>
                     </View>
                   )}
+                  {showHpp && (() => {
+                    const itemHpp = resolveItemHpp(it);
+                    return (
+                      <View style={styles.itemDetailRow}>
+                        <Text style={styles.itemDetailLabel}>HPP:</Text>
+                        <Text
+                          style={[
+                            styles.itemDetailValue,
+                            itemHpp != null
+                              ? { color: '#047857', fontWeight: '600' }
+                              : { color: '#9CA3AF' },
+                          ]}
+                        >
+                          {itemHpp != null
+                            ? `Rp ${Math.round(itemHpp * it.qty).toLocaleString('id-ID')} (@ Rp ${Math.round(itemHpp).toLocaleString('id-ID')})`
+                            : '-'}
+                        </Text>
+                      </View>
+                    );
+                  })()}
                 </View>
                 <View style={styles.itemOnlineLink}>
                   {openingSku && openingSku === String(it.sku || '').trim() ? (

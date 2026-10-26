@@ -22,6 +22,7 @@ import * as FileSystem from 'expo-file-system/legacy'; // API lama (writeAsStrin
 import * as Sharing from 'expo-sharing';
 
 import ApiService from '../../../services/api';
+import { useAccess } from '../../../context/AccessContext';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
@@ -107,6 +108,8 @@ const cleanImageUrl = (url: string) => {
 
 export default function GrafikPenjualanTab() {
   const navigation = useNavigation<any>();
+  const { access } = useAccess();
+  const showHpp = !!access?.master?.show_hpp;
   const [startDate, setStartDate] = useState(moment().subtract(7, 'days').toDate());
   const [endDate, setEndDate] = useState(moment().toDate());
   const [showStartPicker, setShowStartPicker] = useState(false);
@@ -1449,13 +1452,38 @@ export default function GrafikPenjualanTab() {
                 {orderRows.map((row) => {
                   if (row.kind === 'online') {
                     const hydrated = hydratedOrders[String(row.id_online)];
+                    const rowFullItems: any[] = Array.isArray(row.items) ? row.items : [];
+                    const rowHppBySku = new Map<string, number>();
+                    for (const ri of rowFullItems) {
+                      if (ri?.sku && ri?.hpp != null && Number(ri.hpp) > 0) {
+                        rowHppBySku.set(String(ri.sku).trim(), Number(ri.hpp));
+                      }
+                    }
                     const fallbackMatchedItems: any[] = Array.isArray(row.matched_items) ? row.matched_items : [];
-                    const fallbackTotal = fallbackMatchedItems.reduce(
-                      (sum: number, m: any) =>
-                        sum + Number(m.raw_qty ?? m.qty ?? 0) * Number(m.harga_jual ?? 0),
-                      0
-                    );
-                    const cardOrder = hydrated || {
+                    const fallbackTotal = Number(row.total_harga) > 0
+                      ? Number(row.total_harga)
+                      : fallbackMatchedItems.reduce(
+                          (sum: number, m: any) =>
+                            sum + Number(m.raw_qty ?? m.qty ?? 0) * Number(m.harga_jual ?? 0),
+                          0
+                        );
+                    const mergedHydrated = hydrated
+                      ? {
+                          ...hydrated,
+                          items: Array.isArray(hydrated.items)
+                            ? hydrated.items.map((it: any) => ({
+                                ...it,
+                                hpp:
+                                  it?.hpp != null && Number(it.hpp) > 0
+                                    ? Number(it.hpp)
+                                    : it?.sku && rowHppBySku.has(String(it.sku).trim())
+                                    ? rowHppBySku.get(String(it.sku).trim())
+                                    : it?.hpp ?? null,
+                              }))
+                            : hydrated.items,
+                        }
+                      : null;
+                    const cardOrder = mergedHydrated || {
                       id: row.po_id,
                       id_online: row.id_online,
                       ecommerce_id: row.ecommerce_id,
@@ -1469,12 +1497,17 @@ export default function GrafikPenjualanTab() {
                       no_resi: row.no_resi,
                       tanggal_order: row.tanggal,
                       total_harga: fallbackTotal,
-                      items: fallbackMatchedItems.map((m: any) => ({
-                        sku: m.sku || '-',
-                        nama: m.via_bundling && m.bundling_name ? `[Bundling] ${m.bundling_name}` : m.nama,
-                        qty: m.raw_qty ?? m.qty ?? 1,
-                        harga_jual: m.harga_jual ?? 0,
-                      })),
+                      items: rowFullItems.length > 0
+                        ? rowFullItems
+                        : fallbackMatchedItems.map((m: any) => ({
+                            sku: m.sku || '-',
+                            nama: m.via_bundling && m.bundling_name ? `[Bundling] ${m.bundling_name}` : m.nama,
+                            qty: m.raw_qty ?? m.qty ?? 1,
+                            harga_jual: m.harga_jual ?? 0,
+                            hpp: showHpp
+                              ? (m.is_component_bundling ? (m.bundling_hpp ?? null) : (m.hpp ?? null))
+                              : null,
+                          })),
                       print: false,
                       scanned: false,
                       packed: false,
@@ -1677,6 +1710,7 @@ export default function GrafikPenjualanTab() {
                 const qty = Number(it.qty || 0);
                 const price = Number(it.harga_jual || 0);
                 const sub = Number(it.subtotal ?? qty * price);
+                const itemHpp = showHpp && it.hpp != null && Number(it.hpp) > 0 ? Number(it.hpp) : null;
                 return (
                   <View key={idx} style={styles.offlineModalItemRow}>
                     <View style={{ flex: 1, paddingRight: 10 }}>
@@ -1685,6 +1719,13 @@ export default function GrafikPenjualanTab() {
                         {it.sku ? `SKU: ${it.sku} · ` : ''}
                         {qty} x Rp {Math.round(price).toLocaleString('id-ID')}
                       </Text>
+                      {showHpp && (
+                        <Text style={[styles.offlineModalItemMeta, { color: itemHpp ? '#047857' : '#9ca3af', fontWeight: itemHpp ? '600' : '400' }]}>
+                          {itemHpp
+                            ? `HPP: Rp ${Math.round(itemHpp).toLocaleString('id-ID')} (Total: Rp ${Math.round(itemHpp * qty).toLocaleString('id-ID')})`
+                            : 'HPP: -'}
+                        </Text>
+                      )}
                     </View>
                     <Text style={styles.offlineModalItemSub}>
                       Rp {Math.round(sub).toLocaleString('id-ID')}
@@ -1703,6 +1744,51 @@ export default function GrafikPenjualanTab() {
                   </Text>
                 </View>
               )}
+              {showHpp && (() => {
+                const offModalItems: any[] = selectedOfflineRow?.items || selectedOfflineRow?.matched_items || [];
+                const validHppItems = offModalItems.filter((it: any) => it?.hpp != null && Number(it.hpp) > 0);
+                if (validHppItems.length === 0) {
+                  return (
+                    <View style={styles.offlineModalSumRow}>
+                      <Text style={styles.offlineModalSumLabel}>Total HPP</Text>
+                      <Text style={[styles.offlineModalSumVal, { color: '#9ca3af', fontWeight: '500' }]}>Belum ada HPP</Text>
+                    </View>
+                  );
+                }
+                const totalOffHpp = validHppItems.reduce(
+                  (s: number, it: any) => s + Number(it.hpp || 0) * Number(it.qty || 0),
+                  0
+                );
+                const isPartial = validHppItems.length < offModalItems.length;
+                const totalOffHarga = Number(selectedOfflineRow?.total_harga || 0);
+                const labaKotor = totalOffHarga - totalOffHpp;
+                const marginPct = totalOffHarga > 0 ? ((labaKotor / totalOffHarga) * 100).toFixed(1) : '0.0';
+                return (
+                  <>
+                    <View style={styles.offlineModalSumRow}>
+                      <Text style={styles.offlineModalSumLabel}>
+                        Total HPP{isPartial ? ' (Parsial*)' : ''}
+                      </Text>
+                      <Text style={[styles.offlineModalSumVal, { color: '#374151' }]}>
+                        Rp {Math.round(totalOffHpp).toLocaleString('id-ID')}
+                      </Text>
+                    </View>
+                    <View style={styles.offlineModalSumRow}>
+                      <Text style={styles.offlineModalSumLabel}>
+                        Est. Laba Kotor{isPartial ? '*' : ''}
+                      </Text>
+                      <Text style={[styles.offlineModalSumVal, { color: labaKotor >= 0 ? '#059669' : '#dc2626' }]}>
+                        {labaKotor < 0 ? '- ' : ''}Rp {Math.abs(Math.round(labaKotor)).toLocaleString('id-ID')} ({marginPct}%)
+                      </Text>
+                    </View>
+                    {isPartial && (
+                      <Text style={{ fontSize: 11, color: '#d97706', fontStyle: 'italic', marginBottom: 6 }}>
+                        * Baru {validHppItems.length} dari {offModalItems.length} produk pada nota ini memiliki HPP
+                      </Text>
+                    )}
+                  </>
+                );
+              })()}
               <View style={styles.offlineModalSumRow}>
                 <Text style={[styles.offlineModalSumLabel, { fontWeight: '700', color: '#111827' }]}>
                   Total Penjualan
