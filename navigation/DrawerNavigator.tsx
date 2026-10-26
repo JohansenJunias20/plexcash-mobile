@@ -409,10 +409,13 @@ const PreOrderStackScreen = () => (
   </PreOrderStack.Navigator>
 );
 
-// true bila route drawer ini berisi stack bersarang yang sedang bukan di layar pertamanya
-const isNestedStackDeep = (route: object) => {
+// Geser dari tepi kiri membuka sidebar hanya di Home dan di layar daftar (layar pertama stack).
+// Di layar dalam stack (Edit Barang, Detail Pesanan) maupun layar drawer yang punya tombol kembali
+// (Stok Opname, Laba Rugi, POS, dst), geser kiri→kanan harus berarti "kembali", bukan buka sidebar.
+const canSwipeOpenDrawer = (route: { name: string }) => {
+  if (route.name === 'Main') return true;
   const state = (route as { state?: { type?: string; index?: number } }).state;
-  return state?.type === 'stack' && typeof state.index === 'number' && state.index > 0;
+  return state?.type === 'stack' && state.index === 0;
 };
 
 const DrawerNavigatorContent = () => {
@@ -424,9 +427,7 @@ const DrawerNavigatorContent = () => {
         drawerStyle: {
           width: 280,
         },
-        // Saat stack bersarang sedang di layar dalam (mis. Edit Barang), geser dari tepi kiri
-        // harus berarti "kembali" (gesture iOS), bukan membuka sidebar.
-        swipeEnabled: !isNestedStackDeep(route),
+        swipeEnabled: canSwipeOpenDrawer(route),
       })}
     >
       {/* Home */}
