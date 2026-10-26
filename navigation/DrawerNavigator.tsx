@@ -409,16 +409,25 @@ const PreOrderStackScreen = () => (
   </PreOrderStack.Navigator>
 );
 
+// true bila route drawer ini berisi stack bersarang yang sedang bukan di layar pertamanya
+const isNestedStackDeep = (route: object) => {
+  const state = (route as { state?: { type?: string; index?: number } }).state;
+  return state?.type === 'stack' && typeof state.index === 'number' && state.index > 0;
+};
+
 const DrawerNavigatorContent = () => {
   return (
     <Drawer.Navigator
       drawerContent={(props) => <CustomDrawerContent {...props} />}
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         drawerStyle: {
           width: 280,
         },
-      }}
+        // Saat stack bersarang sedang di layar dalam (mis. Edit Barang), geser dari tepi kiri
+        // harus berarti "kembali" (gesture iOS), bukan membuka sidebar.
+        swipeEnabled: !isNestedStackDeep(route),
+      })}
     >
       {/* Home */}
       <Drawer.Screen name="Main" component={MainScreen} />
