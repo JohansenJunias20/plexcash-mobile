@@ -92,6 +92,17 @@ interface ItemMenuTarget {
   isBundling: boolean;
 }
 
+const MAX_BARANG_STOK = 30; // batas server per permintaan
+
+interface StokHarianBarang {
+  id_barang: number;
+  sku: string;
+  nama: string;
+  stok_sekarang: number;
+  stok: number[];
+  pembelian: { tanggal: string; qty: number; jumlah: number; supplier: string[] }[];
+}
+
 interface FilterOrderItemState {
   sku: string;
   nama: string;
@@ -202,6 +213,13 @@ export default function GrafikPenjualanTab() {
   const imageGuard = useRequestGuard();
   const ecommerceGuard = useRequestGuard();
   const orderListGuard = useRequestGuard();
+  const stokGuard = useRequestGuard();
+
+  // Grafik stok berjalan + marker pembelian (GET /get/laporan/stok-harian; hanya barang biasa, bundling tak punya kartu stok)
+  const [showStok, setShowStok] = useState(false);
+  const [stokHarian, setStokHarian] = useState<{ tanggal: string[]; data: StokHarianBarang[] }>({ tanggal: [], data: [] });
+  const [stokLoading, setStokLoading] = useState(false);
+  const [stokError, setStokError] = useState('');
 
   useEffect(() => {
     const requestId = ecommerceGuard.begin();
@@ -250,6 +268,41 @@ export default function GrafikPenjualanTab() {
   useEffect(() => {
     fetchData();
   }, [startDate, endDate, selectedBarangs]);
+
+  const stokBarangIds = useMemo(
+    () => selectedBarangs.filter((b) => b.id_barang).map((b) => b.id_barang as number).slice(0, MAX_BARANG_STOK),
+    [selectedBarangs]
+  );
+  const canShowStok = stokBarangIds.length > 0;
+  const stokMode = showStok && canShowStok;
+
+  // Stok harian + marker beli; permintaan lama tidak boleh menimpa pilihan barang/tanggal terbaru (aturan 35)
+  useEffect(() => {
+    const requestId = stokGuard.begin();
+    setStokHarian({ tanggal: [], data: [] });
+    setStokError('');
+    if (stokBarangIds.length === 0 || !startDate || !endDate) {
+      setStokLoading(false);
+      return;
+    }
+    setStokLoading(true);
+    const url =
+      `/get/laporan/stok-harian?id_barang=${stokBarangIds.join(',')}` +
+      `&startDate=${moment(startDate).format('YYYY-MM-DD')}&endDate=${moment(endDate).format('YYYY-MM-DD')}`;
+    ApiService.get(url)
+      .then((res: any) => {
+        if (!stokGuard.isCurrent(requestId)) return;
+        if (res?.status) setStokHarian({ tanggal: res.tanggal || [], data: res.data || [] });
+        else setStokError(res?.reason || 'Gagal memuat data stok');
+      })
+      .catch(() => {
+        if (!stokGuard.isCurrent(requestId)) return;
+        setStokError('Gagal memuat data stok');
+      })
+      .finally(() => {
+        if (stokGuard.isCurrent(requestId)) setStokLoading(false);
+      });
+  }, [startDate, endDate, stokBarangIds]);
 
   // Debounce pencarian daftar penjualan
   useEffect(() => {
@@ -849,7 +902,23 @@ export default function GrafikPenjualanTab() {
   // Build Chart HTML (mendukung tap titik tanggal untuk langsung memfilter Daftar Penjualan)
   const generateChartHtml = () => {
     const xaxis = getDatesBetween(moment(startDate), moment(endDate));
-    const datasets = chartDatasets.map((ds, idx) => {
+
+    // Mode Stok: satu garis per barang (saldo akhir hari). Mode penjualan: garis qty terjual seperti semula.
+    const sourceSets: { label: string; data: (number | null)[] }[] = stokMode
+      ? [...stokHarian.data]
+          .sort((a, b) => b.stok_sekarang - a.stok_sekarang)
+          .slice(0, MAX_CHART_SERIES)
+          .map((b) => {
+            const perTanggal = new Map<string, number>();
+            stokHarian.tanggal.forEach((t, i) => perTanggal.set(t, b.stok[i]));
+            const nama = b.nama || b.sku;
+            return {
+              label: nama.length > 45 ? `${nama.substring(0, 45)}…` : nama,
+              data: xaxis.map((t) => (perTanggal.has(t) ? (perTanggal.get(t) as number) : null)),
+            };
+          })
+      : chartDatasets;
+    const datasets = sourceSets.map((ds, idx) => {
       const color = CHART_COLORS[idx % CHART_COLORS.length];
       return {
         label: ds.label,
@@ -857,9 +926,29 @@ export default function GrafikPenjualanTab() {
         fill: false,
         borderColor: color,
         backgroundColor: color,
-        tension: 0.1,
+        tension: stokMode ? 0 : 0.1,
+        spanGaps: true,
       };
     });
+
+    // Marker pembelian (garis vertikal hijau + qty masuk) — tampil di mode penjualan maupun stok.
+    const beliPerTanggal = new Map<string, { qty: number; barang: Set<number> }>();
+    stokHarian.data.forEach((b) => {
+      b.pembelian.forEach((p) => {
+        const cur = beliPerTanggal.get(p.tanggal) || { qty: 0, barang: new Set<number>() };
+        cur.qty += p.qty;
+        cur.barang.add(b.id_barang);
+        beliPerTanggal.set(p.tanggal, cur);
+      });
+    });
+    const beliMarkers = Array.from(beliPerTanggal.entries())
+      .map(([tanggal, v]) => ({
+        idx: xaxis.indexOf(tanggal),
+        label: `Beli +${v.qty.toLocaleString('id-ID')}${v.barang.size > 1 ? ` (${v.barang.size} brg)` : ''}`,
+      }))
+      .filter((m) => m.idx >= 0)
+      .sort((a, b) => a.idx - b.idx);
+    const showMarkerLabels = beliMarkers.length <= 25;
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -882,9 +971,42 @@ export default function GrafikPenjualanTab() {
             labels: ${JSON.stringify(xaxis)},
             datasets: ${JSON.stringify(datasets)}
           };
+          const beliMarkers = ${JSON.stringify(beliMarkers)};
+          const showMarkerLabels = ${showMarkerLabels ? 'true' : 'false'};
+          // Garis vertikal hijau di tanggal pembelian + label jumlah yang masuk (label digeser bertingkat agar tak menumpuk)
+          const beliPlugin = {
+            id: 'beliMarker',
+            afterDatasetsDraw: function(chart) {
+              try {
+                var c = chart.ctx, area = chart.chartArea, xs = chart.scales.x;
+                beliMarkers.forEach(function(m, k) {
+                  var px = xs.getPixelForValue(m.idx);
+                  c.save();
+                  c.strokeStyle = '#16a34a';
+                  c.lineWidth = 1.5;
+                  c.setLineDash([5, 4]);
+                  c.beginPath();
+                  c.moveTo(px, area.top);
+                  c.lineTo(px, area.bottom);
+                  c.stroke();
+                  c.setLineDash([]);
+                  if (showMarkerLabels) {
+                    c.fillStyle = '#15803d';
+                    c.font = 'bold 10px sans-serif';
+                    var w = c.measureText(m.label).width;
+                    var rightEdge = px + 3 + w > area.right;
+                    c.textAlign = rightEdge ? 'right' : 'left';
+                    c.fillText(m.label, rightEdge ? px - 3 : px + 3, area.top + 11 + (k % 3) * 12);
+                  }
+                  c.restore();
+                });
+              } catch (e) {}
+            }
+          };
           new Chart(ctx, {
             type: 'line',
             data: data,
+            plugins: [beliPlugin],
             options: {
               responsive: true,
               maintainAspectRatio: false,
@@ -1035,33 +1157,60 @@ export default function GrafikPenjualanTab() {
           ))}
         </ScrollView>
 
-        {currentEcommerce === 0 && (
+        {(currentEcommerce === 0 || canShowStok) && (
           <View style={styles.perStoreBar}>
-            <Text style={styles.perStoreHint}>
-              {showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko'}
+            <Text style={[styles.perStoreHint, { flex: 1, marginRight: 8 }]} numberOfLines={2}>
+              {stokMode
+                ? 'Stok akhir tiap hari (gudang utama, semua toko)'
+                : currentEcommerce === 0
+                  ? (showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko')
+                  : 'Marker hijau = pembelian'}
             </Text>
-            <TouchableOpacity
-              style={[
-                styles.perStoreToggleBtn,
-                showPerStore && styles.perStoreToggleBtnActive,
-              ]}
-              activeOpacity={0.75}
-              onPress={() => setShowPerStore((prev) => !prev)}
-            >
-              <Ionicons
-                name={showPerStore ? 'checkmark-circle' : 'storefront-outline'}
-                size={15}
-                color={showPerStore ? '#ffffff' : '#2563eb'}
-              />
-              <Text
+            {canShowStok && (
+              <TouchableOpacity
                 style={[
-                  styles.perStoreToggleText,
-                  showPerStore && styles.perStoreToggleTextActive,
+                  styles.perStoreToggleBtn,
+                  styles.stokToggleBtn,
+                  stokMode && styles.stokToggleBtnActive,
+                  { marginRight: currentEcommerce === 0 && !stokMode ? 6 : 0 },
                 ]}
+                activeOpacity={0.75}
+                onPress={() => setShowStok((prev) => !prev)}
               >
-                Tampilkan per Toko
-              </Text>
-            </TouchableOpacity>
+                <Ionicons
+                  name={stokMode ? 'checkmark-circle' : 'cube-outline'}
+                  size={15}
+                  color={stokMode ? '#ffffff' : '#059669'}
+                />
+                <Text style={[styles.perStoreToggleText, styles.stokToggleText, stokMode && styles.perStoreToggleTextActive]}>
+                  Stok
+                </Text>
+              </TouchableOpacity>
+            )}
+            {currentEcommerce === 0 && !stokMode && (
+              <TouchableOpacity
+                style={[
+                  styles.perStoreToggleBtn,
+                  showPerStore && styles.perStoreToggleBtnActive,
+                ]}
+                activeOpacity={0.75}
+                onPress={() => setShowPerStore((prev) => !prev)}
+              >
+                <Ionicons
+                  name={showPerStore ? 'checkmark-circle' : 'storefront-outline'}
+                  size={15}
+                  color={showPerStore ? '#ffffff' : '#2563eb'}
+                />
+                <Text
+                  style={[
+                    styles.perStoreToggleText,
+                    showPerStore && styles.perStoreToggleTextActive,
+                  ]}
+                >
+                  Per Toko
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         )}
       </View>
@@ -1069,7 +1218,7 @@ export default function GrafikPenjualanTab() {
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
         {/* Chart View */}
         <View style={[styles.chartContainer, { height: chartHeight }]}>
-          {isLoading && (
+          {(stokMode ? stokLoading : isLoading) && (
             <View style={styles.loaderOverlay}>
               <ActivityIndicator size="large" color="#3b82f6" />
             </View>
@@ -1096,7 +1245,17 @@ export default function GrafikPenjualanTab() {
           />
         </View>
 
-        {isChartTrimmed && (
+        {stokError && canShowStok ? (
+          <Text style={[styles.chartTrimNote, { color: '#b45309', backgroundColor: '#fffbeb' }]}>
+            {stokMode ? 'Grafik stok tidak bisa ditampilkan' : 'Marker pembelian tidak tersedia'}: {stokError}
+          </Text>
+        ) : null}
+        {stokMode && stokHarian.data.length > MAX_CHART_SERIES && (
+          <Text style={styles.chartTrimNote}>
+            Grafik stok menampilkan {MAX_CHART_SERIES} barang dengan stok terbanyak dari {stokHarian.data.length}.
+          </Text>
+        )}
+        {!stokMode && isChartTrimmed && (
           <Text style={styles.chartTrimNote}>
             Grafik menampilkan {MAX_CHART_SERIES} teratas dari {activeDatasets.length} (berdasarkan total qty). Daftar lengkap ada di bawah.
           </Text>
@@ -2005,6 +2164,9 @@ const styles = StyleSheet.create({
   perStoreToggleBtnActive: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
   perStoreToggleText: { fontSize: 12, fontWeight: '600', color: '#2563eb' },
   perStoreToggleTextActive: { color: '#ffffff' },
+  stokToggleBtn: { borderColor: '#059669' },
+  stokToggleBtnActive: { backgroundColor: '#059669', borderColor: '#059669' },
+  stokToggleText: { color: '#059669' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   chartTrimNote: { fontSize: 11, color: '#1d4ed8', backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6 },
   subTabWrapper: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 },
