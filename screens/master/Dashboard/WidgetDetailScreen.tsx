@@ -259,6 +259,23 @@ export default function WidgetDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [syncPrice, setSyncPrice] = useState<boolean | null>(null);
   const batasMargin = Number(config?.batas ?? 20);
+  // Resi Dicetak: hari yang dilihat (0 = hari ini, 1 = kemarin, 2 = 2 hari lalu)
+  const isCetak = widgetId === 'resi_dicetak_hari_ini';
+  const [hari, setHari] = useState(0);
+  const [tanggal, setTanggal] = useState<string | null>(null);
+
+  const pilihHari = (h: number) => {
+    if (h === hari) return;
+    // Kosongkan data hari sebelumnya supaya tidak sempat tampil di hari yang baru dipilih
+    invalidate();
+    setRows([]);
+    setOrders({});
+    setTotal(0);
+    setTruncated(false);
+    setTanggal(null);
+    setLoading(true);
+    setHari(h);
+  };
 
   // Setting Sync Price: Harga Jual Online hanya boleh diubah bila menyala (sama dengan Master Barang)
   useEffect(() => {
@@ -281,8 +298,9 @@ export default function WidgetDetailScreen() {
     const id = begin();
     setError(null);
     try {
-      const detail = await fetchWidgetDetail(widgetId, bucket, config || {});
+      const detail = await fetchWidgetDetail(widgetId, bucket, config || {}, isCetak ? hari : 0);
       if (!isCurrent(id)) return;
+      setTanggal(detail.tanggal || null);
       setRows(detail.rows);
       setTotal(detail.total);
       setTruncated(detail.truncated);
@@ -308,7 +326,7 @@ export default function WidgetDetailScreen() {
         setRefreshing(false);
       }
     }
-  }, [widgetId, bucket, config, begin, isCurrent]);
+  }, [widgetId, bucket, config, hari, isCetak, begin, isCurrent]);
 
   useEffect(() => {
     load();
@@ -355,8 +373,8 @@ export default function WidgetDetailScreen() {
   };
 
   const subtitle = useMemo(
-    () => `${bucket === 'all' ? 'Semua tanggal' : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
-    [bucket, bucketLabel, loading, total]
+    () => `${isCetak ? `${bucket === 'all' ? 'Semua marketplace' : bucketLabel}${tanggal ? ` · dicetak ${tanggal}` : ''}` : bucket === 'all' ? 'Semua tanggal' : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
+    [bucket, bucketLabel, loading, total, isCetak, tanggal]
   );
 
   const renderItem = ({ item }: { item: any }) => {
@@ -396,6 +414,16 @@ export default function WidgetDetailScreen() {
         </View>
       </View>
 
+      {isCetak && (
+        <View style={styles.hariRow}>
+          {[{ v: 0, l: 'Hari ini' }, { v: 1, l: 'Kemarin' }, { v: 2, l: '2 hari lalu' }].map((h) => (
+            <TouchableOpacity key={h.v} onPress={() => pilihHari(h.v)} style={[styles.hariChip, hari === h.v && styles.hariChipOn]}>
+              <Text style={[styles.hariText, hari === h.v && styles.hariTextOn]}>{h.l}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
       ) : error ? (
@@ -431,6 +459,11 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: '700', color: '#1F2937' },
   headerSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  hariRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  hariChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#F9FAFB' },
+  hariChipOn: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
+  hariText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
+  hariTextOn: { color: '#FFF' },
   empty: { textAlign: 'center', color: '#9CA3AF', marginTop: 24, fontSize: 13 },
   strip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 7, marginBottom: 6 },
   stripText: { fontSize: 12, fontWeight: '700' },
