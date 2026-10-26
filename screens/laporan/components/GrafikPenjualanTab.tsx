@@ -11,6 +11,7 @@ import {
   Alert,
   TextInput,
   Modal,
+  Pressable,
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +24,11 @@ import * as Sharing from 'expo-sharing';
 
 import ApiService from '../../../services/api';
 import { useAccess } from '../../../context/AccessContext';
+import { useAuth } from '../../../context/AuthContext';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
+import KartuStokModal from '../../../components/KartuStokModal';
+import NewOnlineModal from '../../../components/NewOnlineModal';
+import PreOrderBarangModal from '../../../components/PreOrderBarangModal';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
@@ -64,6 +70,7 @@ function buildVariasiMap(items?: any[]): Record<string, string> {
 
 interface ITopItem {
   key: string;
+  id?: number;
   nama: string;
   sku: string;
   qty: number;
@@ -75,6 +82,14 @@ interface SelectedBarangItem {
   id_barang?: number;
   id_bundling?: number;
   sku: string;
+}
+
+// Barang yang diketuk di ringkasan: dipakai menu pilihan (Cek Pesanan / Kartu Stok / Online / Pre Order)
+interface ItemMenuTarget {
+  id: number | null;
+  nama: string;
+  sku: string;
+  isBundling: boolean;
 }
 
 interface FilterOrderItemState {
@@ -161,6 +176,24 @@ export default function GrafikPenjualanTab() {
     max_price: null,
   });
   const [selectedOfflineRow, setSelectedOfflineRow] = useState<any | null>(null);
+
+  // Menu pilihan saat barang diketuk (sama dengan menu titik tiga di Master Barang)
+  const { user } = useAuth();
+  const { role } = useAccess();
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
+  const canMasterBarang =
+    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((user as any)?.email) ||
+    role === 'admin' ||
+    (() => {
+      const v: any = access?.master?.barang;
+      if (v === undefined || v === null || v === false || v === 0 || v === '0' || v === '') return false;
+      if (typeof v === 'string' && v.toLowerCase() === 'false') return false;
+      return !!v;
+    })();
+  const [itemMenu, setItemMenu] = useState<ItemMenuTarget | null>(null);
+  const [kartuStokTarget, setKartuStokTarget] = useState<ItemMenuTarget | null>(null);
+  const [onlineTarget, setOnlineTarget] = useState<ItemMenuTarget | null>(null);
+  const [preOrderTarget, setPreOrderTarget] = useState<ItemMenuTarget | null>(null);
 
   const webViewRef = useRef<WebView>(null);
   const { width: screenWidth } = useWindowDimensions();
@@ -635,7 +668,7 @@ export default function GrafikPenjualanTab() {
         const key = `${isBundling ? 'b' : 'e'}:${r.sku || r.nama}`;
         const cur = agg.get(key);
         if (cur) cur.qty += qty;
-        else agg.set(key, { key, nama: r.nama || r.sku || '(Tanpa nama)', sku: r.sku || '', qty, isBundling });
+        else agg.set(key, { key, id: r.id != null ? Number(r.id) : undefined, nama: r.nama || r.sku || '(Tanpa nama)', sku: r.sku || '', qty, isBundling });
       });
     };
     add([...dataEcer, ...dataOfflineEcer], false);
@@ -720,6 +753,7 @@ export default function GrafikPenjualanTab() {
 
       return {
         key: `${isBundlingItem ? 'b' : 'e'}:${item.id_barang || item.id_bundling || item.sku}-${idx}`,
+        id: (isBundlingItem ? item.id_bundling : item.id_barang) ?? null,
         nama: item.nama,
         sku: item.sku || '',
         isBundlingItem,
@@ -1122,7 +1156,7 @@ export default function GrafikPenjualanTab() {
             </TouchableOpacity>
           </View>
           <Text style={styles.subTabHint}>
-            Ketuk titik tanggal di grafik atau baris barang untuk cek daftar pesanan & harga jual
+            Ketuk titik tanggal di grafik untuk cek daftar pesanan & harga jual. Ketuk baris barang untuk pilihan Cek Pesanan, Kartu Stok, Online, dan Pre Order
           </Text>
         </View>
 
@@ -1158,19 +1192,12 @@ export default function GrafikPenjualanTab() {
                       key={item.key}
                       activeOpacity={0.75}
                       style={styles.topRow}
-                      onPress={() => {
-                        if (item.sku) {
-                          setFilterOrderItem({
-                            sku: item.sku,
-                            nama: item.nama,
-                            isBundling: Boolean(item.isBundlingItem),
-                          });
-                        } else {
-                          setFilterOrderItem(null);
-                        }
-                        setFilterOrderStoreId(null);
-                        setBottomSubTab('orders');
-                      }}
+                      onPress={() => setItemMenu({
+                        id: item.id ?? null,
+                        nama: item.nama,
+                        sku: item.sku || '',
+                        isBundling: Boolean(item.isBundlingItem),
+                      })}
                     >
                       <View style={styles.topRowMain}>
                         <Text style={styles.topRank}>{i + 1}</Text>
@@ -1266,19 +1293,12 @@ export default function GrafikPenjualanTab() {
                     key={t.key}
                     activeOpacity={0.75}
                     style={styles.topRow}
-                    onPress={() => {
-                      if (t.sku) {
-                        setFilterOrderItem({
-                          sku: t.sku,
-                          nama: t.nama,
-                          isBundling: Boolean(t.isBundling),
-                        });
-                      } else {
-                        setFilterOrderItem(null);
-                      }
-                      setFilterOrderStoreId(null);
-                      setBottomSubTab('orders');
-                    }}
+                    onPress={() => setItemMenu({
+                      id: t.id ?? null,
+                      nama: t.nama,
+                      sku: t.sku || '',
+                      isBundling: Boolean(t.isBundling),
+                    })}
                   >
                     <View style={styles.topRowMain}>
                       <Text style={styles.topRank}>{i + 1}</Text>
@@ -1310,7 +1330,7 @@ export default function GrafikPenjualanTab() {
                   </TouchableOpacity>
                 ))}
                 <Text style={styles.topHint}>
-                  Diurutkan dari qty terjual terbanyak. Ketuk barang untuk melihat daftar pesanan & harga jualnya.
+                  Diurutkan dari qty terjual terbanyak. Ketuk barang untuk pilihan Cek Pesanan, Kartu Stok, Online, dan Pre Order.
                 </Text>
               </View>
             )}
@@ -1870,6 +1890,89 @@ export default function GrafikPenjualanTab() {
           setOpenBundling(false);
         }}
       />
+
+      {/* Menu pilihan barang (paritas dengan Master Barang) */}
+      <Modal visible={itemMenu !== null} transparent animationType="slide" onRequestClose={() => setItemMenu(null)}>
+        <Pressable style={styles.menuOverlay} onPress={() => setItemMenu(null)}>
+          <View style={styles.menuSheet}>
+            <View style={styles.menuHandle} />
+            <View style={styles.menuHeader}>
+              <Text style={styles.menuTitle} numberOfLines={2}>{itemMenu?.isBundling ? `[Bundling] ${itemMenu?.nama}` : itemMenu?.nama}</Text>
+              {itemMenu?.sku ? <Text style={styles.menuSubtitle}>SKU: {itemMenu.sku}</Text> : null}
+            </View>
+
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                const t = itemMenu;
+                setItemMenu(null);
+                if (!t) return;
+                setFilterOrderItem(t.sku ? { sku: t.sku, nama: t.nama, isBundling: t.isBundling } : null);
+                setFilterOrderStoreId(null);
+                setBottomSubTab('orders');
+              }}
+            >
+              <Ionicons name="list-outline" size={22} color="#2563eb" />
+              <Text style={styles.menuText}>Cek Pesanan</Text>
+            </TouchableOpacity>
+
+            {canMasterBarang && itemMenu?.id != null && !itemMenu.isBundling && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => { setKartuStokTarget(itemMenu); setItemMenu(null); }}
+              >
+                <Ionicons name="receipt-outline" size={22} color="#2563eb" />
+                <Text style={styles.menuText}>Kartu Stok</Text>
+              </TouchableOpacity>
+            )}
+
+            {canMasterBarang && itemMenu?.id != null && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => { setOnlineTarget(itemMenu); setItemMenu(null); }}
+              >
+                <Ionicons name="cloud-upload-outline" size={22} color="#059669" />
+                <Text style={styles.menuText}>Online</Text>
+              </TouchableOpacity>
+            )}
+
+            {canMasterBarang && itemMenu?.id != null && !itemMenu.isBundling && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => { setPreOrderTarget(itemMenu); setItemMenu(null); }}
+              >
+                <Ionicons name="time-outline" size={22} color="#7c3aed" />
+                <Text style={styles.menuText}>Pre Order</Text>
+              </TouchableOpacity>
+            )}
+
+            <TouchableOpacity style={[styles.menuItem, styles.menuCancel]} onPress={() => setItemMenu(null)}>
+              <Text style={styles.menuCancelText}>Batal</Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
+
+      <KartuStokModal
+        visible={kartuStokTarget !== null}
+        itemId={kartuStokTarget?.id ?? null}
+        itemNama={kartuStokTarget?.nama}
+        onClose={() => setKartuStokTarget(null)}
+      />
+      <NewOnlineModal
+        visible={onlineTarget !== null}
+        productId={onlineTarget?.id ?? null}
+        from={onlineTarget?.isBundling ? 'bundling' : 'masterbarang'}
+        onClose={() => setOnlineTarget(null)}
+      />
+      <PreOrderBarangModal
+        visible={preOrderTarget !== null}
+        itemId={preOrderTarget?.id ?? null}
+        itemNama={preOrderTarget?.nama}
+        onClose={() => setPreOrderTarget(null)}
+        onOpenPreOrder={canOpenPreOrder ? (poId) => { setPreOrderTarget(null); openPreOrder(poId); } : undefined}
+        onOpenPreOrderMenu={canOpenPreOrder ? () => { setPreOrderTarget(null); openPreOrder(); } : undefined}
+      />
     </View>
   );
 }
@@ -1939,6 +2042,16 @@ const styles = StyleSheet.create({
   topQty: { fontSize: 14, fontWeight: 'bold', color: '#111827', marginLeft: 8 },
   topBarTrack: { height: 6, borderRadius: 3, backgroundColor: '#e5e7eb', marginTop: 4, marginLeft: 22 + 48 },
   topBarFill: { height: 6, borderRadius: 3, backgroundColor: '#2563eb' },
+  menuOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  menuSheet: { backgroundColor: 'white', borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingBottom: 28 },
+  menuHandle: { width: 36, height: 4, backgroundColor: '#d1d5db', borderRadius: 2, alignSelf: 'center', marginTop: 10, marginBottom: 4 },
+  menuHeader: { padding: 16, borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
+  menuTitle: { fontSize: 16, fontWeight: '600', color: '#111827' },
+  menuSubtitle: { fontSize: 12, color: '#6B7280', marginTop: 4 },
+  menuItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, paddingHorizontal: 20, gap: 12 },
+  menuText: { fontSize: 16, color: '#111827' },
+  menuCancel: { borderTopWidth: 1, borderTopColor: '#e5e7eb', marginTop: 8 },
+  menuCancelText: { fontSize: 16, color: '#dc2626', fontWeight: '600', textAlign: 'center', flex: 1 },
   topHint: { fontSize: 11, color: '#6b7280', marginTop: 8 },
   emptySummaryCard: { backgroundColor: '#ffffff', margin: 12, padding: 24, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center', gap: 6 },
   emptySummaryText: { fontSize: 13, color: '#6b7280', textAlign: 'center' },
