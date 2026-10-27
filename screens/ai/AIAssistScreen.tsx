@@ -1015,7 +1015,7 @@ function AIAssistChat(): React.JSX.Element {
               </View>
             </View>
             <Text style={styles.navSubtitleText} numberOfLines={1}>
-              Gemini 2.5 Flash • Mutasi Bank & Kasir ERP
+              Qwen3-VL • Mutasi Bank & Kasir ERP
             </Text>
           </View>
         </View>
