@@ -15,6 +15,7 @@ import { TabView, SceneMap, TabBar } from 'react-native-tab-view';
 import BindingTab from './online/BindingTab';
 import UploadTab from './online/UploadTab';
 import EditTab from './online/EditTab';
+import LogSinkronTab from './online/LogSinkronTab';
 
 const initialLayout = { width: Dimensions.get('window').width };
 
@@ -31,6 +32,7 @@ export default function NewOnlineModal({ visible, productId, onClose, from = 'ma
     { key: 'binding', title: 'Binding' },
     { key: 'upload', title: 'Upload' },
     { key: 'edit', title: 'Edit' },
+    { key: 'log', title: 'Log Sinkron' },
   ]);
 
   // Reset to binding tab when modal opens
@@ -44,6 +46,7 @@ export default function NewOnlineModal({ visible, productId, onClose, from = 'ma
     binding: () => <BindingTab productId={productId} from={from} />,
     upload: () => <UploadTab productId={productId} from={from} />,
     edit: () => <EditTab productId={productId} from={from} />,
+    log: () => <LogSinkronTab productId={productId} from={from} />,
   });
 
   const renderTabBar = (props: any) => (

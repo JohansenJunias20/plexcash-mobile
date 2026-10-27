@@ -140,7 +140,11 @@ export default function GrafikPenjualanTab() {
   const [endDate, setEndDate] = useState(moment().toDate());
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [showEndPicker, setShowEndPicker] = useState(false);
-  
+  // Periode sebelum user memilih rentang lewat tahan-geser di grafik (untuk tombol "Kembali ke periode awal")
+  const [rangeOrigin, setRangeOrigin] = useState<{ start: Date; end: Date } | null>(null);
+  // true selama user menahan & menggeser di grafik: ScrollView luar dikunci agar gestur tidak ikut menggulung layar
+  const [chartSelecting, setChartSelecting] = useState(false);
+
   const [selectedBarangs, setSelectedBarangs] = useState<SelectedBarangItem[]>([]);
   const [ecommerceList, setEcommerceList] = useState<{ id: number; name: string }[]>([]);
   const [currentEcommerce, setCurrentEcommerce] = useState<number>(0);
@@ -843,14 +847,38 @@ export default function GrafikPenjualanTab() {
     ? 'Semua toko + offline'
     : (ecommerceList.find((e) => e.id === currentEcommerce)?.name || `Toko #${currentEcommerce}`);
 
+  // Ganti tanggal manual lewat kalender = periode dasar baru, jadi "periode awal" lama tidak relevan lagi
   const onStartChange = (event: any, selectedDate?: Date) => {
     setShowStartPicker(false);
-    if (selectedDate) setStartDate(selectedDate);
+    if (selectedDate) {
+      setStartDate(selectedDate);
+      setRangeOrigin(null);
+    }
   };
 
   const onEndChange = (event: any, selectedDate?: Date) => {
     setShowEndPicker(false);
-    if (selectedDate) setEndDate(selectedDate);
+    if (selectedDate) {
+      setEndDate(selectedDate);
+      setRangeOrigin(null);
+    }
+  };
+
+  // Hasil tahan-geser di grafik: ganti periode ke rentang terpilih, simpan periode sebelumnya (hanya yang pertama)
+  const handleChartRangeSelect = (startStr: string, endStr: string) => {
+    const s = moment(startStr, 'YYYY-MM-DD', true);
+    const e = moment(endStr, 'YYYY-MM-DD', true);
+    if (!s.isValid() || !e.isValid() || !s.isBefore(e, 'day')) return;
+    setRangeOrigin((prev) => prev ?? { start: startDate, end: endDate });
+    setStartDate(s.toDate());
+    setEndDate(e.toDate());
+  };
+
+  const handleBackToOriginRange = () => {
+    if (!rangeOrigin) return;
+    setStartDate(rangeOrigin.start);
+    setEndDate(rangeOrigin.end);
+    setRangeOrigin(null);
   };
 
   const handleRemoveSelectedItem = (idxToRemove: number) => {
@@ -959,6 +987,7 @@ export default function GrafikPenjualanTab() {
         <style>
           body { margin: 0; padding: 10px; background-color: #fff; font-family: sans-serif; }
           #chartContainer { position: relative; height: 95vh; width: 100vw; }
+          #myChart { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
         </style>
       </head>
       <body>
@@ -1003,15 +1032,57 @@ export default function GrafikPenjualanTab() {
               } catch (e) {}
             }
           };
-          new Chart(ctx, {
+          // Pilih rentang tanggal: tahan (~0,4 dtk) lalu geser di grafik, lepas untuk menerapkan
+          var sel = null; // { a: indeks awal tahan, b: indeks posisi jari sekarang }
+          var suppressClickUntil = 0;
+          var BULAN = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+          function fmtTgl(s) {
+            var p = String(s).split('-');
+            return parseInt(p[2], 10) + ' ' + BULAN[parseInt(p[1], 10) - 1];
+          }
+          function postRN(obj) {
+            if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(obj));
+          }
+          const rangePlugin = {
+            id: 'rangeSelect',
+            beforeDatasetsDraw: function(chart) {
+              try {
+                if (!sel) return;
+                var c = chart.ctx, area = chart.chartArea, xs = chart.scales.x;
+                var lo = Math.min(sel.a, sel.b), hi = Math.max(sel.a, sel.b);
+                var x1 = xs.getPixelForValue(lo), x2 = xs.getPixelForValue(hi);
+                c.save();
+                c.fillStyle = 'rgba(59, 130, 246, 0.18)';
+                c.fillRect(x1, area.top, Math.max(2, x2 - x1), area.bottom - area.top);
+                c.strokeStyle = '#2563eb';
+                c.lineWidth = 1.5;
+                c.beginPath();
+                c.moveTo(x1, area.top); c.lineTo(x1, area.bottom);
+                c.moveTo(x2, area.top); c.lineTo(x2, area.bottom);
+                c.stroke();
+                var txt = lo === hi ? fmtTgl(data.labels[lo]) : fmtTgl(data.labels[lo]) + ' - ' + fmtTgl(data.labels[hi]) + ' (' + (hi - lo + 1) + ' hari)';
+                c.font = 'bold 11px sans-serif';
+                var w = c.measureText(txt).width + 12;
+                var bx = Math.min(Math.max((x1 + x2) / 2 - w / 2, area.left), area.right - w);
+                c.fillStyle = '#2563eb';
+                c.fillRect(bx, area.bottom - 22, w, 18);
+                c.fillStyle = '#fff';
+                c.textAlign = 'center';
+                c.fillText(txt, bx + w / 2, area.bottom - 9);
+                c.restore();
+              } catch (e) {}
+            }
+          };
+          const chartInstance = new Chart(ctx, {
             type: 'line',
             data: data,
-            plugins: [beliPlugin],
+            plugins: [beliPlugin, rangePlugin],
             options: {
               responsive: true,
               maintainAspectRatio: false,
               onClick: function(evt, elements, chart) {
                 try {
+                  if (Date.now() < suppressClickUntil) return;
                   var pts = chart.getElementsAtEventForMode(evt, 'nearest', { intersect: false }, true);
                   if (pts && pts.length > 0) {
                     var idx = pts[0].index;
@@ -1031,6 +1102,62 @@ export default function GrafikPenjualanTab() {
               }
             }
           });
+
+          (function() {
+            var canvas = document.getElementById('myChart');
+            var holdTimer = null, active = false, sx = 0, sy = 0, lastX = 0;
+            var n = data.labels.length;
+            function idxAt(clientX) {
+              var rect = canvas.getBoundingClientRect();
+              var v = Math.round(chartInstance.scales.x.getValueForPixel(clientX - rect.left));
+              if (isNaN(v)) v = 0;
+              return Math.max(0, Math.min(n - 1, v));
+            }
+            function cancelHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; } }
+            function finish(apply) {
+              cancelHold();
+              if (!active) return;
+              active = false;
+              suppressClickUntil = Date.now() + 600;
+              var s = sel;
+              sel = null;
+              chartInstance.draw();
+              postRN({ type: 'rangeSelecting', active: false });
+              if (apply && s && s.a !== s.b) {
+                postRN({ type: 'selectRange', start: data.labels[Math.min(s.a, s.b)], end: data.labels[Math.max(s.a, s.b)] });
+              }
+            }
+            canvas.addEventListener('touchstart', function(e) {
+              if (e.touches.length !== 1) { finish(false); return; }
+              var t = e.touches[0];
+              sx = t.clientX; sy = t.clientY; lastX = t.clientX;
+              cancelHold();
+              holdTimer = setTimeout(function() {
+                holdTimer = null;
+                active = true;
+                var i = idxAt(sx);
+                sel = { a: i, b: idxAt(lastX) };
+                postRN({ type: 'rangeSelecting', active: true });
+                chartInstance.draw();
+              }, 400);
+            }, { passive: true });
+            canvas.addEventListener('touchmove', function(e) {
+              var t = e.touches[0];
+              if (!t) return;
+              lastX = t.clientX;
+              if (!active) {
+                // Bergeser sebelum tahan cukup lama = bukan memilih rentang (biarkan perilaku normal)
+                if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) cancelHold();
+                return;
+              }
+              if (e.cancelable) e.preventDefault();
+              sel.b = idxAt(t.clientX);
+              chartInstance.draw();
+            }, { passive: false });
+            canvas.addEventListener('touchend', function() { finish(true); }, { passive: true });
+            canvas.addEventListener('touchcancel', function() { finish(false); }, { passive: true });
+            canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+          })();
         </script>
       </body>
       </html>
@@ -1056,6 +1183,15 @@ export default function GrafikPenjualanTab() {
             <Text style={styles.dateText}>{moment(endDate).format('DD MMM YYYY')}</Text>
           </TouchableOpacity>
         </View>
+
+        {rangeOrigin && (
+          <TouchableOpacity style={styles.backRangeBtn} activeOpacity={0.8} onPress={handleBackToOriginRange}>
+            <Ionicons name="arrow-undo-outline" size={16} color="#1d4ed8" />
+            <Text style={styles.backRangeText} numberOfLines={1}>
+              Kembali ke periode awal ({moment(rangeOrigin.start).format('DD MMM')} - {moment(rangeOrigin.end).format('DD MMM YYYY')})
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {showStartPicker && (
           <DateTimePicker value={startDate} mode="date" display="default" onChange={onStartChange} />
@@ -1215,7 +1351,7 @@ export default function GrafikPenjualanTab() {
         )}
       </View>
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 28 }} scrollEnabled={!chartSelecting}>
         {/* Chart View */}
         <View style={[styles.chartContainer, { height: chartHeight }]}>
           {(stokMode ? stokLoading : isLoading) && (
@@ -1231,12 +1367,17 @@ export default function GrafikPenjualanTab() {
             scalesPageToFit={true}
             scrollEnabled={false}
             nestedScrollEnabled
+            onLoadStart={() => setChartSelecting(false)}
             onMessage={(event) => {
               try {
                 const msg = JSON.parse(event.nativeEvent.data || '{}');
                 if (msg.type === 'selectDate' && msg.date) {
                   setFilterOrderDate(String(msg.date));
                   setBottomSubTab('orders');
+                } else if (msg.type === 'rangeSelecting') {
+                  setChartSelecting(!!msg.active);
+                } else if (msg.type === 'selectRange' && msg.start && msg.end) {
+                  handleChartRangeSelect(String(msg.start), String(msg.end));
                 }
               } catch {
                 // ignore malformed message
@@ -1244,6 +1385,8 @@ export default function GrafikPenjualanTab() {
             }}
           />
         </View>
+
+        <Text style={styles.chartHint}>Tahan lalu geser di grafik untuk memilih rentang tanggal · ketuk titik untuk melihat pesanan hari itu</Text>
 
         {stokError && canShowStok ? (
           <Text style={[styles.chartTrimNote, { color: '#b45309', backgroundColor: '#fffbeb' }]}>
@@ -2168,6 +2311,9 @@ const styles = StyleSheet.create({
   stokToggleBtnActive: { backgroundColor: '#059669', borderColor: '#059669' },
   stokToggleText: { color: '#059669' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
+  chartHint: { fontSize: 11, color: '#6b7280', textAlign: 'center', paddingHorizontal: 12, paddingVertical: 4 },
+  backRangeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginBottom: 12 },
+  backRangeText: { fontSize: 12, fontWeight: '600', color: '#1d4ed8', flexShrink: 1 },
   chartTrimNote: { fontSize: 11, color: '#1d4ed8', backgroundColor: '#eff6ff', paddingHorizontal: 12, paddingVertical: 6 },
   subTabWrapper: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 2 },
   subTabContainer: { flexDirection: 'row', backgroundColor: '#e5e7eb', borderRadius: 10, padding: 3 },
