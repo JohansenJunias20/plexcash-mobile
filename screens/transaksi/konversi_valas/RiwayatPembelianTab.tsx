@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import ValasHistoryView from './ValasHistoryView';
 import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
+import EditPembelianValasModal from './EditPembelianValasModal';
 import {
   KeyValue,
   PembelianHistory,
@@ -24,9 +25,10 @@ interface Props {
   onChanged: () => void;
 }
 
-// Tab "Riwayat Pembelian": GET /get/valas_pembelian/:start/:end, hapus via DELETE /valas/pembelian/:id
+// Tab "Riwayat Pembelian": GET /get/valas_pembelian/:start/:end, ubah via PUT dan hapus via DELETE /valas/pembelian/:id
 export default function RiwayatPembelianTab({ isGDriveConnected, refreshKey, onChanged }: Props) {
   const [lampiran, setLampiran] = useState<LampiranTarget | null>(null);
+  const [editItem, setEditItem] = useState<PembelianHistory | null>(null);
   const { range, data, loading, error, applyRange, reload } = useValasHistory<PembelianHistory>('valas_pembelian');
   const deletingRef = useRef(false);
   const firstRender = useRef(true);
@@ -95,6 +97,9 @@ export default function RiwayatPembelianTab({ isGDriveConnected, refreshKey, onC
               >
                 <Ionicons name="attach" size={22} color="#3b82f6" />
               </TouchableOpacity>
+              <TouchableOpacity onPress={() => setEditItem(item)} hitSlop={8}>
+                <Ionicons name="create-outline" size={20} color="#f59e0b" />
+              </TouchableOpacity>
               <TouchableOpacity onPress={() => confirmDelete(item.id)} hitSlop={8}>
                 <Ionicons name="trash-outline" size={20} color="#ef4444" />
               </TouchableOpacity>
@@ -113,6 +118,7 @@ export default function RiwayatPembelianTab({ isGDriveConnected, refreshKey, onC
       )}
     />
     <LampiranValasModal target={lampiran} isGDriveConnected={isGDriveConnected} onClose={() => setLampiran(null)} />
+    <EditPembelianValasModal item={editItem} onClose={() => setEditItem(null)} onSaved={onChanged} />
     </>
   );
 }

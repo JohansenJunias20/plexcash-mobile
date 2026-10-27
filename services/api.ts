@@ -993,6 +993,16 @@ class ApiService {
   }
 
   /**
+   * Generic PUT request
+   */
+  static async put(endpoint: string, body: any): Promise<any> {
+    return this.authenticatedRequest(endpoint, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  }
+
+  /**
    * Generic DELETE request
    */
   static async delete(endpoint: string, body: any): Promise<any> {
