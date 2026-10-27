@@ -9,6 +9,8 @@ import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning
 import moment from 'moment';
 import PesananV2FilterModal from '../../components/PesananV2FilterModal';
 import PesananV2OrderCard from '../../components/PesananV2OrderCard';
+import PesananV2WebOrderCard from '../../components/PesananV2WebOrderCard';
+import { useOrientation } from '../../hooks/useOrientation';
 import ProgressModal from '../../components/ProgressModal';
 import UnpaidTemplateModal from '../../components/ecommerce/UnpaidTemplateModal';
 import CancelReasonModal from '../../components/CancelReasonModal';
@@ -94,6 +96,8 @@ function deduplicateOrders(list: any[]) {
 export default function PesananV2Screen() {
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
+  const orientation = useOrientation();
+  const isTabletLandscape = orientation.isTablet && orientation.isLandscape;
 
   // Core state
   const [orders, setOrders] = useState<any[]>([]);
@@ -1472,7 +1476,22 @@ export default function PesananV2Screen() {
       </View>
 
       {/* Filter & Search Bar */}
-      <View style={styles.filterBar}>
+      <View style={[styles.filterBar, isTabletLandscape && styles.filterBarLandscape]}>
+          {isTabletLandscape && (
+              <View style={styles.searchTypePillsContainer}>
+                  {(["order_id", "no_resi", "buyer_username", "sku"]).map((t) => (
+                      <TouchableOpacity
+                          key={t}
+                          style={[styles.searchTypePill, searchType === t && styles.searchTypePillActive]}
+                          onPress={() => setSearchType(t as any)}
+                      >
+                          <Text style={[styles.searchTypePillText, searchType === t && styles.searchTypePillTextActive]}>
+                              {t === "order_id" ? "Order ID" : t === "no_resi" ? "No Resi" : t === "buyer_username" ? "Username" : "SKU"}
+                          </Text>
+                      </TouchableOpacity>
+                  ))}
+              </View>
+          )}
           <View style={styles.searchContainer}>
               <Ionicons name="search" size={18} color="#9CA3AF" style={{ marginLeft: 8 }} />
               <TextInput
@@ -1483,7 +1502,8 @@ export default function PesananV2Screen() {
                   onSubmitEditing={handleSearchSubmit}
               />
           </View>
-          <TouchableOpacity style={styles.filterButton} onPress={() => setFilterOpen(true)}>
+          <TouchableOpacity style={isTabletLandscape ? styles.filterButtonTablet : styles.filterButton} onPress={() => setFilterOpen(true)}>
+              {isTabletLandscape && <Text style={styles.filterButtonTextTablet}>Filter & Toko</Text>}
               <Ionicons name="filter" size={18} color="#4B5563" />
               {skuFilter.length > 0 && (
                   <View style={styles.filterBadge}><Text style={styles.filterBadgeText}>{skuFilter.length}</Text></View>
@@ -1581,25 +1601,25 @@ export default function PesananV2Screen() {
           <FlatList
               data={orders}
               keyExtractor={(it) => `${it.id_online}-${it.ecommerce_id}`}
-              contentContainerStyle={styles.listContent}
-              renderItem={({ item }) => (
-                  <PesananV2OrderCard
-                      order={item}
-                      isSelected={selectedOrders.has(item.id_online)}
-                      onToggleSelect={() => toggleSelection(item.id_online)}
-                      isUnpaidTab={currentTab === 'BELUM DIBAYAR'}
-                      isPesananBaruTab={currentTab === 'PESANAN BARU'}
-                      isReminded={remindedOrderIds.has(item.id_online || item.order_sn || item.booking_sn)}
-                      onOpenTemplateSetting={() => setTemplateModalVisible(true)}
-                      onReminderSuccess={(sn) => {
+              contentContainerStyle={[styles.listContent, isTabletLandscape && styles.listContentLandscape]}
+              renderItem={({ item }) => {
+                  const cardProps = {
+                      order: item,
+                      isSelected: selectedOrders.has(item.id_online),
+                      onToggleSelect: () => toggleSelection(item.id_online),
+                      isUnpaidTab: currentTab === 'BELUM DIBAYAR',
+                      isPesananBaruTab: currentTab === 'PESANAN BARU',
+                      isReminded: remindedOrderIds.has(item.id_online || item.order_sn || item.booking_sn),
+                      onOpenTemplateSetting: () => setTemplateModalVisible(true),
+                      onReminderSuccess: (sn: string) => {
                         setRemindedOrderIds((prev) => new Set(prev).add(sn));
-                      }}
-                      onAcceptOrder={handleAcceptSingleOrder}
-                      isAccepting={acceptingOrderId === item.id_online}
-                      scheduledInfo={scheduledOrdersMap[item.id_online]}
-                      onCancelSchedule={handleCancelSchedule}
-                      onRejectOrder={rejectSingleOrder}
-                      onPress={() => {
+                      },
+                      onAcceptOrder: handleAcceptSingleOrder,
+                      isAccepting: acceptingOrderId === item.id_online,
+                      scheduledInfo: scheduledOrdersMap[item.id_online],
+                      onCancelSchedule: handleCancelSchedule,
+                      onRejectOrder: rejectSingleOrder,
+                      onPress: () => {
                            navigation.navigate('OrderDetail', {
                               // For kilat orders: pass booking_sn so detail screen can use it
                               id: item.isBookingOrder
@@ -1644,9 +1664,14 @@ export default function PesananV2Screen() {
                                 })),
                               } : undefined,
                            });
-                      }}
-                  />
-              )}
+                      },
+                  };
+                  return isTabletLandscape ? (
+                      <PesananV2WebOrderCard {...cardProps} />
+                  ) : (
+                      <PesananV2OrderCard {...cardProps} />
+                  );
+              }}
               onEndReached={loadMore}
               onEndReachedThreshold={0.5}
               refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#D97706']} />}
@@ -1758,4 +1783,53 @@ const styles = StyleSheet.create({
   clearBtn: { marginLeft: 12 },
   listContent: { padding: 12, paddingBottom: 100 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  listContentLandscape: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 100,
+  },
+  filterBarLandscape: {
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+  },
+  searchTypePillsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginRight: 12,
+  },
+  searchTypePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  searchTypePillActive: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  searchTypePillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4B5563',
+  },
+  searchTypePillTextActive: {
+    color: '#B45309',
+  },
+  filterButtonTablet: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    height: 40,
+    borderRadius: 8,
+    backgroundColor: '#F3F4F6',
+    gap: 8,
+  },
+  filterButtonTextTablet: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#374151',
+  },
 });
