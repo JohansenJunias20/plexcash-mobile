@@ -392,7 +392,7 @@ export default function AbsensiScreen(): React.JSX.Element {
       {status && !status.gemini_configured ? (
         <View style={[styles.warnBanner, { backgroundColor: '#fee2e2' }]}>
           <Text style={[styles.warnText, { color: '#b91c1c' }]}>
-            Pencocokan wajah belum aktif: kunci Gemini belum dikonfigurasi di server.
+            Pencocokan wajah belum aktif: kredensial Qwen belum dikonfigurasi di server.
           </Text>
         </View>
       ) : null}

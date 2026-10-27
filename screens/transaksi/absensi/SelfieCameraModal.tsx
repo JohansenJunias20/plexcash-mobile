@@ -17,14 +17,18 @@ interface Props {
   title?: string;
   /** Mode FOTO (pendaftaran wajah): dipanggil dengan path file JPEG (file://...) */
   onCaptured?: (uri: string) => void;
-  /** Mode REKAM (absen): isi `steps` (2 gerakan berurutan) dan `onRecorded` */
+  /** Mode REKAM (absen versi lama): isi `steps` (2 gerakan berurutan) dan `onRecorded` */
   steps?: string[];
   onRecorded?: (r: RekamanAbsen) => void;
+  /** Mode POSE (absen sekarang): isi `pose` (teks pose acak) dan `onPosed`; satu foto diambil setelah hitung mundur */
+  pose?: string;
+  onPosed?: (uri: string) => void;
   onClose: () => void;
 }
 
 const BERSIAP_MS = 1500;
 const LANGKAH_MS = 2800;
+const POSE_HITUNG_DETIK = 5; // waktu bagi karyawan untuk mengambil pose sebelum foto diambil
 
 const toUri = (p: string) => (p.startsWith('file://') ? p : `file://${p}`);
 const tunggu = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -33,9 +37,12 @@ const tunggu = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * Kamera depan layar penuh. Hanya dari kamera langsung (tanpa galeri).
  * - Mode foto: satu jepretan (pendaftaran wajah).
  * - Mode rekam: rekaman ±6 detik tanpa suara, karyawan melakukan 2 gerakan berurutan sesuai perintah di layar.
+ * - Mode pose: hitung mundur, lalu SATU foto saat karyawan memperagakan pose acak dari server (dinilai AI Qwen yang hanya menerima gambar).
  */
-export default function SelfieCameraModal({ visible, instruction, title, onCaptured, steps, onRecorded, onClose }: Props) {
+export default function SelfieCameraModal({ visible, instruction, title, onCaptured, steps, onRecorded, pose, onPosed, onClose }: Props) {
   const modeRekam = !!(steps && steps.length && onRecorded);
+  const modePose = !modeRekam && !!(pose && onPosed);
+  const [hitung, setHitung] = useState(0);
   const insets = useScreenInsets();
   const device = useCameraDevice('front');
   const format = useCameraFormat(
@@ -84,6 +91,28 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
       console.error('takePhoto gagal:', e);
     } finally {
       setTaking(false);
+    }
+  };
+
+  const ambilPose = async () => {
+    if (!camera.current || taking || !onPosed) return;
+    setTaking(true);
+    setFase('bersiap');
+    try {
+      for (let i = POSE_HITUNG_DETIK; i > 0; i--) {
+        if (batal.current) return;
+        setHitung(i);
+        await tunggu(1000);
+      }
+      if (batal.current) return;
+      const photo = await camera.current.takePhoto({ flash: 'off', enableShutterSound: true });
+      if (batal.current) return;
+      onPosed(toUri(photo.path));
+    } catch (e) {
+      console.error('foto pose gagal:', e);
+    } finally {
+      setTaking(false);
+      setFase('siap');
     }
   };
 
@@ -148,6 +177,7 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
   };
 
   const teksPetunjuk = (() => {
+    if (modePose && fase === 'bersiap') return `${pose}\nFoto diambil dalam ${hitung} detik`;
     if (!modeRekam) return instruction;
     if (fase === 'merekam' && steps) return `Gerakan ${langkah + 1} dari ${steps.length}: ${steps[langkah]}`;
     if (fase === 'bersiap') return 'Bersiap... tatap kamera, rekaman dimulai sebentar lagi';
@@ -194,11 +224,12 @@ export default function SelfieCameraModal({ visible, instruction, title, onCaptu
           <TouchableOpacity
             style={[styles.shutter, (!device || !hasPermission || taking) && { opacity: 0.5 }]}
             disabled={!device || !hasPermission || taking}
-            onPress={modeRekam ? rekam : ambilFoto}
+            onPress={modeRekam ? rekam : modePose ? ambilPose : ambilFoto}
           >
             {taking ? <ActivityIndicator color="#f59e0b" /> : <View style={[styles.shutterInner, modeRekam && styles.shutterRec]} />}
           </TouchableOpacity>
           {modeRekam && fase === 'siap' ? <Text style={styles.bottomHint}>Tekan untuk mulai merekam (±6 detik)</Text> : null}
+          {modePose && fase === 'siap' ? <Text style={styles.bottomHint}>Tekan, lalu peragakan pose sampai foto diambil</Text> : null}
         </View>
       </View>
     </Modal>

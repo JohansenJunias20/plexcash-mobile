@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Platform, ScrollView, StyleSheet, Text, Te
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
-import SelfieCameraModal, { RekamanAbsen } from './SelfieCameraModal';
+import SelfieCameraModal from './SelfieCameraModal';
 import QrScanModal from './QrScanModal';
 import type { PesananItem } from './AbsensiAturanTab';
 import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
@@ -100,8 +100,10 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
           return;
         }
       }
-      const [ch, pos] = await Promise.all([ApiService.authenticatedRequest(`${ENDPOINT}/challenge?karyawan_id=${k.id}`), ambilPosisi()]);
+      const [ch, pos] = await Promise.all([ApiService.authenticatedRequest(`${ENDPOINT}/challenge?karyawan_id=${k.id}&mode=foto`), ambilPosisi()]);
       if (!ch?.status) throw new Error(ch?.reason || 'Gagal memulai sesi absen');
+      // Server lama (belum mendukung absen foto) mengabaikan mode=foto dan membalas tantangan video.
+      if (ch.mode !== 'foto') throw new Error('Server belum mendukung absen foto. Hubungi admin untuk memperbarui server.');
       setChallenge({ token: ch.token, text: ch.text, steps: Array.isArray(ch.steps) && ch.steps.length ? ch.steps : [ch.text] });
       setPosisi(pos);
       setQrProof(null);
@@ -138,7 +140,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     }
   };
 
-  const kirim = async (rekaman: RekamanAbsen) => {
+  const kirim = async (fotoUri: string) => {
     if (!selected || !challenge || !posisi) return;
     setCameraOpen(false);
     setSending(true);
@@ -155,9 +157,8 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       fd.append('mocked', posisi.mocked ? 'true' : 'false');
       fd.append('platform', Platform.OS);
       fd.append('device_id', await getDeviceId());
-      fd.append('durasi_ms', String(rekaman.durasiMs));
-      fd.append('video', { uri: rekaman.videoUri, name: 'absen.mp4', type: 'video/mp4' } as any);
-      if (rekaman.fotoUri) fd.append('foto', { uri: rekaman.fotoUri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
+      fd.append('modus', 'foto');
+      fd.append('foto', { uri: fotoUri, name: 'selfie.jpg', type: 'image/jpeg' } as any);
       const res = await ApiService.uploadFile(`${ENDPOINT}/absen`, fd);
       if (typeof res !== 'object' || res === null) throw new Error('Respons server tidak valid');
       if (res.code === 'PESANAN_BELUM_BERES' && res.pending) {
@@ -172,7 +173,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       setHasil({
         ok: false,
         message: putus
-          ? 'Koneksi terputus saat mengirim rekaman. Pastikan sinyal stabil (pindah ke area dengan sinyal lebih baik atau gunakan Wi-Fi), lalu coba lagi.'
+          ? 'Koneksi terputus saat mengirim foto. Pastikan sinyal stabil (pindah ke area dengan sinyal lebih baik atau gunakan Wi-Fi), lalu coba lagi.'
           : 'Gagal mengirim absen: ' + (e.message || e),
       });
     } finally {
@@ -185,7 +186,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color="#f59e0b" />
-        <Text style={styles.sendingText}>Mengunggah rekaman, memeriksa lokasi dan mencocokkan wajah...</Text>
+        <Text style={styles.sendingText}>Mengunggah foto, memeriksa lokasi dan mencocokkan wajah...</Text>
       </View>
     );
   }
@@ -242,7 +243,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
         <Ionicons name="search" size={18} color="#9ca3af" />
         <TextInput style={styles.searchInput} placeholder="Cari nama karyawan..." value={search} onChangeText={setSearch} />
       </View>
-      <Text style={styles.hint}>Pilih siapa yang diabsenkan, lalu rekam diri sendiri (2 gerakan) di lokasi kerja.</Text>
+      <Text style={styles.hint}>Pilih siapa yang diabsenkan, lalu foto diri sendiri dengan pose acak di lokasi kerja.</Text>
       {error ? (
         <View style={styles.errorBox}>
           <Text style={styles.errorText}>{error}</Text>
@@ -292,9 +293,9 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       <SelfieCameraModal
         visible={cameraOpen}
         title={selected?.nama}
-        instruction={challenge ? `Tatap kamera lalu lakukan 2 gerakan berurutan: ${challenge.text}` : undefined}
-        steps={challenge?.steps}
-        onRecorded={kirim}
+        instruction={challenge ? `Tatap kamera lalu peragakan pose ini sekaligus: ${challenge.text}` : undefined}
+        pose={challenge?.text}
+        onPosed={kirim}
         onClose={() => setCameraOpen(false)}
       />
     </View>
