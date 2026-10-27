@@ -59,7 +59,7 @@ const SUMBER_BG: Record<string, string> = {
   unknown: '#f3f4f6',
 };
 // Sama dengan pemeriksaan developer di web: kolom Response mentah hanya untuk developer
-const DEVELOPER_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const DEVELOPER_EMAILS = ['johansen.junias17@gmail.com'];
 
 const formatWaktu = (iso: string): string => {
   const d = new Date(iso);

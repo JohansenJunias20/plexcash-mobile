@@ -197,7 +197,7 @@ export default function GrafikPenjualanTab() {
   const { role } = useAccess();
   const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
   const canMasterBarang =
-    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((user as any)?.email) ||
+    ['johansen.junias17@gmail.com'].includes((user as any)?.email) ||
     role === 'admin' ||
     (() => {
       const v: any = access?.master?.barang;

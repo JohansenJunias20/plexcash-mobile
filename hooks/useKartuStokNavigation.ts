@@ -5,7 +5,7 @@ import { useAccess } from '../context/AccessContext';
 import { captureReturnTarget } from './useReturnToSource';
 
 // Sama dengan CustomDrawerContent: akun admin selalu boleh
-const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
 
 export type KartuStokRowKind = 'pembelian' | 'penjualan' | 'gabungan';
 

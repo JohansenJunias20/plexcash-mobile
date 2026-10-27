@@ -101,7 +101,7 @@ export default function PenjualanRincianScreen() {
   const { user } = useAuth();
   const { access, role } = useAccess();
   const isAdminRole =
-    ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'].includes((user as any)?.email) || role === 'admin';
+    ['johansen.junias17@gmail.com'].includes((user as any)?.email) || role === 'admin';
   const canRetur = isAdminRole || !!(access as any)?.transaksi?.penjualan?.retur;
 
   // Dibuka dari Kartu Stok: kembali ke Kartu Stok (tumpukan layar), bukan ke daftar pencarian

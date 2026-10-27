@@ -127,7 +127,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
   const [switchingDatabase, setSwitchingDatabase] = useState(false);
   const [dbSearch, setDbSearch] = useState('');
 
-  const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+  const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
   const isAdmin = ADMIN_EMAILS.includes((user as any)?.email);
   const isAdminRole = isAdmin || role === 'admin';
   const currentRoute = state.routes[state.index]?.name;

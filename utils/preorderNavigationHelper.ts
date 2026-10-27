@@ -1,6 +1,6 @@
 import moment from 'moment';
 
-const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
 
 export interface PendingPreOrderRow {
   id: number;

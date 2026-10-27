@@ -31,7 +31,7 @@ import { useAccess } from '../../context/AccessContext';
 import { widenFiltersForTargetPreOrder } from '../../utils/preorderNavigationHelper';
 
 // Sama dengan CustomDrawerContent: akun admin selalu boleh
-const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
 const truthyAccess = (val: any): boolean => {
   if (val === undefined || val === null || val === false || val === 0 || val === '0' || val === '') return false;
   if (typeof val === 'string' && val.toLowerCase() === 'false') return false;

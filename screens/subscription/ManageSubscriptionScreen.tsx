@@ -77,7 +77,7 @@ interface DatabaseRow {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const DEVELOPER_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+const DEVELOPER_EMAILS = ['johansen.junias17@gmail.com'];
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 

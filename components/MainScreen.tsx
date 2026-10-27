@@ -43,7 +43,7 @@ const MainScreen = (): React.JSX.Element => {
   const [availableMenus, setAvailableMenus] = useState<MenuItem[]>([]);
   const [selectedMenuIds, setSelectedMenuIds] = useState<Set<string>>(new Set());
 
-  const ADMIN_EMAILS = ['johansen.junias17@gmail.com', 'josoft.josoft@gmail.com'];
+  const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
   const isAdmin = ADMIN_EMAILS.includes((user as any)?.email);
   const isAdminRole = isAdmin || role === 'admin';
 
