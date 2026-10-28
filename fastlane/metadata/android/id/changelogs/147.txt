@@ -1,0 +1,1 @@
+﻿Absen foto tunggal dengan pose acak; layout kartu multi-kolom Pesanan V2 di tablet landscape; tombol kembali di Kesehatan Toko; edit pembelian valas; Log Sinkron stok di Kelola Online; grafik stok di Laporan Barang
