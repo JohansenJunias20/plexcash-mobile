@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,8 @@ import {
   Modal,
   Dimensions,
   Pressable,
-  Alert
+  Alert,
+  BackHandler
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -19,6 +20,7 @@ import { useNavigation } from '@react-navigation/native';
 import moment from 'moment';
 import ApiService from '../../services/api';
 import { useDeveloperMode } from '../../context/DeveloperModeContext';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const { width, height } = Dimensions.get('window');
 
@@ -148,6 +150,7 @@ export default function KesehatanTokoScreen() {
   const navigation = useNavigation();
   const { isDeveloperMode } = useDeveloperMode();
   const scrollViewRef = useRef<ScrollView>(null);
+  const { begin, isCurrent } = useRequestGuard();
 
   // Layout References for scrolling
   const metricsLayoutY = useRef<number>(0);
@@ -197,12 +200,14 @@ export default function KesehatanTokoScreen() {
     }
   };
 
-  // Fetch Health Data from Endpoint
+  // Fetch Health Data from Endpoint (Protected with RequestGuard against stale response)
   const fetchHealthData = async (shopId: number | 'all') => {
+    const requestId = begin();
     setLoading(true);
     try {
       let url = `/get/ecommerce/kesehatan_toko/SHOPEE?shop_id=${shopId}`;
       const res = await ApiService.get(url);
+      if (!isCurrent(requestId)) return;
       if (res.status && res.data) {
         setPenaltyPoints(res.data.penalty_points || []);
         setMetrics(res.data.performance_metrics || []);
@@ -210,12 +215,41 @@ export default function KesehatanTokoScreen() {
         Alert.alert('Gagal Memuat Data', res.reason || 'Terjadi kesalahan sistem backend.');
       }
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       console.error('[KesehatanToko] Error fetching health data:', error);
       Alert.alert('Error', 'Gagal terhubung ke server backend.');
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+      }
     }
   };
+
+  // Back Navigation Handler with modal awareness
+  const handleBack = useCallback(() => {
+    if (showShopSelector) {
+      setShowShopSelector(false);
+      return;
+    }
+    if (selectedMetricDetail !== null) {
+      setSelectedMetricDetail(null);
+      return;
+    }
+    if (navigation.canGoBack()) {
+      navigation.goBack();
+    } else {
+      (navigation as any).navigate('Main');
+    }
+  }, [showShopSelector, selectedMetricDetail, navigation]);
+
+  useEffect(() => {
+    const onBackPress = () => {
+      handleBack();
+      return true;
+    };
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => subscription.remove();
+  }, [handleBack]);
 
   useEffect(() => {
     fetchShops();
@@ -352,10 +386,20 @@ export default function KesehatanTokoScreen() {
     <SafeAreaView style={styles.safeContainer} edges={['top', 'bottom']}>
       {/* ==================== FILTER TOOLBAR / HEADER ==================== */}
       <View style={styles.headerToolbar}>
-        <View style={styles.headerTitleContainer}>
-          <Text style={styles.headerTitle}>Kesehatan Toko</Text>
-          <View style={styles.platformBadge}>
-            <Text style={styles.platformBadgeText}>Shopee</Text>
+        <View style={styles.headerLeftContainer}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={handleBack}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="arrow-back" size={24} color="#111827" />
+          </TouchableOpacity>
+          <View style={styles.headerTitleContainer}>
+            <Text style={styles.headerTitle} numberOfLines={1}>Kesehatan Toko</Text>
+            <View style={styles.platformBadge}>
+              <Text style={styles.platformBadgeText}>Shopee</Text>
+            </View>
           </View>
         </View>
         <TouchableOpacity
@@ -904,17 +948,30 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     shadowOffset: { width: 0, height: 2 }
   },
-  headerTitleContainer: {
+  headerLeftContainer: {
     flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8
+  },
+  backButton: {
+    paddingRight: 10,
+    paddingVertical: 2,
+    justifyContent: 'center',
     alignItems: 'center'
   },
+  headerTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1
+  },
   headerTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: '#111827'
   },
   platformBadge: {
-    marginLeft: 8,
+    marginLeft: 6,
     backgroundColor: '#F3F4F6',
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -932,7 +989,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 10,
     borderRadius: 8,
-    maxWidth: width * 0.45
+    maxWidth: width * 0.40
   },
   shopSelectorBtnText: {
     fontSize: 13,
