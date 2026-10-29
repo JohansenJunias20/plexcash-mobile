@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
+import { buildResiSortRanks, normalizeResiSortMethod, sortLabelsByRank } from '../../utils/resiSort';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
 import moment from 'moment';
 import PesananV2FilterModal from '../../components/PesananV2FilterModal';
@@ -1350,8 +1351,24 @@ export default function PesananV2Screen() {
 
     const ordersToProcess = selectionPool.filter(o => selectedOrders.has(o.id_online));
     setCetakLoading(true);
-    
+
     try {
+        // Setting "Urutan Label" (sama dengan Pesanan V2 web): peringkat per pesanan dihitung dari item pesanan,
+        // lalu hasil label diurutkan sesudah diambil (server mengembalikan per toko, jadi urutan payload tidak dijamin terjaga).
+        let resiRanks = new Map<string, number>();
+        try {
+            const settingsRes = await ApiService.get('/get/settings');
+            const sortMethod = normalizeResiSortMethod(
+                (Array.isArray(settingsRes?.data) ? settingsRes.data : []).find((s: any) => s.setting === 'shipping_label_sort_method')?.value
+            );
+            resiRanks = buildResiSortRanks(
+                ordersToProcess.map((o: any) => ({ id: String(o.id_online), items: o.items || [] })),
+                sortMethod
+            );
+        } catch (sortErr) {
+            console.warn('Gagal membaca pengaturan urutan label, memakai urutan pilihan:', sortErr);
+        }
+
         const payload = ordersToProcess.map(o => ({
             id_ecommerce: o.ecommerce_id,
             order_id: o.id_online,
@@ -1364,7 +1381,8 @@ export default function PesananV2Screen() {
             body: JSON.stringify(payload)
         });
 
-        const list = Array.isArray(res.data) ? res.data : [res];
+        const rawList = Array.isArray(res.data) ? res.data : [res];
+        const list = sortLabelsByRank(rawList, resiRanks);
 
         // Fetch recipe details if Shopee orders are present
         const shopeeOrders = list.filter((it: any) => !it.error && it.data && it.platform === 'SHOPEE' && it.type === 'data');
