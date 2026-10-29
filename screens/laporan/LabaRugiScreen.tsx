@@ -17,6 +17,7 @@ import moment from 'moment';
 import ApiService from '../../services/api';
 import PinGuard from '../../components/PinGuard';
 import LabaRugiGrafik from './components/LabaRugiGrafik';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const currency = (num: number) => {
   return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(num);
@@ -65,6 +66,10 @@ function LabaRugiContent() {
   const [metode, setMetode] = useState<'average' | 'fifo'>('average');
   const [includeKilat, setIncludeKilat] = useState(true);
   const [tab, setTab] = useState<'laporan' | 'grafik'>('laporan');
+  // Filter toko: kosong = semua toko. id 0 = Offline.
+  const [stores, setStores] = useState<{ id: number; nama: string }[]>([]);
+  const [selectedStoreIds, setSelectedStoreIds] = useState<number[]>([]);
+  const { begin, isCurrent } = useRequestGuard();
   const { width: screenWidth } = useWindowDimensions();
   const compact = screenWidth < 380;
 
@@ -125,6 +130,7 @@ function LabaRugiContent() {
 
   const fetchData = useCallback(async () => {
     if (tab !== 'laporan') return;
+    const requestId = begin();
     setFetching(true);
     setPendapatan([]);
     setBebanOperasional([]);
@@ -138,8 +144,9 @@ function LabaRugiContent() {
       const useFifoParam = metode === "fifo" ? 1 : 0;
       const includeKilatParam = includeKilat ? 1 : 0;
 
-      const response = await ApiService.get(`/get/laporan/labarugi?use_fifo=${useFifoParam}&start=${startStr}&end=${endStr}&use_new=1&include_kilat=${includeKilatParam}`);
+      const response = await ApiService.get(`/get/laporan/labarugi?use_fifo=${useFifoParam}&start=${startStr}&end=${endStr}&use_new=1&include_kilat=${includeKilatParam}${selectedStoreIds.length > 0 ? `&id_ecommerce=${selectedStoreIds.join(',')}` : ''}`);
 
+      if (!isCurrent(requestId)) return;
       if (response && response.status && response.data) {
         setPendapatan(response.data.pendapatan || []);
         setBebanOperasional(response.data.beban_operasional || []);
@@ -148,15 +155,33 @@ function LabaRugiContent() {
         setBiayaLainnya(response.data.biaya_lainnya || []);
       }
     } catch (error) {
+      if (!isCurrent(requestId)) return;
       console.error('Error fetching laba rugi:', error);
     } finally {
-      setFetching(false);
+      if (isCurrent(requestId)) setFetching(false);
     }
-  }, [dateStart, dateEnd, metode, includeKilat, tab]);
+  }, [dateStart, dateEnd, metode, includeKilat, tab, selectedStoreIds, begin, isCurrent]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    ApiService.get('/get/ecommerce')
+      .then((response: any) => {
+        const list: { id: number; nama: string }[] = [{ id: 0, nama: 'Offline / Toko' }];
+        if (response && response.status && Array.isArray(response.data)) {
+          response.data
+            .filter((e: any) => e.status === 'APPROVED')
+            .forEach((e: any) => list.push({ id: e.id, nama: e.name || `${e.platform} #${e.id}` }));
+        }
+        setStores(list);
+      })
+      .catch((e: any) => console.error('Error fetching toko:', e));
+  }, []);
+
+  const toggleStore = (id: number) =>
+    setSelectedStoreIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const onStartChange = (event: any, selectedDate?: Date) => {
     setShowStartPicker(false);
@@ -263,6 +288,41 @@ function LabaRugiContent() {
                 );
               })}
             </ScrollView>
+          </View>
+
+          {/* Filter Toko */}
+          <View style={styles.shortcutWrapper}>
+            <Text style={styles.shortcutTitle}>Toko:</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.shortcutList}
+            >
+              <TouchableOpacity
+                style={[styles.shortcutChip, selectedStoreIds.length === 0 && styles.shortcutChipActive]}
+                onPress={() => setSelectedStoreIds([])}
+              >
+                <Text style={[styles.shortcutText, selectedStoreIds.length === 0 && styles.shortcutTextActive]}>Semua Toko</Text>
+              </TouchableOpacity>
+              {stores.map((s) => {
+                const isActive = selectedStoreIds.includes(s.id);
+                return (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={[styles.shortcutChip, isActive && styles.shortcutChipActive]}
+                    onPress={() => toggleStore(s.id)}
+                  >
+                    <Text style={[styles.shortcutText, isActive && styles.shortcutTextActive]}>{s.nama}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            {selectedStoreIds.length > 0 && (
+              <Text style={styles.kilatHint}>
+                Hanya pendapatan, biaya pokok, biaya marketplace, retur, serta beban yang memakai akun milik toko terpilih.
+                Jurnal umum dan stok opname tidak ikut.
+              </Text>
+            )}
           </View>
 
           {/* Date Picker Row */}
