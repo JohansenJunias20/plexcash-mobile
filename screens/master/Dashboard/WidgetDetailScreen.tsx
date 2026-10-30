@@ -111,11 +111,11 @@ function KaryawanCard({ row }: { row: any }) {
   );
 }
 
-function ChatCard({ row }: { row: any }) {
+function ChatCard({ row, onPress }: { row: any; onPress?: () => void }) {
   const jam = row.menunggu_jam;
   const color = (jam || 0) >= 24 ? '#DC2626' : '#D97706';
   return (
-    <View style={styles.returCard}>
+    <TouchableOpacity activeOpacity={0.8} onPress={onPress} style={styles.returCard}>
       <View style={styles.returHead}>
         <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.buyer_name}</Text>
         <Text style={[styles.marginBadge, { color, backgroundColor: color + '18' }]}>
@@ -125,7 +125,8 @@ function ChatCard({ row }: { row: any }) {
       <Text style={styles.returLine}>{row.shop_name || '-'} · {row.platform}</Text>
       <Text style={[styles.returLine, { color: '#111827' }]} numberOfLines={3}>{row.chat || '-'}</Text>
       <Text style={styles.returLine}>Belum dibaca: {row.unread_count} · {fmt(row.waktu)}</Text>
-    </View>
+      <Text style={styles.linkHint}>Ketuk untuk buka chat ›</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -375,6 +376,17 @@ export default function WidgetDetailScreen() {
     });
   };
 
+  const openChat = (item: any) => {
+    navigation.navigate('EcommerceChatDetail', {
+      msgId: item.msg_id,
+      idEcommerce: item.id_ecommerce,
+      // buyer ikut dikirim backend; cadangan untuk respons lama yang hanya punya nama
+      buyer: item.buyer || { id: '', name: item.buyer_name, avatar: '' },
+      platform: item.platform,
+      shopName: item.shop_name || undefined,
+    });
+  };
+
   const subtitle = useMemo(
     () => `${isCetak ? `${bucket === 'all' ? 'Semua marketplace' : bucketLabel}${tanggal ? ` · dicetak ${tanggal}` : ''}` : bucket === 'all' ? 'Semua tanggal' : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
     [bucket, bucketLabel, loading, total, isCetak, tanggal]
@@ -383,7 +395,7 @@ export default function WidgetDetailScreen() {
   const renderItem = ({ item }: { item: any }) => {
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
-    if (kind === 'chat') return <ChatCard row={item} />;
+    if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;
     if (kind === 'saldo') return <SaldoCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
