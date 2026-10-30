@@ -1,0 +1,1 @@
+﻿Mutasi Akun: cari keterangan & filter jenis transaksi; Dashboard: widget Pembatalan & ketuk kartu Chat Belum Dibalas; Chat: chip template di atas keyboard (ketuk kirim, tahan edit); Pesanan V2: cetak resi mengikuti Urutan Label SKU; Laporan Laba Rugi: filter per toko

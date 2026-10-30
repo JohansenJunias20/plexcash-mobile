@@ -42,6 +42,7 @@ platform :android do
       track: track,
       release_status: options[:release_status] || default_status,
       aab: options[:aab_path],
+      skip_upload_apk: true,
       skip_upload_metadata: true,
       skip_upload_images: true,
       skip_upload_screenshots: true,
