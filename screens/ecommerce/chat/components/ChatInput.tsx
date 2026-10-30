@@ -8,6 +8,9 @@ import {
   Alert,
   ActivityIndicator,
   FlatList,
+  ScrollView,
+  Keyboard,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -46,6 +49,20 @@ const ChatInput: React.FC<IChatInputProps> = ({
   // Shortcut suggestions state
   const [shortcutMatches, setShortcutMatches] = useState<IChatTemplate[]>([]);
   const [activeShortcutPrefix, setActiveShortcutPrefix] = useState<string>('');
+
+  // Saat keyboard terbuka, safe area bawah tertutup keyboard sehingga padding-nya
+  // dipakai untuk baris chip template (jalan pintas kirim langsung)
+  const [keyboardVisible, setKeyboardVisible] = useState<boolean>(false);
+  useEffect(() => {
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvt, () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(hideEvt, () => setKeyboardVisible(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Handle inserted text from external source (e.g. ChatTemplatePanel "Gunakan")
   useEffect(() => {
@@ -154,6 +171,34 @@ const ChatInput: React.FC<IChatInputProps> = ({
         setText(template.content);
       }
     }
+    setShortcutMatches([]);
+    setActiveShortcutPrefix('');
+  };
+
+  /**
+   * Ketuk chip template: langsung kirim isi template (tanpa menimpa draft di kolom ketik)
+   */
+  const handleQuickSendTemplate = async (template: IChatTemplate) => {
+    if (!template.content || sending || disabled) return;
+
+    try {
+      setSending(true);
+      setShortcutMatches([]);
+      await onSendText(template.content);
+    } catch (error: any) {
+      console.error('Error sending template:', error);
+      Alert.alert('Error', error.message || 'Failed to send message');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  /**
+   * Tahan chip template: masukkan ke kolom ketik untuk diedit dulu sebelum dikirim
+   */
+  const handleQuickInsertTemplate = (template: IChatTemplate) => {
+    if (!template.content || sending || disabled) return;
+    setText(template.content);
     setShortcutMatches([]);
     setActiveShortcutPrefix('');
   };
@@ -401,7 +446,12 @@ const ChatInput: React.FC<IChatInputProps> = ({
       )}
 
       {/* Input Container */}
-      <View style={[styles.container, { paddingBottom: 12 + bottomInset }]}>
+      <View
+        style={[
+          styles.container,
+          { paddingBottom: keyboardVisible ? 8 : 12 + bottomInset },
+        ]}
+      >
         {/* Template Button */}
         {onToggleTemplateList && (
           <TouchableOpacity
@@ -490,6 +540,37 @@ const ChatInput: React.FC<IChatInputProps> = ({
           )}
         </TouchableOpacity>
       </View>
+
+      {/* Quick Template Chips: ketuk = kirim langsung, tahan = masukkan ke kolom ketik */}
+      {keyboardVisible && templates.length > 0 && (
+        <View style={styles.quickRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            contentContainerStyle={styles.quickRowContent}
+          >
+            {templates
+              .filter((tpl) => !!tpl.content)
+              .map((tpl, index) => (
+                <TouchableOpacity
+                  key={`qt-${tpl.id}-${index}`}
+                  style={[styles.quickChip, (sending || disabled) && styles.quickChipDisabled]}
+                  onPress={() => handleQuickSendTemplate(tpl)}
+                  onLongPress={() => handleQuickInsertTemplate(tpl)}
+                  delayLongPress={350}
+                  disabled={sending || disabled}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="flash" size={13} color="#D97706" />
+                  <Text style={styles.quickChipText} numberOfLines={1}>
+                    {tpl.title || tpl.shortcut}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+          </ScrollView>
+        </View>
+      )}
     </View>
   );
 };
@@ -645,6 +726,37 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: '#D1D5DB',
+  },
+
+  // Quick Template Chips Styles
+  quickRow: {
+    backgroundColor: 'white',
+    paddingBottom: 10,
+  },
+  quickRowContent: {
+    paddingHorizontal: 12,
+    gap: 8,
+    alignItems: 'center',
+  },
+  quickChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: 200,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  quickChipDisabled: {
+    opacity: 0.5,
+  },
+  quickChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#B45309',
   },
 });
 
