@@ -41,6 +41,9 @@ function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   } else if (widgetId === 'batal_sudah_cetak' || widgetId === 'cetak_berulang' || widgetId === 'resi_dicetak_hari_ini') {
     color = widgetId === 'batal_sudah_cetak' ? '#DC2626' : widgetId === 'cetak_berulang' ? '#0D9488' : '#4F46E5';
     text = `Dicetak ${row.print_count}x · terakhir ${fmt(row.last_print)}`;
+  } else if (widgetId === 'pembatalan') {
+    color = '#B91C1C';
+    text = `Menunggu keputusan pembatalan${row.printed ? ` · sudah dicetak (${row.print_count}x)` : ''}${row.kilat ? ' · Kilat' : ''}`;
   } else if (widgetId === 'scanout_tidak_dikirim') {
     color = '#EA580C';
     text = `Scanout ${fmt(row.scan_time)} · status masih ${row.status}`;

@@ -25,6 +25,7 @@ const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.r
 // Warna & ikon tiap widget monitoring (selaras dengan versi web)
 const ACCENT: Record<string, { color: string; icon: IconName }> = {
   batal_sudah_cetak: { color: '#EF4444', icon: 'warning-outline' },
+  pembatalan: { color: '#B91C1C', icon: 'close-circle-outline' },
   scanout_tidak_dikirim: { color: '#F97316', icon: 'car-outline' },
   belum_dikemas: { color: '#CA8A04', icon: 'cube-outline' },
   laba_minus: { color: '#DC2626', icon: 'trending-down-outline' },
