@@ -29,6 +29,17 @@ interface TransaksiItem {
   originalIds?: string[];
 }
 
+// Jenis transaksi untuk filter (sama dengan web): dicocokkan lewat awalan ID sebelum tanda "/"
+const JENIS_TRANSAKSI: { key: string; label: string; prefixes: string[] }[] = [
+  { key: 'dp_beli', label: 'DP Beli', prefixes: ['DP.PB'] },
+  { key: 'dp_jual', label: 'DP Jual', prefixes: ['DP.PJ'] },
+  { key: 'jual', label: 'Jual', prefixes: ['PJ', 'PJ.DTL', 'PJS', 'KONTAN.PJ', 'SERVICE.PJ'] },
+  { key: 'retur_jual', label: 'Retur Jual', prefixes: ['RPJ', 'RETUR.PJ'] },
+  { key: 'retur_beli', label: 'Retur Beli', prefixes: ['RPB', 'RETUR.PB'] },
+  { key: 'dp_valas', label: 'DP Valas', prefixes: ['VALAS.DP', 'VALAS.RDP'] },
+  { key: 'jurnal', label: 'Jurnal', prefixes: ['JNL', 'JURNAL'] },
+];
+
 interface BaganAkun {
   kode: string;
   nama: string;
@@ -259,6 +270,8 @@ export default function MutasiAkunScreen() {
   // Centang untuk rekonsiliasi bank; disimpan di HP per akun + periode
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [onlyUnchecked, setOnlyUnchecked] = useState(false);
+  const [searchKet, setSearchKet] = useState('');
+  const [filterJenis, setFilterJenis] = useState<string[]>([]);
   const checkStorageKey = useRef('');
   const { begin, isCurrent, invalidate } = useRequestGuard();
 
@@ -385,10 +398,17 @@ export default function MutasiAkunScreen() {
   const checkedItems = items.filter(i => checked[i.rowKey]);
   const checkedDebit = checkedItems.reduce((a, i) => a + i.debit, 0);
   const checkedKredit = checkedItems.reduce((a, i) => a + i.kredit, 0);
-  const visibleItems = useMemo(
-    () => (onlyUnchecked ? items.filter(i => !checked[i.rowKey]) : items),
-    [items, checked, onlyUnchecked],
-  );
+  const visibleItems = useMemo(() => {
+    const kata = searchKet.trim().toLowerCase();
+    const prefixes = new Set<string>();
+    filterJenis.forEach(k => JENIS_TRANSAKSI.find(j => j.key === k)?.prefixes.forEach(p => prefixes.add(p)));
+    return items.filter(i => {
+      if (onlyUnchecked && checked[i.rowKey]) return false;
+      if (prefixes.size && !prefixes.has(String(i.id ?? '').split('/')[0])) return false;
+      if (kata && !String(i.keterangan ?? '').toLowerCase().includes(kata)) return false;
+      return true;
+    });
+  }, [items, checked, onlyUnchecked, searchKet, filterJenis]);
 
   const handleIdClick = (item: TransaksiItem) => {
     if (item.isGrouped && item.id && /^WD\d*\//.test(item.id.toString())) {
@@ -605,6 +625,36 @@ export default function MutasiAkunScreen() {
               )}
             </View>
           )}
+          {items.length > 0 && (
+            <View style={s.filterBox}>
+              <TextInput
+                style={s.filterInput}
+                placeholder="Cari keterangan..."
+                placeholderTextColor="#9CA3AF"
+                value={searchKet}
+                onChangeText={setSearchKet}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.filterChips}>
+                {JENIS_TRANSAKSI.map(j => {
+                  const aktif = filterJenis.includes(j.key);
+                  return (
+                    <TouchableOpacity
+                      key={j.key}
+                      style={[s.checkChip, aktif && s.checkChipActive]}
+                      onPress={() => setFilterJenis(v => (aktif ? v.filter(k => k !== j.key) : [...v, j.key]))}
+                    >
+                      <Text style={[s.checkChipText, aktif && { color: '#fff' }]}>{j.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              {(searchKet.trim() !== '' || filterJenis.length > 0) && (
+                <Text style={s.filterCount}>{visibleItems.length} dari {items.length} transaksi</Text>
+              )}
+            </View>
+          )}
           <FlatList
             data={visibleItems}
             keyExtractor={i => i.rowKey}
@@ -724,6 +774,13 @@ const s = StyleSheet.create({
     paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14,
     backgroundColor: '#fff', borderWidth: 1, borderColor: '#A7F3D0',
   },
+  filterBox: { paddingHorizontal: 12, paddingTop: 8, gap: 6 },
+  filterInput: {
+    backgroundColor: '#fff', borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 10,
+    paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#111827',
+  },
+  filterChips: { gap: 6, paddingVertical: 2 },
+  filterCount: { fontSize: 12, color: '#6B7280' },
   checkChipActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
   checkChipText: { fontSize: 12, fontWeight: '600', color: '#065F46' },
   checkBox: { marginRight: 10 },
