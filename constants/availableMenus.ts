@@ -33,7 +33,7 @@ export const AVAILABLE_MENUS: MenuItem[] = [
   { id: 'UploadScreen', label: 'Upload', subtitle: 'Upload Files', icon: 'cloud-upload-outline', route: 'UploadScreen', category: 'MASTER', accessKey: 'master.upload' },
   { id: 'BundlingList', label: 'Bundling', subtitle: 'Paket Produk', icon: 'albums-outline', route: 'BundlingList', category: 'MASTER', accessKey: 'master.bundling' },
   { id: 'ImportBarang', label: 'Import', subtitle: 'Import Data', icon: 'download-outline', route: 'ImportBarang', category: 'MASTER', accessKey: 'master.import_barang' },
-  { id: 'WarehouseList', label: 'Warehouse', subtitle: 'Warehouse Management', icon: 'business-outline', route: 'WarehouseList', category: 'MASTER', accessKey: 'master.warehouse' },
+  { id: 'WarehouseList', label: 'Gudang', subtitle: 'Kelola Gudang & Stok', icon: 'business-outline', route: 'WarehouseList', category: 'MASTER', accessKey: 'master.warehouse' },
 
   // TRANSAKSI - Pembelian
   { id: 'PembelianTambah', label: 'Pembelian Tambah', subtitle: 'Tambah Pembelian', icon: 'add-circle-outline', route: 'PembelianTambah', category: 'TRANSAKSI', accessKey: 'transaksi.pembelian.tambah' },

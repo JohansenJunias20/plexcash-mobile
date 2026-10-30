@@ -506,7 +506,7 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             {renderCheckbox('Show HPP', permissions.master.show_hpp, (v) => 
               setPermissions(p => ({ ...p, master: { ...p.master, show_hpp: v } }))
             )}
-            {renderCheckbox('Warehouse', permissions.master.warehouse, (v) => 
+            {renderCheckbox('Gudang (Warehouse)', permissions.master.warehouse, (v) => 
               setPermissions(p => ({ ...p, master: { ...p.master, warehouse: v } }))
             )}
           </>

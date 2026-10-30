@@ -43,6 +43,8 @@ import BaganAkunListScreen from '../screens/master/BaganAkunListScreen';
 import UploadScreen from '../screens/master/UploadScreen';
 import ImportBarangScreen from '../screens/master/ImportBarangScreen';
 import WarehouseListScreen from '../screens/master/WarehouseListScreen';
+import WarehouseItemsScreen from '../screens/master/warehouse/WarehouseItemsScreen';
+import WarehouseKartuStokScreen from '../screens/master/warehouse/WarehouseKartuStokScreen';
 import KaryawanListScreen from '../screens/master/karyawan/KaryawanListScreen';
 import KaryawanEditScreen from '../screens/master/karyawan/KaryawanEditScreen';
 
@@ -132,6 +134,7 @@ const CustomerStack = createNativeStackNavigator();
 const KaryawanStack = createNativeStackNavigator();
 const UserStack = createNativeStackNavigator();
 const BundlingStack = createNativeStackNavigator();
+const WarehouseStack = createNativeStackNavigator();
 const OrdersStack = createNativeStackNavigator();
 const PesananV2Stack = createNativeStackNavigator();
 const DashboardStack = createNativeStackNavigator();
@@ -232,6 +235,18 @@ const BundlingStackScreen = () => (
     <BundlingStack.Screen name="BundlingListMain" component={BundlingListScreen} />
     <BundlingStack.Screen name="BundlingEdit" component={BundlingEditScreen} />
   </BundlingStack.Navigator>
+);
+
+const WarehouseStackScreen = () => (
+  <WarehouseStack.Navigator
+    screenOptions={{
+      headerShown: false,
+    }}
+  >
+    <WarehouseStack.Screen name="WarehouseListMain" component={WarehouseListScreen} />
+    <WarehouseStack.Screen name="WarehouseItems" component={WarehouseItemsScreen} />
+    <WarehouseStack.Screen name="WarehouseKartuStok" component={WarehouseKartuStokScreen} />
+  </WarehouseStack.Navigator>
 );
 
 const OrdersStackScreen = () => (
@@ -450,7 +465,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="UploadScreen" component={UploadScreen} />
       <Drawer.Screen name="BundlingList" component={BundlingStackScreen} />
       <Drawer.Screen name="ImportBarang" component={ImportBarangScreen} />
-      <Drawer.Screen name="WarehouseList" component={WarehouseListScreen} />
+      <Drawer.Screen name="WarehouseList" component={WarehouseStackScreen} />
       <Drawer.Screen name="KaryawanList" component={KaryawanStackScreen} />
 
       {/* TRANSAKSI Section - Pembelian - Using Stack Navigator */}

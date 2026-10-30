@@ -15,6 +15,9 @@ import CustomerListScreen from '../screens/customer/CustomerListScreen';
 import CustomerEditScreen from '../screens/customer/CustomerEditScreen';
 import KaryawanListScreen from '../screens/master/karyawan/KaryawanListScreen';
 import KaryawanEditScreen from '../screens/master/karyawan/KaryawanEditScreen';
+import WarehouseListScreen from '../screens/master/WarehouseListScreen';
+import WarehouseItemsScreen from '../screens/master/warehouse/WarehouseItemsScreen';
+import WarehouseKartuStokScreen from '../screens/master/warehouse/WarehouseKartuStokScreen';
 import AbsensiScreen from '../screens/transaksi/absensi/AbsensiScreen';
 import BayarGajiScreen from '../screens/transaksi/bayar_gaji/BayarGajiScreen';
 import OrdersListScreen from '../screens/orders/OrdersListScreen';
@@ -57,6 +60,24 @@ export type AppStackParamList = {
   CustomerEdit: { id: number } | undefined;
   KaryawanList: undefined;
   KaryawanEdit: { id?: number; tab?: string } | undefined;
+  WarehouseList: undefined;
+  WarehouseItems: {
+    warehouseId: number;
+    warehouseName: string;
+    warehouseType?: 'CUSTOM' | 'SHOPEE_BOOKING_PENDING';
+    shopName?: string;
+  };
+  WarehouseKartuStok: {
+    warehouseId: number;
+    warehouseName: string;
+    itemId: number;
+    itemSku: string;
+    itemNama: string;
+    itemMerk?: string;
+    onHand?: number;
+    reserved?: number;
+    available?: number;
+  };
   Absensi: undefined;
   BayarGaji: undefined;
   OrdersList: undefined;
@@ -203,6 +224,9 @@ export default function RootNavigator() {
       <AppStack.Screen name="CustomerEdit" component={CustomerEditScreen} options={{ title: 'Customer' }} />
       <AppStack.Screen name="KaryawanList" component={KaryawanListScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="KaryawanEdit" component={KaryawanEditScreen} options={{ title: 'Karyawan' }} />
+      <AppStack.Screen name="WarehouseList" component={WarehouseListScreen} options={{ headerShown: false }} />
+      <AppStack.Screen name="WarehouseItems" component={WarehouseItemsScreen} options={{ headerShown: false }} />
+      <AppStack.Screen name="WarehouseKartuStok" component={WarehouseKartuStokScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="Absensi" component={AbsensiScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="BayarGaji" component={BayarGajiScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="UserList" component={UserListScreen} options={{ title: 'User Management' }} />

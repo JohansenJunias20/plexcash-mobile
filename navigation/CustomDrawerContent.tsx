@@ -312,7 +312,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.master?.upload) &&<DrawerItem label="Upload" icon="cloud-upload" onPress={() => navigation.navigate('UploadScreen')} active={currentRoute === 'UploadScreen'} />}
       {checkAccess(a?.master?.bundling) && <DrawerItem label="Bundling" icon="albums" onPress={() => navigation.navigate('BundlingList')} active={currentRoute === 'BundlingList'} />}
       {checkAccess(a?.master?.import_barang) && <DrawerItem label="Import" icon="download" onPress={() => navigation.navigate('ImportBarang')} active={currentRoute === 'ImportBarang'} />}
-      {SHOW_UNFINISHED_MENUS && checkAccess(a?.master?.warehouse) &&<DrawerItem label="Warehouse" icon="business" onPress={() => navigation.navigate('WarehouseList')} active={currentRoute === 'WarehouseList'} badge="NEW" />}
+      {checkAccess(a?.master?.warehouse) && <DrawerItem label="Gudang" icon="business" onPress={() => navigation.navigate('WarehouseList')} active={currentRoute === 'WarehouseList'} badge="NEW" />}
       {checkAccess(a?.master?.karyawan ?? a?.karyawan) && <DrawerItem label="Karyawan" icon="people-outline" onPress={() => navigation.navigate('KaryawanList')} active={currentRoute === 'KaryawanList'} />}
 
       {/* TRANSAKSI Section */}
