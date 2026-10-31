@@ -124,6 +124,7 @@ const CHART_COLORS = [
 
 // Batas garis di grafik agar tetap terbaca saat banyak barang dipilih (ringkasan & export CSV tetap lengkap)
 const MAX_CHART_SERIES = 20;
+const TOP_PAGE_SIZE = 10;
 
 // URL foto marketplace: lengkapi protokol dan pakai host CDN Shopee yang bisa dimuat langsung
 const cleanImageUrl = (url: string) => {
@@ -730,8 +731,12 @@ export default function GrafikPenjualanTab() {
     };
     add([...dataEcer, ...dataOfflineEcer], false);
     add([...dataBundling, ...dataOfflineBundling], true);
-    return Array.from(agg.values()).sort((x, y) => y.qty - x.qty).slice(0, 10);
+    return Array.from(agg.values()).sort((x, y) => y.qty - x.qty);
   }, [selectedBarangs, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling]);
+
+  // Awalnya 10 teratas; tombol "Lihat lebih banyak" menambah TOP_PAGE_SIZE barang tiap ketukan
+  const [topVisible, setTopVisible] = useState(TOP_PAGE_SIZE);
+  const visibleTopItems = useMemo(() => topItems.slice(0, topVisible), [topItems, topVisible]);
 
   // Ringkasan Total Qty Terjual untuk masing-masing barang yang dipilih user (termasuk yang 0 terjual)
   const selectedItemsTotals = useMemo(() => {
@@ -826,22 +831,28 @@ export default function GrafikPenjualanTab() {
     return { items, grandTotalQty };
   }, [selectedBarangs, currentEcommerce, ecommerceList, dataEcer, dataOfflineEcer, dataBundling, dataOfflineBundling]);
 
-  // Foto produk (berdasarkan SKU) menyusul; abaikan bila daftar sudah berganti
+  // Daftar berganti (toko/tanggal/pilihan barang): buang foto & batas tampil lama
+  useEffect(() => {
+    imageGuard.invalidate();
+    setTopImages({});
+    setTopVisible(TOP_PAGE_SIZE);
+  }, [selectedBarangs.length, selectedItemsTotals.items, topItems, imageGuard]);
+
+  // Foto produk (berdasarkan SKU) hanya untuk barang yang tampil, menyusul; abaikan bila daftar sudah berganti
   useEffect(() => {
     const requestId = imageGuard.begin();
-    setTopImages({});
-    const sourceList = selectedBarangs.length > 0 ? selectedItemsTotals.items : topItems;
+    const sourceList = selectedBarangs.length > 0 ? selectedItemsTotals.items : visibleTopItems;
     const skus = Array.from(new Set(sourceList.map((t: any) => t.sku).filter(Boolean)));
     if (skus.length === 0) return;
     ApiService.post('/get/product/images', { skus })
       .then((imgRes: any) => {
         if (!imageGuard.isCurrent(requestId)) return;
-        if (imgRes && imgRes.status && imgRes.data) setTopImages(imgRes.data);
+        if (imgRes && imgRes.status && imgRes.data) setTopImages((prev) => ({ ...prev, ...imgRes.data }));
       })
       .catch(() => {
         // tanpa foto tetap tampil
       });
-  }, [selectedBarangs.length, selectedItemsTotals.items, topItems, imageGuard]);
+  }, [selectedBarangs.length, selectedItemsTotals.items, visibleTopItems, imageGuard]);
 
   const currentEcommerceName = currentEcommerce === 0
     ? 'Semua toko + offline'
@@ -1572,7 +1583,11 @@ export default function GrafikPenjualanTab() {
               <View style={styles.topCard}>
                 <View style={styles.summaryHeaderRow}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={styles.topTitle}>Top 10 Barang Terlaris</Text>
+                    <Text style={styles.topTitle}>
+                      {topItems.length > TOP_PAGE_SIZE && topVisible > TOP_PAGE_SIZE
+                        ? `Barang Terlaris (${visibleTopItems.length} dari ${topItems.length})`
+                        : `Top ${Math.min(TOP_PAGE_SIZE, topItems.length)} Barang Terlaris`}
+                    </Text>
                     <Text style={styles.topSubtitle}>
                       {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
                     </Text>
@@ -1590,7 +1605,7 @@ export default function GrafikPenjualanTab() {
                   </TouchableOpacity>
                 </View>
 
-                {topItems.map((t, i) => (
+                {visibleTopItems.map((t, i) => (
                   <TouchableOpacity
                     key={t.key}
                     activeOpacity={0.75}
@@ -1631,6 +1646,26 @@ export default function GrafikPenjualanTab() {
                     </View>
                   </TouchableOpacity>
                 ))}
+                {topItems.length > visibleTopItems.length && (
+                  <TouchableOpacity
+                    style={styles.topMoreBtn}
+                    activeOpacity={0.75}
+                    onPress={() => setTopVisible((v) => v + 20)}
+                  >
+                    <Text style={styles.topMoreBtnText}>
+                      Lihat lebih banyak ({topItems.length - visibleTopItems.length} barang lagi)
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {topVisible > TOP_PAGE_SIZE && (
+                  <TouchableOpacity
+                    style={styles.topMoreBtn}
+                    activeOpacity={0.75}
+                    onPress={() => setTopVisible(TOP_PAGE_SIZE)}
+                  >
+                    <Text style={styles.topMoreBtnText}>Ringkas ke {TOP_PAGE_SIZE} teratas</Text>
+                  </TouchableOpacity>
+                )}
                 <Text style={styles.topHint}>
                   Diurutkan dari qty terjual terbanyak. Ketuk barang untuk pilihan Cek Pesanan, Kartu Stok, Online, dan Pre Order.
                 </Text>
@@ -2361,6 +2396,8 @@ const styles = StyleSheet.create({
   menuCancel: { borderTopWidth: 1, borderTopColor: '#e5e7eb', marginTop: 8 },
   menuCancelText: { fontSize: 16, color: '#dc2626', fontWeight: '600', textAlign: 'center', flex: 1 },
   topHint: { fontSize: 11, color: '#6b7280', marginTop: 8 },
+  topMoreBtn: { marginTop: 8, paddingVertical: 8, borderRadius: 14, borderWidth: 1, borderColor: '#bfdbfe', backgroundColor: '#eff6ff', alignItems: 'center' },
+  topMoreBtnText: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
   emptySummaryCard: { backgroundColor: '#ffffff', margin: 12, padding: 24, borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', alignItems: 'center', justifyContent: 'center', gap: 6 },
   emptySummaryText: { fontSize: 13, color: '#6b7280', textAlign: 'center' },
   ordersSection: { paddingHorizontal: 12, paddingTop: 10 },
