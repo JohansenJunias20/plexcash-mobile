@@ -34,6 +34,7 @@ import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangM
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
 import { fetchOrdersByIds } from '../../../services/dashboardWidgets';
+import ItemSalesChartModal from './ItemSalesChartModal';
 
 function getDatesBetween(startDate: Moment, endDate: Moment): string[] {
   let dates: string[] = [];
@@ -210,6 +211,14 @@ export default function GrafikPenjualanTab() {
   const [kartuStokTarget, setKartuStokTarget] = useState<ItemMenuTarget | null>(null);
   const [onlineTarget, setOnlineTarget] = useState<ItemMenuTarget | null>(null);
   const [preOrderTarget, setPreOrderTarget] = useState<ItemMenuTarget | null>(null);
+  const [chartTarget, setChartTarget] = useState<ItemMenuTarget | null>(null);
+
+  // iOS: menyajikan <Modal> baru saat <Modal> lain masih menutup bisa gagal dan meninggalkan lapisan transparan
+  // yang menahan sentuhan (layar tampak hang). Tutup menu dulu, buka modal tujuan setelah animasi tutup selesai.
+  const openAfterMenuClosed = (open: () => void) => {
+    setItemMenu(null);
+    setTimeout(open, 400);
+  };
 
   const webViewRef = useRef<WebView>(null);
   const { width: screenWidth } = useWindowDimensions();
@@ -1176,6 +1185,13 @@ export default function GrafikPenjualanTab() {
     return htmlContent;
   };
 
+  // Objek source stabil: HTML grafik hanya dibangun ulang bila datanya benar-benar berubah, bukan tiap render
+  const chartSource = useMemo(
+    () => ({ html: generateChartHtml() }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chartDatasets, stokMode, stokHarian, startDate, endDate]
+  );
+
   const hasActiveOrderDrillFilter =
     Boolean(filterOrderDate) || Boolean(filterOrderItem) || filterOrderStoreId !== null;
 
@@ -1372,7 +1388,7 @@ export default function GrafikPenjualanTab() {
           )}
           <WebView
             ref={webViewRef}
-            source={{ html: generateChartHtml() }}
+            source={chartSource}
             style={styles.webview}
             javaScriptEnabled={true}
             scalesPageToFit={true}
@@ -2189,17 +2205,27 @@ export default function GrafikPenjualanTab() {
             sku: b.sku,
           }))}
         onSelect={(items) => {
-          if (items.length > 0) {
-            setSelectedBarangs((prev) => [
-              ...prev.filter((b) => Boolean(b.id_bundling)),
-              ...items.map((item) => ({
+          setOpenBarang(false);
+          if (items.length === 0) return;
+          // Terapkan pilihan SETELAH animasi tutup picker selesai: memuat data + render ulang grafik saat
+          // <Modal> masih menutup membuat layar tampak hang / sentuhan tidak merespons.
+          setTimeout(() => {
+            setSelectedBarangs((prev) => {
+              const keptBundling = prev.filter((b) => Boolean(b.id_bundling));
+              const nextBarang = items.map((item) => ({
                 nama: item.nama,
                 id_barang: item.id,
                 sku: item.sku,
-              })),
-            ]);
-          }
-          setOpenBarang(false);
+              }));
+              const prevBarang = prev.filter((b) => !b.id_bundling);
+              const sameBarang =
+                prevBarang.length === nextBarang.length &&
+                prevBarang.every((b, i) => b.id_barang === nextBarang[i].id_barang);
+              // Pilihan tidak berubah: pertahankan state lama agar tidak memicu ambil data ulang
+              if (sameBarang) return prev;
+              return [...keptBundling, ...nextBarang];
+            });
+          }, 350);
         }}
         multiSelect={true}
       />
@@ -2211,7 +2237,10 @@ export default function GrafikPenjualanTab() {
           .map((b) => b.id_bundling)
           .filter((id): id is number => Boolean(id))}
         onSelect={(items) => {
-          if (items.length > 0) {
+          setOpenBundling(false);
+          if (items.length === 0) return;
+          // Sama seperti picker barang: terapkan setelah animasi tutup selesai
+          setTimeout(() => {
             setSelectedBarangs((prev) => {
               const existingBundlingIds = new Set(prev.map((b) => b.id_bundling).filter(Boolean));
               const newBundlings = items
@@ -2221,10 +2250,10 @@ export default function GrafikPenjualanTab() {
                   id_bundling: item.id,
                   sku: item.sku,
                 }));
+              if (newBundlings.length === 0) return prev;
               return [...prev, ...newBundlings];
             });
-          }
-          setOpenBundling(false);
+          }, 350);
         }}
       />
 
@@ -2253,10 +2282,20 @@ export default function GrafikPenjualanTab() {
               <Text style={styles.menuText}>Cek Pesanan</Text>
             </TouchableOpacity>
 
+            {itemMenu?.id != null && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => { const t = itemMenu; openAfterMenuClosed(() => setChartTarget(t)); }}
+              >
+                <Ionicons name="trending-up-outline" size={22} color="#2563eb" />
+                <Text style={styles.menuText}>Grafik Penjualan</Text>
+              </TouchableOpacity>
+            )}
+
             {canMasterBarang && itemMenu?.id != null && !itemMenu.isBundling && (
               <TouchableOpacity
                 style={styles.menuItem}
-                onPress={() => { setKartuStokTarget(itemMenu); setItemMenu(null); }}
+                onPress={() => { const t = itemMenu; openAfterMenuClosed(() => setKartuStokTarget(t)); }}
               >
                 <Ionicons name="receipt-outline" size={22} color="#2563eb" />
                 <Text style={styles.menuText}>Kartu Stok</Text>
@@ -2266,7 +2305,7 @@ export default function GrafikPenjualanTab() {
             {canMasterBarang && itemMenu?.id != null && (
               <TouchableOpacity
                 style={styles.menuItem}
-                onPress={() => { setOnlineTarget(itemMenu); setItemMenu(null); }}
+                onPress={() => { const t = itemMenu; openAfterMenuClosed(() => setOnlineTarget(t)); }}
               >
                 <Ionicons name="cloud-upload-outline" size={22} color="#059669" />
                 <Text style={styles.menuText}>Online</Text>
@@ -2276,7 +2315,7 @@ export default function GrafikPenjualanTab() {
             {canMasterBarang && itemMenu?.id != null && !itemMenu.isBundling && (
               <TouchableOpacity
                 style={styles.menuItem}
-                onPress={() => { setPreOrderTarget(itemMenu); setItemMenu(null); }}
+                onPress={() => { const t = itemMenu; openAfterMenuClosed(() => setPreOrderTarget(t)); }}
               >
                 <Ionicons name="time-outline" size={22} color="#7c3aed" />
                 <Text style={styles.menuText}>Pre Order</Text>
@@ -2290,6 +2329,15 @@ export default function GrafikPenjualanTab() {
         </Pressable>
       </Modal>
 
+      <ItemSalesChartModal
+        visible={chartTarget !== null}
+        item={chartTarget}
+        startDate={startDate}
+        endDate={endDate}
+        storeId={currentEcommerce}
+        storeName={currentEcommerceName}
+        onClose={() => setChartTarget(null)}
+      />
       <KartuStokModal
         visible={kartuStokTarget !== null}
         itemId={kartuStokTarget?.id ?? null}

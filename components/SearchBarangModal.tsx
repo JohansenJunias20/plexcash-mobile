@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
+  Keyboard,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { API_BASE_URL } from '../services/api';
@@ -321,6 +322,7 @@ const SearchBarangModal: React.FC<SearchBarangModalProps> = ({
       Alert.alert('Info', 'Pilih minimal 1 barang');
       return;
     }
+    Keyboard.dismiss(); // keyboard (autoFocus pencarian) ditutup dulu agar tidak ikut tertinggal saat modal menutup
     onSelect(selectedItems);
     onClose();
   };
