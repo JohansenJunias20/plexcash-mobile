@@ -126,6 +126,7 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
   const [scannerMode, setScannerMode] = useState<'camera' | 'external'>('camera'); // Scanner mode toggle
   const [externalScannerInput, setExternalScannerInput] = useState('');
   const externalScannerRef = useRef<TextInput>(null);
+  const scanLockRef = useRef(false); // kunci sinkron: 1 scan kamera diproses sekali
   const device = useCameraDevice('back');
 
   const codeScanner = useCodeScanner({
@@ -972,13 +973,20 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
   };
 
   const handleBarcodeScan = ({ data }: { data: string }) => {
-    if (scannedBarcode === data) return; // Prevent duplicate scans
+    // Kamera menembakkan onCodeScanned puluhan kali per detik; state (scannedBarcode) baru
+    // ter-update setelah render, jadi pengaman harus ref sinkron agar hanya 1 scan diproses.
+    if (scanLockRef.current) return;
+    scanLockRef.current = true;
 
     setScannedBarcode(data);
-    scanBarcode(data);
-
-    // Reset after 2 seconds to allow scanning again
-    setTimeout(() => setScannedBarcode(''), 2000);
+    setShowBarcodeScanner(false); // tutup kamera segera agar tidak menembak lagi
+    scanBarcode(data).finally(() => {
+      // Cooldown singkat setelah dialog hasil, sebelum scan berikutnya diizinkan
+      setTimeout(() => {
+        scanLockRef.current = false;
+        setScannedBarcode('');
+      }, 1500);
+    });
   };
 
   // Handle external scanner input (for physical barcode scanners)

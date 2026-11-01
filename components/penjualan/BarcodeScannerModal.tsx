@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -32,6 +32,12 @@ export default function BarcodeScannerModal({ visible, onClose, onScan }: Props)
   const [permissionChecked, setPermissionChecked] = useState(false);
 
   const device = useCameraDevice('back');
+  const scanLockRef = useRef(false);
+
+  // Buka modal baru = scan baru diizinkan
+  useEffect(() => {
+    if (visible) scanLockRef.current = false;
+  }, [visible]);
 
   // Request camera permission
   useEffect(() => {
@@ -66,6 +72,9 @@ export default function BarcodeScannerModal({ visible, onClose, onScan }: Props)
     codeTypes: ['qr', 'ean-13', 'ean-8', 'code-128', 'code-39', 'code-93', 'upc-a', 'upc-e'],
     onCodeScanned: (codes) => {
       if (codes.length > 0 && codes[0].value) {
+        // Kamera menembak berkali-kali sebelum modal tertutup: kunci sinkron, 1 scan per pembukaan modal
+        if (scanLockRef.current) return;
+        scanLockRef.current = true;
         const barcode = codes[0].value;
         onScan(barcode);
         setBarcodeInput('');
