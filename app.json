@@ -117,7 +117,10 @@
       "url": "https://u.expo.dev/e83382ab-9765-42af-b2fa-3a2d9dbc3da2",
       "fallbackToCacheTimeout": 0,
       "checkAutomatically": "ON_LOAD",
-      "enabled": true
+      "enabled": true,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
     },
     "runtimeVersion": "1.0.9"
   }
