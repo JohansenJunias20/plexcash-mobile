@@ -65,7 +65,7 @@ export default function AIConsentGate({ children }: Props): React.JSX.Element {
         </View>
         <Text style={styles.title}>Izin Penggunaan Layanan AI</Text>
         <Text style={styles.lead}>
-          AI Assist memakai layanan AI pihak ketiga. Sebelum memakainya, mohon baca dan setujui hal berikut.
+          AI Assist memakai model AI yang dijalankan di server PlexSeller. Sebelum memakainya, mohon baca dan setujui hal berikut.
         </Text>
 
         <Text style={styles.heading}>Data yang dikirim</Text>
@@ -75,12 +75,12 @@ export default function AIConsentGate({ children }: Props): React.JSX.Element {
 
         <Text style={styles.heading}>Dikirim kepada siapa</Text>
         <Text style={styles.li}>
-          • Google (layanan Google Gemini API), melalui server PlexSeller. Aplikasi tidak mengirim data langsung ke Google.
+          • Server PlexSeller, yang meneruskannya ke model AI Qwen yang dijalankan di infrastruktur PlexSeller sendiri. Data tidak dikirim ke Google, Alibaba, atau penyedia AI pihak ketiga lainnya.
         </Text>
 
         <Text style={styles.heading}>Untuk apa</Text>
         <Text style={styles.li}>
-          • Hanya untuk membaca lampiran dan menghasilkan jawaban atau tindakan yang Anda minta. PlexSeller tidak mengizinkan penyedia AI memakai data Anda untuk melatih model mereka.
+          • Hanya untuk membaca lampiran dan menghasilkan jawaban atau tindakan yang Anda minta. PlexSeller tidak memakai data Anda untuk melatih model AI.
         </Text>
 
         <Text style={styles.note}>
