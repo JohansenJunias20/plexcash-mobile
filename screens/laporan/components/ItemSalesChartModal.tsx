@@ -216,8 +216,11 @@ export default function ItemSalesChartModal({ visible, item, startDate, endDate,
   const avg = series.days.length > 0 ? series.sum / series.days.length : 0;
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+    // Pola sama dengan KartuStokModal (transparent + overlay + sheet). Modal layar penuh biasa di iOS pernah
+    // meninggalkan tinggi layar induk lebih pendek (bagian bawah kosong) setelah ditutup.
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={[styles.overlay, { paddingTop: insets.top }]}>
+      <View style={styles.container}>
         <View style={styles.header}>
           <View style={{ flex: 1, paddingRight: 8 }}>
             <Text style={styles.title} numberOfLines={2}>{label}</Text>
@@ -238,7 +241,7 @@ export default function ItemSalesChartModal({ visible, item, startDate, endDate,
                 <ActivityIndicator size="large" color="#3b82f6" />
               </View>
             )}
-            {!loading && !error && (
+            {visible && !loading && !error && (
               <WebView
                 source={source}
                 style={styles.webview}
@@ -289,12 +292,14 @@ export default function ItemSalesChartModal({ visible, item, startDate, endDate,
           )}
         </ScrollView>
       </View>
+      </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f9fafb' },
+  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  container: { flex: 1, backgroundColor: '#f9fafb', borderTopLeftRadius: 20, borderTopRightRadius: 20, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'flex-start', padding: 14, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
   title: { fontSize: 16, fontWeight: '700', color: '#111827' },
   subtitle: { fontSize: 12, color: '#6b7280', marginTop: 3 },
