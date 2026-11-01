@@ -17,9 +17,19 @@
  */
 
 import BluetoothPrinterServiceFactory from './bluetooth/BluetoothPrinterServiceFactory';
+import type { IBluetoothPrinterService } from './bluetooth/IBluetoothPrinterService';
 
-// Export the factory instance as default
-const BluetoothPrinterService = BluetoothPrinterServiceFactory.getInstance();
+// Export the factory instance as default.
+// Dibuat lazy (baru dibuat saat dipakai): membuat instance saat file ini di-import membuat
+// BleManager dibuat ketika app dibuka, sehingga iOS menampilkan dialog izin Bluetooth di
+// halaman login sebelum user menyentuh fitur printer.
+const BluetoothPrinterService = new Proxy({} as IBluetoothPrinterService, {
+  get: (_target, prop) => {
+    const instance = BluetoothPrinterServiceFactory.getInstance() as any;
+    const value = instance[prop];
+    return typeof value === 'function' ? value.bind(instance) : value;
+  },
+});
 export default BluetoothPrinterService;
 
 // Export factory for switching libraries
