@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-camera';
 import { API_BASE_URL } from '../../services/api';
+import { findMasterBarangByCode } from '../../services/masterBarangLookup';
 import { getTokenAuth } from '../../services/token';
 import {
   BluetoothDevice,
@@ -942,20 +943,13 @@ const POSKasirScreen = ({ navigation }: any): JSX.Element => {
       const token = await getTokenAuth();
       if (!token) return;
 
-      // Query masterbarang by barcode using condition endpoint
-      const url = `${API_BASE_URL}/get/masterbarang/condition/and/0/1?query=barcode:equal:${encodeURIComponent(barcode)}`;
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      // Cari masterbarang by barcode, lalu fallback ke SKU
+      const product = await findMasterBarangByCode(barcode, token);
 
-      const data = await response.json();
-
-      if (!data.status || !data.data || data.data.length === 0) {
-        Alert.alert('Barcode Not Found', `Barcode "${barcode}" tidak ditemukan di database`);
+      if (!product) {
+        Alert.alert('Barcode Not Found', `Barcode/SKU "${barcode}" tidak ditemukan di database`);
         return;
       }
-
-      const product = data.data[0];
 
       // Add product to cart (mark as regular product, not bundling)
       addToCart({ ...product, is_bundling: false });

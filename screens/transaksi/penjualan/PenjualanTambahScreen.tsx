@@ -17,6 +17,7 @@ import moment from 'moment';
 import { io, Socket } from 'socket.io-client';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import { API_BASE_URL } from '../../../services/api';
+import { findMasterBarangByCode } from '../../../services/masterBarangLookup';
 import { getTokenAuth } from '../../../services/token';
 import SearchCustomerModal, { CustomerItem } from '../../../components/penjualan/SearchCustomerModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
@@ -558,18 +559,13 @@ export default function PenjualanTambahScreen() {
       const token = await getTokenAuth();
       if (!token) return;
 
-      const url = `${API_BASE_URL}/get/masterbarang/condition/and/0/1?query=barcode:equal:${encodeURIComponent(barcode)}`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
+      const row = await findMasterBarangByCode(barcode, token);
 
-      if (!json.status || !json.data || json.data.length === 0) {
-        Alert.alert('Tidak Ditemukan', `Barcode tidak ditemukan: ${barcode}`);
+      if (!row) {
+        Alert.alert('Tidak Ditemukan', `Barcode/SKU tidak ditemukan: ${barcode}`);
         return;
       }
 
-      const row = json.data[0];
       if (row.stok === 0) {
         Alert.alert('Stok Habis', `Stok ${row.sku} habis`);
         return;

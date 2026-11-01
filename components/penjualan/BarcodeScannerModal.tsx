@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-camera';
 import { API_BASE_URL } from '../../services/api';
+import { findMasterBarangByCode } from '../../services/masterBarangLookup';
 import { getTokenAuth } from '../../services/token';
 
 interface Props {
@@ -95,25 +96,13 @@ export default function BarcodeScannerModal({ visible, onClose, onScan }: Props)
       const token = await getTokenAuth();
       if (!token) return;
 
-      // Query masterbarang by barcode
-      const url = `${API_BASE_URL}/get/masterbarang/condition/and/0/1?query=barcode:equal:${encodeURIComponent(code)}`;
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const json = await res.json();
-
-      if (!json.status) {
-        Alert.alert('Error', `Gagal mencari barcode: ${code}`);
+      // Cari masterbarang by barcode, lalu fallback ke SKU
+      const row = await findMasterBarangByCode(code, token);
+      if (!row) {
+        Alert.alert('Tidak Ditemukan', `Barcode/SKU tidak ditemukan: ${code}`);
         return;
       }
 
-      const rows: any[] = json.data || [];
-      if (!rows.length) {
-        Alert.alert('Tidak Ditemukan', `Barcode tidak ditemukan: ${code}`);
-        return;
-      }
-
-      const row = rows[0];
       if (row.stok === 0) {
         Alert.alert('Stok Habis', `Stok ${row.sku} habis`);
         return;
