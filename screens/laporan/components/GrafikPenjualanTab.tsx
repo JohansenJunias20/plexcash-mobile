@@ -40,6 +40,7 @@ function getDatesBetween(startDate: Moment, endDate: Moment): string[] {
   let dates: string[] = [];
   let currDate = moment(startDate).startOf('day');
   let lastDate = moment(endDate).startOf('day');
+  if (currDate.isSame(lastDate, 'day')) return [currDate.format('YYYY-MM-DD')]; // 1 hari: jangan ganda
   while (currDate.add(1, 'days').diff(lastDate) < 0) {
     dates.push(currDate.clone().format('YYYY-MM-DD'));
   }
@@ -888,7 +889,9 @@ export default function GrafikPenjualanTab() {
   const handleChartRangeSelect = (startStr: string, endStr: string) => {
     const s = moment(startStr, 'YYYY-MM-DD', true);
     const e = moment(endStr, 'YYYY-MM-DD', true);
-    if (!s.isValid() || !e.isValid() || !s.isBefore(e, 'day')) return;
+    // Tahan di satu tanggal tanpa geser => awal = akhir (hanya tanggal itu)
+    if (!s.isValid() || !e.isValid() || s.isAfter(e, 'day')) return;
+    if (s.isSame(moment(startDate), 'day') && e.isSame(moment(endDate), 'day')) return; // rentang sudah sama
     setRangeOrigin((prev) => prev ?? { start: startDate, end: endDate });
     setStartDate(s.toDate());
     setEndDate(e.toDate());
@@ -1143,7 +1146,7 @@ export default function GrafikPenjualanTab() {
               sel = null;
               chartInstance.draw();
               postRN({ type: 'rangeSelecting', active: false });
-              if (apply && s && s.a !== s.b) {
+              if (apply && s) {
                 postRN({ type: 'selectRange', start: data.labels[Math.min(s.a, s.b)], end: data.labels[Math.max(s.a, s.b)] });
               }
             }
@@ -1413,7 +1416,7 @@ export default function GrafikPenjualanTab() {
           />
         </View>
 
-        <Text style={styles.chartHint}>Tahan lalu geser di grafik untuk memilih rentang tanggal · ketuk titik untuk melihat pesanan hari itu</Text>
+        <Text style={styles.chartHint}>Tahan lalu geser di grafik untuk memilih rentang tanggal (tahan tanpa geser = 1 hari) · ketuk titik untuk melihat pesanan hari itu</Text>
 
         {stokError && canShowStok ? (
           <Text style={[styles.chartTrimNote, { color: '#b45309', backgroundColor: '#fffbeb' }]}>
