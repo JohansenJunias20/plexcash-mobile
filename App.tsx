@@ -86,14 +86,8 @@ const AppContent = (): React.JSX.Element => {
     handleCloseUpdateSuccess,
   } = useAppUpdate();
 
-  // Initialize push notification service & listeners
+  // Initialize push notification listeners (izin notifikasi diminta setelah login, lihat efek di bawah)
   useEffect(() => {
-    registerForPushNotificationsAsync().then((token) => {
-      if (token) {
-        console.log('🔔 [App] Push notification initialized');
-      }
-    });
-
     const cleanupListeners = addNotificationListeners(
       (notification) => {
         console.log('🔔 [App] Foreground notification received:', notification.request.content.title);
@@ -122,10 +116,19 @@ const AppContent = (): React.JSX.Element => {
     };
   }, []);
 
-  // Sync FCM token to backend whenever authentication state is active
+  // Minta izin notifikasi & sync FCM token ke backend hanya setelah user login
+  // (jangan minta di halaman login: dialog izin muncul tanpa konteks, 5.1.1 App Store)
   useEffect(() => {
     if (isAuthenticated) {
-      syncFcmTokenWithBackend();
+      registerForPushNotificationsAsync()
+        .then((token) => {
+          if (token) {
+            console.log('🔔 [App] Push notification initialized');
+          }
+        })
+        .finally(() => {
+          syncFcmTokenWithBackend();
+        });
     }
   }, [isAuthenticated]);
 
