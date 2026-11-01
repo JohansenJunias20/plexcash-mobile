@@ -152,6 +152,7 @@ export default function GrafikPenjualanTab() {
   const [ecommerceList, setEcommerceList] = useState<{ id: number; name: string }[]>([]);
   const [currentEcommerce, setCurrentEcommerce] = useState<number>(0);
   const [showPerStore, setShowPerStore] = useState<boolean>(false);
+  const [showTopChart, setShowTopChart] = useState<boolean>(false);
   
   const [openBarang, setOpenBarang] = useState(false);
   const [openBundling, setOpenBundling] = useState(false);
@@ -714,14 +715,6 @@ export default function GrafikPenjualanTab() {
       }));
   }, [currentEcommerce, showPerStore, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate, selectedBarangs, ecommerceList]);
 
-  // Grafik hanya menampilkan MAX_CHART_SERIES garis dengan total qty terbesar
-  const chartDatasets = useMemo(() => {
-    if (activeDatasets.length <= MAX_CHART_SERIES) return activeDatasets;
-    const sum = (ds: { data: number[] }) => ds.data.reduce((acc, v) => acc + (Number(v) || 0), 0);
-    return [...activeDatasets].sort((a, b) => sum(b) - sum(a)).slice(0, MAX_CHART_SERIES);
-  }, [activeDatasets]);
-  const isChartTrimmed = activeDatasets.length > chartDatasets.length;
-
   // Top 10 barang terlaris (berdasarkan qty terjual). Hanya untuk mode "Semua Barang"; mengikuti
   // tab toko (SEMUA = semua marketplace + offline) dan rentang tanggal. Barang bundling dihitung terpisah
   // sebagai satu barang (jumlah paket), sama seperti Laba Rugi.
@@ -747,6 +740,46 @@ export default function GrafikPenjualanTab() {
   // Awalnya 10 teratas; tombol "Lihat lebih banyak" menambah TOP_PAGE_SIZE barang tiap ketukan
   const [topVisible, setTopVisible] = useState(TOP_PAGE_SIZE);
   const visibleTopItems = useMemo(() => topItems.slice(0, topVisible), [topItems, topVisible]);
+
+  // Mode "Top Barang": grafik menampilkan garis per barang terlaris (urut qty terjual) alih-alih per toko.
+  // Hanya berlaku di mode "Semua Barang" (tanpa barang dipilih); mengikuti tab toko & rentang tanggal.
+  const topMode = showTopChart && selectedBarangs.length === 0;
+  const topChartDatasets = useMemo<{ label: string; data: number[] }[]>(() => {
+    if (!topMode || !startDate || !endDate) return [];
+    const xaxis = getDatesBetween(moment(startDate), moment(endDate));
+    const match = (r: any) => currentEcommerce === 0 || r.id_ecommerce == currentEcommerce;
+    // Qty per (barang, tanggal) dengan kunci sama seperti topItems agar urutannya konsisten dengan daftar Top
+    const perDay = new Map<string, Map<string, number>>();
+    const add = (rows: any[], isBundling: boolean) => {
+      rows.filter(match).forEach((r) => {
+        const qty = Number(r.tot_qty) || 0;
+        if (qty <= 0) return;
+        const key = `${isBundling ? 'b' : 'e'}:${r.sku || r.nama}`;
+        const days = perDay.get(key) || new Map<string, number>();
+        days.set(r.tanggal, (days.get(r.tanggal) || 0) + qty);
+        perDay.set(key, days);
+      });
+    };
+    add([...dataEcer, ...dataOfflineEcer], false);
+    add([...dataBundling, ...dataOfflineBundling], true);
+    return topItems.slice(0, TOP_PAGE_SIZE).map((t, i) => {
+      const days = perDay.get(t.key);
+      const nama = `${i + 1}. ${t.isBundling ? '[Bundling] ' : ''}${t.nama}`;
+      return {
+        label: nama.length > 45 ? `${nama.substring(0, 45)}…` : nama,
+        data: xaxis.map((tgl) => days?.get(tgl) || 0),
+      };
+    });
+  }, [topMode, topItems, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate]);
+
+  // Grafik hanya menampilkan MAX_CHART_SERIES garis dengan total qty terbesar
+  const chartDatasets = useMemo(() => {
+    if (topMode) return topChartDatasets;
+    if (activeDatasets.length <= MAX_CHART_SERIES) return activeDatasets;
+    const sum = (ds: { data: number[] }) => ds.data.reduce((acc, v) => acc + (Number(v) || 0), 0);
+    return [...activeDatasets].sort((a, b) => sum(b) - sum(a)).slice(0, MAX_CHART_SERIES);
+  }, [activeDatasets, topMode, topChartDatasets]);
+  const isChartTrimmed = !topMode && activeDatasets.length > chartDatasets.length;
 
   // Ringkasan Total Qty Terjual untuk masing-masing barang yang dipilih user (termasuk yang 0 terjual)
   const selectedItemsTotals = useMemo(() => {
@@ -1323,12 +1356,14 @@ export default function GrafikPenjualanTab() {
           ))}
         </ScrollView>
 
-        {(currentEcommerce === 0 || canShowStok) && (
+        {(currentEcommerce === 0 || canShowStok || selectedBarangs.length === 0) && (
           <View style={styles.perStoreBar}>
             <Text style={[styles.perStoreHint, { flex: 1, marginRight: 8 }]} numberOfLines={2}>
               {stokMode
                 ? 'Stok akhir tiap hari (gudang utama, semua toko)'
-                : currentEcommerce === 0
+                : topMode
+                  ? `Garis per barang terlaris (qty terjual) · ${currentEcommerceName}`
+                  : currentEcommerce === 0
                   ? (showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko')
                   : 'Marker hijau = pembelian'}
             </Text>
@@ -1353,7 +1388,28 @@ export default function GrafikPenjualanTab() {
                 </Text>
               </TouchableOpacity>
             )}
-            {currentEcommerce === 0 && !stokMode && (
+            {selectedBarangs.length === 0 && (
+              <TouchableOpacity
+                style={[
+                  styles.perStoreToggleBtn,
+                  styles.topToggleBtn,
+                  topMode && styles.topToggleBtnActive,
+                  { marginRight: currentEcommerce === 0 && !topMode ? 6 : 0 },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => setShowTopChart((prev) => !prev)}
+              >
+                <Ionicons
+                  name={topMode ? 'checkmark-circle' : 'trophy-outline'}
+                  size={15}
+                  color={topMode ? '#ffffff' : '#d97706'}
+                />
+                <Text style={[styles.perStoreToggleText, styles.topToggleText, topMode && styles.perStoreToggleTextActive]}>
+                  Top Barang
+                </Text>
+              </TouchableOpacity>
+            )}
+            {currentEcommerce === 0 && !stokMode && !topMode && (
               <TouchableOpacity
                 style={[
                   styles.perStoreToggleBtn,
@@ -2396,6 +2452,9 @@ const styles = StyleSheet.create({
   stokToggleBtn: { borderColor: '#059669' },
   stokToggleBtnActive: { backgroundColor: '#059669', borderColor: '#059669' },
   stokToggleText: { color: '#059669' },
+  topToggleBtn: { borderColor: '#d97706' },
+  topToggleBtnActive: { backgroundColor: '#d97706', borderColor: '#d97706' },
+  topToggleText: { color: '#d97706' },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   chartHint: { fontSize: 11, color: '#6b7280', textAlign: 'center', paddingHorizontal: 12, paddingVertical: 4 },
   backRangeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginBottom: 12 },
