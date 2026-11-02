@@ -580,9 +580,9 @@ export default function OrdersListScreen() {
       
       const list = Array.isArray(res.data) ? res.data : [res];
 
-      // Fetch recipe details if Shopee orders are present
+      // Fetch recipe details if Shopee orders are present (pencocokan berbasis ID di printHelper)
       const shopeeOrders = list.filter((it: any) => !it.error && it.data && it.platform === 'SHOPEE' && it.type === 'data');
-      let recipesMap: any = {};
+      let recipeRows: any[] = [];
       if (shopeeOrders.length > 0) {
         try {
           const orderIds = shopeeOrders.map((it: any) => it.order_id);
@@ -591,27 +591,7 @@ export default function OrdersListScreen() {
             body: JSON.stringify({ order_ids: orderIds }),
           });
           if (recipeRes?.status && Array.isArray(recipeRes.data)) {
-            recipesMap = recipeRes.data.reduce((acc: any, row: any) => {
-              const orderId = String(row.online_id || row.booking_sn || row.raw_online_id);
-              if (!acc[orderId]) acc[orderId] = {};
-              const recipeSku = String(row.recipe_sku);
-              if (!acc[orderId][recipeSku]) acc[orderId][recipeSku] = [];
-              
-              const existing = acc[orderId][recipeSku].find((c: any) => c.component_sku === row.component_sku && c.stock_type === row.stock_type && c.warehouse_name === row.warehouse_name);
-              if (existing) {
-                existing.component_qty += row.component_qty;
-              } else {
-                acc[orderId][recipeSku].push({
-                  recipe_nama: row.recipe_nama,
-                  component_nama: row.component_nama,
-                  component_sku: row.component_sku,
-                  component_qty: row.component_qty,
-                  warehouse_name: row.warehouse_name,
-                  stock_type: row.stock_type
-                });
-              }
-              return acc;
-            }, {});
+            recipeRows = recipeRes.data;
           }
         } catch (recipeErr) {
           console.warn('Failed to fetch recipe details for labels:', recipeErr);
@@ -619,7 +599,7 @@ export default function OrdersListScreen() {
       }
 
       const { processShippingLabels } = require('../../utils/printHelper');
-      const processed = processShippingLabels(list, recipesMap);
+      const processed = processShippingLabels(list, recipeRows);
       
       if (processed.error) {
         Alert.alert('Failed', processed.error);
@@ -765,9 +745,9 @@ export default function OrdersListScreen() {
 
       const list = Array.isArray(res.data) ? res.data : [res];
 
-      // Fetch recipe details if Shopee orders are present
+      // Fetch recipe details if Shopee orders are present (pencocokan berbasis ID di printHelper)
       const shopeeOrders = list.filter((it: any) => !it.error && it.data && it.platform === 'SHOPEE' && it.type === 'data');
-      let recipesMap: any = {};
+      let recipeRows: any[] = [];
       if (shopeeOrders.length > 0) {
         try {
           const orderIds = shopeeOrders.map((it: any) => it.order_id);
@@ -776,27 +756,7 @@ export default function OrdersListScreen() {
             body: JSON.stringify({ order_ids: orderIds }),
           });
           if (recipeRes?.status && Array.isArray(recipeRes.data)) {
-            recipesMap = recipeRes.data.reduce((acc: any, row: any) => {
-              const orderId = String(row.online_id || row.booking_sn || row.raw_online_id);
-              if (!acc[orderId]) acc[orderId] = {};
-              const recipeSku = String(row.recipe_sku);
-              if (!acc[orderId][recipeSku]) acc[orderId][recipeSku] = [];
-              
-              const existing = acc[orderId][recipeSku].find((c: any) => c.component_sku === row.component_sku && c.stock_type === row.stock_type && c.warehouse_name === row.warehouse_name);
-              if (existing) {
-                existing.component_qty += row.component_qty;
-              } else {
-                acc[orderId][recipeSku].push({
-                  recipe_nama: row.recipe_nama,
-                  component_nama: row.component_nama,
-                  component_sku: row.component_sku,
-                  component_qty: row.component_qty,
-                  warehouse_name: row.warehouse_name,
-                  stock_type: row.stock_type
-                });
-              }
-              return acc;
-            }, {});
+            recipeRows = recipeRes.data;
           }
         } catch (recipeErr) {
           console.warn('Failed to fetch recipe details for labels:', recipeErr);
@@ -804,7 +764,7 @@ export default function OrdersListScreen() {
       }
 
       const { processShippingLabels } = require('../../utils/printHelper');
-      const processed = processShippingLabels(list, recipesMap);
+      const processed = processShippingLabels(list, recipeRows);
 
       if (processed.error) {
         Alert.alert('Failed', processed.error);

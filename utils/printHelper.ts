@@ -17,10 +17,209 @@ export interface ProcessedLabelsResult {
   error?: string;
 }
 
+export interface ResiRecipeComponent {
+  recipe_nama: string;
+  component_nama: string;
+  component_sku: string;
+  component_qty: number;
+  warehouse_name?: string;
+  stock_type?: string;
+}
+
+interface DpRecipeGroup {
+  dp_id: number;
+  id_recipe: number;
+  recipe_sku: string;
+  recipe_nama: string;
+  recipe_qty: number;
+  boundOnlineIds: Set<string>;
+  boundOrderSkus: Set<string>;
+  hasOrderBindingMatch: boolean;
+  components: ResiRecipeComponent[];
+}
+
+export type ResiRecipeOrderIndex = Map<string, DpRecipeGroup[]>;
+
+export function buildResiRecipeOrderIndex(rows: any[]): ResiRecipeOrderIndex {
+  const index: ResiRecipeOrderIndex = new Map();
+  if (!Array.isArray(rows) || rows.length === 0) return index;
+
+  const bucketsByCanonical = new Map<string, { aliases: Set<string>; dpMap: Map<number, DpRecipeGroup> }>();
+  const aliasToCanonical = new Map<string, string>();
+
+  for (const row of rows) {
+    const keys = Array.from(
+      new Set(
+        [
+          String(row?.online_id || '').trim(),
+          String(row?.raw_online_id || '').trim(),
+          String(row?.booking_sn || '').trim(),
+        ].filter(Boolean)
+      )
+    );
+    if (keys.length === 0) continue;
+
+    let canonical = keys.map((k) => aliasToCanonical.get(k)).find(Boolean);
+    if (!canonical) {
+      canonical = keys[0];
+      bucketsByCanonical.set(canonical, { aliases: new Set<string>(), dpMap: new Map<number, DpRecipeGroup>() });
+    }
+
+    const bucket = bucketsByCanonical.get(canonical)!;
+    for (const k of keys) {
+      bucket.aliases.add(k);
+      aliasToCanonical.set(k, canonical);
+    }
+
+    const dpId = Number(row.dp_id);
+    if (!Number.isFinite(dpId)) continue;
+
+    let group = bucket.dpMap.get(dpId);
+    if (!group) {
+      group = {
+        dp_id: dpId,
+        id_recipe: Number(row.id_recipe) || 0,
+        recipe_sku: String(row.recipe_sku || '').trim(),
+        recipe_nama: String(row.recipe_nama || '').trim(),
+        recipe_qty: Number(row.recipe_qty) || 1,
+        boundOnlineIds: new Set<string>(
+          Array.isArray(row.bound_online_ids)
+            ? row.bound_online_ids.map((v: any) => String(v || '').trim()).filter(Boolean)
+            : []
+        ),
+        boundOrderSkus: new Set<string>(
+          Array.isArray(row.bound_order_skus)
+            ? row.bound_order_skus.map((v: any) => String(v || '').trim()).filter(Boolean)
+            : []
+        ),
+        hasOrderBindingMatch: Boolean(row.has_order_binding_match),
+        components: [],
+      };
+      bucket.dpMap.set(dpId, group);
+    } else {
+      if (Array.isArray(row.bound_online_ids)) {
+        for (const id of row.bound_online_ids) {
+          const clean = String(id || '').trim();
+          if (clean) group.boundOnlineIds.add(clean);
+        }
+      }
+      if (Array.isArray(row.bound_order_skus)) {
+        for (const s of row.bound_order_skus) {
+          const clean = String(s || '').trim();
+          if (clean) group.boundOrderSkus.add(clean);
+        }
+      }
+      if (row.has_order_binding_match) group.hasOrderBindingMatch = true;
+    }
+
+    const compSku = String(row.component_sku || '');
+    const warehouseName = String(row.warehouse_name || 'Stok Utama');
+    const stockType = row.stock_type ? String(row.stock_type) : undefined;
+    const compQty = Number(row.component_qty) || 0;
+
+    const existingComp = group.components.find(
+      (c) =>
+        c.component_sku === compSku &&
+        (c.warehouse_name || '') === warehouseName &&
+        (c.stock_type || '') === (stockType || '')
+    );
+    if (existingComp) {
+      existingComp.component_qty += compQty;
+    } else {
+      group.components.push({
+        recipe_nama: String(row.recipe_nama || ''),
+        component_nama: String(row.component_nama || ''),
+        component_sku: compSku,
+        component_qty: compQty,
+        warehouse_name: warehouseName,
+        ...(stockType ? { stock_type: stockType } : {}),
+      });
+    }
+  }
+
+  bucketsByCanonical.forEach((bucket) => {
+    const groups: DpRecipeGroup[] = [];
+    bucket.dpMap.forEach((g) => groups.push(g));
+    bucket.aliases.forEach((alias) => {
+      index.set(alias, groups);
+    });
+  });
+
+  return index;
+}
+
+function resolveShopeeOrderItemRecipes(
+  orderIndex: ResiRecipeOrderIndex,
+  orderKeys: string[],
+  items: any[]
+): ResiRecipeComponent[][] {
+  let orderGroups: DpRecipeGroup[] = [];
+  for (const k of orderKeys.map((v) => String(v || '').trim()).filter(Boolean)) {
+    const found = orderIndex.get(k);
+    if (found && found.length > 0) {
+      orderGroups = found;
+      break;
+    }
+  }
+  if (orderGroups.length === 0) return items.map(() => []);
+
+  const consumedDpIds = new Set<number>();
+  return items.map((item: any) => {
+    const unconsumed = orderGroups.filter((g) => !consumedDpIds.has(g.dp_id));
+    if (unconsumed.length === 0) return [];
+
+    const idOnline = item?.id_online !== undefined && item?.id_online !== null ? String(item.id_online).trim() : '';
+    const idParent = item?.id_parent !== undefined && item?.id_parent !== null ? String(item.id_parent).trim() : '';
+    const sku = item?.sku !== undefined && item?.sku !== null ? String(item.sku).trim() : '';
+    const itemQty = Math.max(1, Number(item?.qty) || 1);
+
+    let candidates: DpRecipeGroup[] = [];
+    if (idOnline) candidates = unconsumed.filter((g) => g.boundOnlineIds.has(idOnline));
+    if (candidates.length === 0 && idParent) candidates = unconsumed.filter((g) => g.boundOnlineIds.has(idParent));
+    if (candidates.length === 0 && !idOnline && !idParent && sku) {
+      candidates = unconsumed.filter((g) => g.boundOrderSkus.has(sku));
+    }
+    if (candidates.length === 0 && sku) {
+      candidates = unconsumed.filter((g) => !g.hasOrderBindingMatch && g.boundOnlineIds.size === 0 && g.recipe_sku === sku);
+    }
+    if (candidates.length === 0) return [];
+
+    const exactGroup = candidates.find((g) => g.recipe_qty === itemQty);
+    const selected: DpRecipeGroup[] = [];
+    if (exactGroup) {
+      selected.push(exactGroup);
+    } else {
+      let accQty = 0;
+      for (const cand of candidates) {
+        selected.push(cand);
+        accQty += cand.recipe_qty;
+        if (accQty >= itemQty) break;
+      }
+    }
+
+    const merged: ResiRecipeComponent[] = [];
+    for (const sg of selected) {
+      consumedDpIds.add(sg.dp_id);
+      for (const comp of sg.components) {
+        const existing = merged.find(
+          (c) =>
+            c.component_sku === comp.component_sku &&
+            (c.warehouse_name || '') === (comp.warehouse_name || '') &&
+            (c.stock_type || '') === (comp.stock_type || '')
+        );
+        if (existing) existing.component_qty += comp.component_qty;
+        else merged.push({ ...comp });
+      }
+    }
+    return merged;
+  });
+}
+
 /**
  * Generate a clean A6-styled HTML template for Shopee structured order data.
+ * Mencocokkan komponen resep secara deterministik berdasarkan ID produk marketplace (tanpa fallback urutan sisa).
  */
-export function generateShopeeLabelHtml(data: any, recipesMap: any = {}): string {
+export function generateShopeeLabelHtml(data: any, recipesSource: any = {}): string {
   if (!data) return '';
 
   const resi = data.no_resi || '';
@@ -31,34 +230,30 @@ export function generateShopeeLabelHtml(data: any, recipesMap: any = {}): string
   // Formatted deadline
   const formattedDeadline = data.ship_by_date ? moment(data.ship_by_date).format('DD/MM/YY HH:mm') : '';
 
-  // Get recipe mapping for this order
-  const orderSkuMap = recipesMap[String(data.order_id)] || {};
   const items = data.items || [];
-  
-  // Track assigned recipe SKU keys (fallback matching logic)
-  const assignedRecipeSkus = new Set<string>();
-  const directMatches = items.map((item: any) => {
-    const itemSku = item.sku || '';
-    const components = orderSkuMap[itemSku];
-    if (components && components.length > 0) {
-      assignedRecipeSkus.add(itemSku);
-      return components;
-    }
-    return null;
-  });
+  let itemRecipeGroups: ResiRecipeComponent[][];
 
-  const unassignedRecipeEntries = Object.entries(orderSkuMap)
-    .filter(([recipeSku]) => !assignedRecipeSkus.has(recipeSku));
-    
-  let fallbackIndex = 0;
-  const itemRecipeGroups = directMatches.map((match: any, idx: number) => {
-    if (match !== null) return match;
-    if (fallbackIndex < unassignedRecipeEntries.length) {
-      const [_, fallbackComponents] = unassignedRecipeEntries[fallbackIndex++];
-      return fallbackComponents;
-    }
-    return [];
-  });
+  if (recipesSource instanceof Map) {
+    itemRecipeGroups = resolveShopeeOrderItemRecipes(
+      recipesSource as ResiRecipeOrderIndex,
+      [String(data.order_id || ''), String(data.booking_sn || '')],
+      items
+    );
+  } else if (Array.isArray(recipesSource)) {
+    const idx = buildResiRecipeOrderIndex(recipesSource);
+    itemRecipeGroups = resolveShopeeOrderItemRecipes(
+      idx,
+      [String(data.order_id || ''), String(data.booking_sn || '')],
+      items
+    );
+  } else {
+    // Legacy map caller tanpa fallback urutan sisa
+    const orderSkuMap = recipesSource?.[String(data.order_id)] || {};
+    itemRecipeGroups = items.map((item: any) => {
+      const itemSku = item?.sku || '';
+      return itemSku && Array.isArray(orderSkuMap[itemSku]) ? orderSkuMap[itemSku] : [];
+    });
+  }
 
   const itemsHtml = items.map((it: any, index: number) => {
     const recipeComponents = itemRecipeGroups[index] || [];
@@ -404,6 +599,10 @@ export function processShippingLabels(list: any[], recipesMap: any = {}): Proces
   // For HTML-based layouts (Tokopedia, Lazada, Shopee data generator), combine them
   const htmlParts: string[] = [];
 
+  const normalizedRecipeSource = Array.isArray(recipesMap)
+    ? buildResiRecipeOrderIndex(recipesMap)
+    : recipesMap;
+
   for (const item of validItems) {
     if (item.type === 'HTML_ENCODED') {
       const decodedHtml = decodeBase64(item.data);
@@ -411,7 +610,7 @@ export function processShippingLabels(list: any[], recipesMap: any = {}): Proces
         htmlParts.push(decodedHtml);
       }
     } else if (item.type === 'data' && item.platform === 'SHOPEE') {
-      const shopeeHtml = generateShopeeLabelHtml(item.data, recipesMap);
+      const shopeeHtml = generateShopeeLabelHtml(item.data, normalizedRecipeSource);
       if (shopeeHtml) {
         htmlParts.push(shopeeHtml);
       }
