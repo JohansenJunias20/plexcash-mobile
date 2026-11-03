@@ -325,7 +325,7 @@ export default function PackScreen(): React.JSX.Element {
   const handleBarcodeScanned = async ({ data }: { data: string }) => {
     if (processing || isCooldownRef.current) return;
 
-    if (workflowModeRef.current === 'BUTTON_TO_SCAN' && recordingStatusRef.current === 'IDLE' && gdriveConnectedRef.current) {
+    if (enableVideoRecordRef.current && workflowModeRef.current === 'BUTTON_TO_SCAN' && recordingStatusRef.current === 'IDLE' && gdriveConnectedRef.current) {
       Alert.alert('Perhatian', 'Mode 1 aktif: Harap klik "Mulai Rekam" terlebih dahulu sebelum men-scan resi.');
       return;
     }
