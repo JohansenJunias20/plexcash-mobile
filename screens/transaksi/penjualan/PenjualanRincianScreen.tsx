@@ -484,7 +484,8 @@ export default function PenjualanRincianScreen() {
   const calculateRemaining = () => {
     const grandTotal = calculateGrandTotal();
     const bayar = parseFloat(data.bayar) || 0;
-    return Math.max(0, grandTotal - bayar);
+    // Boleh negatif: kelebihan bayar (sama dengan web, disimpan sebagai piutang negatif)
+    return grandTotal - bayar;
   };
 
   const calculateTotalPayment = () => {
@@ -914,10 +915,12 @@ export default function PenjualanRincianScreen() {
         </View>
 
         <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabelBold}>Sisa:</Text>
+          <Text style={styles.summaryLabelBold}>
+            {calculateRemaining() < 0 ? 'Sisa (Kelebihan Bayar):' : 'Sisa:'}
+          </Text>
           <Text style={[
             styles.summaryValueBold,
-            calculateRemaining() > 0 ? styles.sisaPositive : styles.sisaZero
+            calculateRemaining() !== 0 ? styles.sisaPositive : styles.sisaZero
           ]}>
             {formatCurrency(calculateRemaining())}
           </Text>
