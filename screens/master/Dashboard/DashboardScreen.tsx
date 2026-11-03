@@ -26,6 +26,7 @@ const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.r
 const ACCENT: Record<string, { color: string; icon: IconName }> = {
   batal_sudah_cetak: { color: '#EF4444', icon: 'warning-outline' },
   pembatalan: { color: '#B91C1C', icon: 'close-circle-outline' },
+  dibatalkan_harian: { color: '#BE123C', icon: 'close-circle-outline' },
   scanout_tidak_dikirim: { color: '#F97316', icon: 'car-outline' },
   belum_dikemas: { color: '#CA8A04', icon: 'cube-outline' },
   laba_minus: { color: '#DC2626', icon: 'trending-down-outline' },
@@ -211,7 +212,7 @@ function StoreAlertCard({ refreshKey }: { refreshKey: number }) {
 }
 
 // ─── Kartu widget monitoring ─────────────────────────────────────────────────────────────────────────
-function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem; config: Record<string, any>; refreshKey: number; onOpen: (bucket: string, label: string) => void }) {
+function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem; config: Record<string, any>; refreshKey: number; onOpen: (bucket: string, label: string, pembatal?: string) => void }) {
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const [data, setData] = useState<WidgetData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -328,6 +329,20 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
               );
             })}
           </View>
+          {data?.meta?.pembatal ? (
+            <View style={styles.pembatalRow}>
+              {([['pembeli', 'Pembeli', '#0284C7'], ['seller', 'Seller', '#7C3AED'], ['sistem', 'Sistem', '#64748B'], ['tidak_diketahui', 'Tak diketahui', '#94A3B8']] as const)
+                .filter(([k]) => k !== 'tidak_diketahui' || (data.meta!.pembatal![k] || 0) > 0)
+                .map(([k, label, color]) => {
+                  const n = data.meta!.pembatal![k] || 0;
+                  return (
+                    <TouchableOpacity key={k} disabled={n === 0} onPress={() => onOpen('all', '', k)} style={[styles.pembatalChip, { borderColor: color }]}>
+                      <Text style={[styles.pembatalText, { color }]}>{label}: {n.toLocaleString('id-ID')}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </View>
+          ) : null}
           {notes.length > 0 && <Text style={styles.noteText}>{notes.join(' · ')}</Text>}
         </>
         )
@@ -399,8 +414,8 @@ export default function DashboardScreen() {
     return { ok: r.ok, reason: r.reason };
   };
 
-  const openDetail = (def: CatalogItem, config: Record<string, any>, bucket: string, bucketLabel: string) => {
-    navigation.navigate('WidgetDetail', { widgetId: def.id, title: def.title, kind: def.kind, bucket, bucketLabel, config });
+  const openDetail = (def: CatalogItem, config: Record<string, any>, bucket: string, bucketLabel: string, pembatal?: string) => {
+    navigation.navigate('WidgetDetail', { widgetId: def.id, title: def.title, kind: def.kind, bucket, bucketLabel, config, pembatal });
   };
 
   // Grid 2 kolom: kartu biasa setengah lebar (kartu terakhir yang sendirian melebar), daftar toko selebar layar
@@ -418,7 +433,7 @@ export default function DashboardScreen() {
     if (!def || def.kind === 'kartu') return null;
     return (
       <View key={item.id} style={styles.half}>
-        <MonitoringCard def={def} config={item.config} refreshKey={refreshKey} onOpen={(b, l) => openDetail(def, item.config, b, l)} />
+        <MonitoringCard def={def} config={item.config} refreshKey={refreshKey} onOpen={(b, l, p) => openDetail(def, item.config, b, l, p)} />
       </View>
     );
   };
@@ -491,6 +506,9 @@ const styles = StyleSheet.create({
   cardTitle: { flex: 1, fontSize: 12, fontWeight: '800', color: '#111827' },
   bigNumber: { fontSize: 26, fontWeight: '900', marginTop: 6 },
   bucketList: { marginTop: 6, gap: 4 },
+  pembatalRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 6 },
+  pembatalChip: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 },
+  pembatalText: { fontSize: 10, fontWeight: '700' },
   rankHead: { fontSize: 10, fontWeight: '800', letterSpacing: 0.3, textTransform: 'uppercase' },
   rankEmpty: { fontSize: 11, color: '#9CA3AF', marginTop: 2 },
   rankRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 6, marginTop: 2 },

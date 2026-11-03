@@ -43,6 +43,8 @@ export interface WidgetData {
     tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number;
     // widget saldo_belum_ditarik (dihitung di background server, di-cache)
     nominal?: number; jumlah?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
+    // widget dibatalkan_harian: jumlah per pembatal (pembeli/seller/sistem/tidak_diketahui)
+    pembatal?: Record<string, number>;
   } | null;
 }
 

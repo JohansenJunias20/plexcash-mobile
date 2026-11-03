@@ -31,6 +31,11 @@ function buildVariasiMap(items?: any[]): Record<string, string> {
   return map;
 }
 
+const PEMBATAL_WARNA: Record<string, string> = { pembeli: '#0284C7', seller: '#7C3AED', sistem: '#64748B', tidak_diketahui: '#94A3B8' };
+const PEMBATAL_OPSI = [
+  { v: 'semua', l: 'Semua' }, { v: 'pembeli', l: 'Pembeli' }, { v: 'seller', l: 'Seller' }, { v: 'sistem', l: 'Sistem' }, { v: 'tidak_diketahui', l: 'Tak diketahui' },
+];
+
 /** Ringkasan khusus widget (laba, jumlah cetak, waktu scan, dll) yang ditampilkan di atas kartu pesanan. */
 function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   let color = '#6B7280';
@@ -44,6 +49,10 @@ function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   } else if (widgetId === 'pembatalan') {
     color = '#B91C1C';
     text = `Menunggu keputusan pembatalan${row.printed ? ` · sudah dicetak (${row.print_count}x)` : ''}${row.kilat ? ' · Kilat' : ''}`;
+  } else if (widgetId === 'dibatalkan_harian') {
+    color = PEMBATAL_WARNA[row.pembatal] || '#BE123C';
+    const waktu = row.tanggal_batal_perkiraan ? `order ${fmt(row.tanggal_order)} (waktu batal tidak diberikan marketplace)` : fmt(row.tanggal_batal);
+    text = `Dibatalkan oleh ${row.pembatal_label} · ${waktu}${row.cancel_reason ? ` · ${row.cancel_reason}` : ''}${row.printed ? ` · sudah dicetak (${row.print_count}x)` : ''}`;
   } else if (widgetId === 'scanout_tidak_dikirim') {
     color = '#EA580C';
     text = `Scanout ${fmt(row.scan_time)} · status masih ${row.status}`;
@@ -251,7 +260,7 @@ function BarangCard({ row, batas, syncPrice, onSaved }: { row: any; batas: numbe
 export default function WidgetDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const { widgetId, title, kind, bucket, bucketLabel, config } = route.params || {};
+  const { widgetId, title, kind, bucket, bucketLabel, config, pembatal: pembatalAwal } = route.params || {};
   const { begin, isCurrent, invalidate } = useRequestGuard();
 
   const [rows, setRows] = useState<any[]>([]);
@@ -267,6 +276,15 @@ export default function WidgetDetailScreen() {
   const isCetak = widgetId === 'resi_dicetak_hari_ini';
   const [hari, setHari] = useState(0);
   const [tanggal, setTanggal] = useState<string | null>(null);
+  // Dibatalkan Hari Ini & Kemarin: filter dibatalkan oleh (client-side; daftar sudah dimuat utuh dari server)
+  const isBatal = widgetId === 'dibatalkan_harian';
+  const [pembatal, setPembatal] = useState<string>(pembatalAwal || 'semua');
+  const jumlahPembatal = useMemo(() => {
+    const c: Record<string, number> = { semua: rows.length };
+    for (const r of rows) c[r.pembatal] = (c[r.pembatal] || 0) + 1;
+    return c;
+  }, [rows]);
+  const rowsTampil = useMemo(() => (isBatal && pembatal !== 'semua' ? rows.filter((r) => r.pembatal === pembatal) : rows), [rows, isBatal, pembatal]);
 
   const pilihHari = (h: number) => {
     if (h === hari) return;
@@ -439,6 +457,16 @@ export default function WidgetDetailScreen() {
         </View>
       )}
 
+      {isBatal && (
+        <View style={styles.hariRow}>
+          {PEMBATAL_OPSI.filter((o) => o.v !== 'tidak_diketahui' || (jumlahPembatal[o.v] || 0) > 0).map((o) => (
+            <TouchableOpacity key={o.v} onPress={() => setPembatal(o.v)} style={[styles.hariChip, pembatal === o.v && styles.hariChipOn]}>
+              <Text style={[styles.hariText, pembatal === o.v && styles.hariTextOn]}>{o.l} ({(jumlahPembatal[o.v] || 0).toLocaleString('id-ID')})</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
       ) : error ? (
@@ -448,7 +476,7 @@ export default function WidgetDetailScreen() {
         </View>
       ) : (
         <FlatList
-          data={rows}
+          data={rowsTampil}
           keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || it.id || ''}-${it.bucket || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
@@ -474,7 +502,7 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 17, fontWeight: '700', color: '#1F2937' },
   headerSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  hariRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  hariRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   hariChip: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#F9FAFB' },
   hariChipOn: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
   hariText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
