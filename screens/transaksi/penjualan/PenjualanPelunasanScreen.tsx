@@ -254,7 +254,8 @@ export default function PenjualanPelunasanScreen() {
           sisa: total - bayar,
         };
       })
-      .filter((i: SisaItem) => i.sisa > 0)
+      // sisa < 0 = kelebihan bayar: tampil sebagai baris minus (pemotong) seperti DP, sama dengan website
+      .filter((i: SisaItem) => Math.abs(i.sisa) > 0.005)
       .sort((a: SisaItem, b: SisaItem) => b.id - a.id);
   }, [customer.id]);
 
@@ -364,8 +365,8 @@ export default function PenjualanPelunasanScreen() {
         if (isNaN(val)) return item;
         const totalNum = toNum(item.total);
 
-        if ((item.idDP || 0) > 0 || (item.idRetur || 0) > 0) {
-          // Retur / DP bernilai negatif: user cukup ketik angka, dipaksa negatif & dibatasi total
+        if ((item.idDP || 0) > 0 || (item.idRetur || 0) > 0 || totalNum < 0) {
+          // Retur / DP / nota kelebihan bayar bernilai negatif: user cukup ketik angka, dipaksa negatif & dibatasi total
           const cap = Math.abs(totalNum);
           if (Math.abs(val) > cap) return { ...item, bayar: String(-cap) };
           return { ...item, bayar: '-' + text.replace('-', '') };
@@ -406,6 +407,9 @@ export default function PenjualanPelunasanScreen() {
       : `DP/${item.idDP}`;
 
   const getItemBadgeInfo = (item: PelunasanItem) => {
+    if ((item.idPenjualan || 0) > 0 && toNum(item.total) < 0) {
+      return { label: 'KELEBIHAN BAYAR', code: itemLabel(item), bg: '#FEF3C7', text: '#92400E', border: '#FDE68A' };
+    }
     if ((item.idPenjualan || 0) > 0) {
       return { label: 'PENJUALAN', code: itemLabel(item), bg: '#DBEAFE', text: '#1E40AF', border: '#BFDBFE' };
     }
