@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, FlatList, Alert, ActivityIndicator, Linking, TextInput, ScrollView, RefreshControl, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, FlatList, Alert, ActivityIndicator, Linking, TextInput, ScrollView, RefreshControl, Platform, Modal, Switch } from 'react-native';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Camera, useCameraDevice, useCodeScanner } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,6 +34,50 @@ export default function ScanOutScreen(): JSX.Element {
   // Detail barang (gambar, nama, varian, SKU, qty) paket yang baru di-scan; hanya tampil bila setting aktif.
   const scanDetailEnabled = useScanDetailSetting();
   const [scanDetail, setScanDetail] = useState<ScanDetail | null>(null);
+  // Setting "Terima pesanan instant otomatis" (tabel settings, kunci per tenant).
+  const [settingsVisible, setSettingsVisible] = useState(false);
+  const [autoAcceptInstant, setAutoAcceptInstant] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const settingsGuard = useRequestGuard();
+
+  const openScanSettings = async () => {
+    setSettingsVisible(true);
+    setSettingsLoading(true);
+    const requestId = settingsGuard.begin();
+    try {
+      const result = await ApiService.get('/get/settings');
+      if (!settingsGuard.isCurrent(requestId)) return;
+      if (result?.status && Array.isArray(result.data)) {
+        const row = result.data.find((s: any) => s.setting === 'scanout_terima_instant_otomatis');
+        setAutoAcceptInstant(row?.value === '1' || row?.value === 'true');
+      }
+    } catch (e) {
+      if (!settingsGuard.isCurrent(requestId)) return;
+      Alert.alert('Gagal', 'Tidak bisa memuat pengaturan. Coba lagi.');
+    } finally {
+      if (settingsGuard.isCurrent(requestId)) setSettingsLoading(false);
+    }
+  };
+
+  const toggleAutoAcceptInstant = async (value: boolean) => {
+    const previous = autoAcceptInstant;
+    setAutoAcceptInstant(value);
+    setSettingsSaving(true);
+    try {
+      const res = await ApiService.authenticatedRequest('/settings', {
+        method: 'POST',
+        body: JSON.stringify({ scanout_terima_instant_otomatis: value }),
+      });
+      if (!res?.status) throw new Error(res?.reason || 'Gagal menyimpan');
+    } catch (e: any) {
+      setAutoAcceptInstant(previous);
+      Alert.alert('Gagal', e?.message || 'Pengaturan tidak tersimpan.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   const inputRef = useRef<TextInput>(null);
   const isCooldownRef = useRef(false);
   const isProcessingRef = useRef(false);
@@ -330,11 +375,16 @@ export default function ScanOutScreen(): JSX.Element {
           orderNumber: data,
           timestamp: new Date(response.data.time_scan),
           status: 'success',
-          message: response.message,
+          message: response.auto_accept?.message
+            ? `${response.message} — ${response.auto_accept.message}`
+            : response.message,
         };
 
         setScannedOrders(prev => [newOrder, ...prev]);
         setScanDetail(response.details || null);
+        if (response.auto_accept && response.auto_accept.success === false) {
+          Alert.alert('Terima otomatis gagal', response.auto_accept.message || 'Pesanan instant belum diterima, terima manual di Pesanan.');
+        }
 
         // NO ALERT for success - only visual feedback (green card) and haptic
         // Berikan cooldown 1.5 detik agar operator sempat memindahkan kamera ke paket berikutnya
@@ -499,21 +549,48 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
           <Ionicons name="menu" size={28} color="#f59e0b" />
         </TouchableOpacity>
         <Text style={styles.topHeaderTitle}>Scan Out</Text>
-        {activeTab === 0 ? (
-          <TouchableOpacity
-            style={styles.cameraToggleButton}
-            onPress={() => setIsCameraActive(prev => !prev)}
-          >
-            <Ionicons 
-              name={isCameraActive ? "videocam" : "videocam-off"} 
-              size={24} 
-              color={isCameraActive ? "#10B981" : "#EF4444"} 
-            />
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {activeTab === 0 && (
+            <TouchableOpacity
+              style={styles.cameraToggleButton}
+              onPress={() => setIsCameraActive(prev => !prev)}
+            >
+              <Ionicons
+                name={isCameraActive ? "videocam" : "videocam-off"}
+                size={24}
+                color={isCameraActive ? "#10B981" : "#EF4444"}
+              />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity style={styles.cameraToggleButton} onPress={openScanSettings}>
+            <Ionicons name="settings-outline" size={22} color="#6b7280" />
           </TouchableOpacity>
-        ) : (
-          <View style={styles.headerRight} />
-        )}
+        </View>
       </View>
+
+      <Modal visible={settingsVisible} transparent animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
+        <View style={styles.settingsBackdrop}>
+          <View style={styles.settingsCard}>
+            <Text style={styles.settingsTitle}>Pengaturan Scan Out</Text>
+            <View style={styles.settingsRow}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={styles.settingsLabel}>Terima pesanan instant otomatis</Text>
+                <Text style={styles.settingsHint}>
+                  Setelah resi berhasil di-scan, pesanan kurir instant yang masih berstatus Pesanan Baru langsung diterima (pickup).
+                </Text>
+              </View>
+              {settingsLoading || settingsSaving ? (
+                <ActivityIndicator size="small" color="#f59e0b" />
+              ) : (
+                <Switch value={autoAcceptInstant} onValueChange={toggleAutoAcceptInstant} trackColor={{ true: '#f59e0b' }} />
+              )}
+            </View>
+            <TouchableOpacity style={styles.settingsClose} onPress={() => setSettingsVisible(false)}>
+              <Text style={styles.settingsCloseText}>Tutup</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* Tabs */}
       <View style={styles.tabContainer}>
@@ -911,6 +988,14 @@ const styles = StyleSheet.create({
   topHeaderTitle: { fontSize: 18, fontWeight: '600', color: '#111827', flex: 1, textAlign: 'center', marginLeft: 38 },
   cameraToggleButton: { padding: 5, marginRight: 8 },
   headerRight: { width: 38 },
+  settingsBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 24 },
+  settingsCard: { backgroundColor: 'white', borderRadius: 14, padding: 18 },
+  settingsTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 14 },
+  settingsRow: { flexDirection: 'row', alignItems: 'center' },
+  settingsLabel: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  settingsHint: { fontSize: 12, color: '#6b7280', marginTop: 4 },
+  settingsClose: { alignSelf: 'flex-end', marginTop: 16, paddingVertical: 8, paddingHorizontal: 12 },
+  settingsCloseText: { color: '#f59e0b', fontWeight: '600', fontSize: 14 },
   container: {
     flex: 1,
     backgroundColor: '#f9fafb',
