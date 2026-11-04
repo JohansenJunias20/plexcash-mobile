@@ -464,6 +464,9 @@ export default function MutasiAkunScreen() {
       case 'STOKOP':
         navigation.navigate('StokOpname' as never);
         break;
+      case 'VALAS.SO':
+        navigation.navigate('KonversiValas' as never);
+        break;
       case 'RO':
         navigation.navigate('ReturOnline' as never);
         break;
