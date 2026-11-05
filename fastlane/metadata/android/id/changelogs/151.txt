@@ -1,0 +1,1 @@
+﻿Dashboard: widget Dibatalkan Hari Ini & Kemarin dengan filter pembatal. Laporan Barang: Top Barang. Kelebihan bayar tampil di Rincian Penjualan & Pelunasan Jual. Mutasi Akun: baris opname valas. Pack: scan resi tanpa rekam video. Perbaikan pencocokan komponen resep.
