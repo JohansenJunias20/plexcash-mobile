@@ -1146,6 +1146,11 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                   {(detail.status || 'UNKNOWN').toUpperCase()}
                 </Text>
               </View>
+              {!!detail.has_retur && (
+                <View style={[styles.statusBadge, { backgroundColor: '#FFEDD5', paddingHorizontal: 8, paddingVertical: 4, marginTop: 6 }]}>
+                  <Text style={[styles.statusText, { color: '#C2410C', fontSize: 10 }]}>SUDAH RETUR</Text>
+                </View>
+              )}
               {detail.scanned || !!detail.scan_timestamp ? (
                 <View style={[styles.statusBadge, { backgroundColor: '#D1FAE5', paddingHorizontal: 8, paddingVertical: 4, marginTop: 6 }]}>
                   <Text style={[styles.statusText, { color: '#065F46', fontSize: 10 }]}>SUDAH SCAN</Text>

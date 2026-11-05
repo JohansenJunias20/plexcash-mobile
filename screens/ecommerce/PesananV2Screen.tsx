@@ -1638,7 +1638,7 @@ export default function PesananV2Screen() {
                               shop_id: item.shop_id || item.id_toko,
                               order_status: item.status,
                               has_penjualan: item.has_penjualan,
-                              has_retur: item.has_retur || item.retur,
+                              has_retur: item.has_retur || item.retur || item.isReturned,
                               source: 'pesanan_v2',
                               payment_method: item.payment_method,
                               // Nama varian per SKU/id_online dari daftar (endpoint detail tidak mengirim varian)
