@@ -16,6 +16,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppStackParamList } from '../../navigation/RootNavigator';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
+import { useAccess } from '../../context/AccessContext';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'BundlingEdit'>;
@@ -32,6 +33,8 @@ interface BundlingItemDetail {
 export default function BundlingEditScreen(): JSX.Element {
   const navigation = useNavigation<Nav>();
   const route = useRoute<RouteParams>();
+  const { access } = useAccess();
+  const canSeeHpp = !!access?.master?.show_hpp;
   const bundlingId = route.params?.id;
   const isEditMode = bundlingId !== undefined;
 
@@ -356,14 +359,16 @@ export default function BundlingEditScreen(): JSX.Element {
                 editable={false}
               />
             </View>
-            <View style={styles.formGroup}>
-              <Text style={styles.label}>HPP Total</Text>
-              <TextInput
-                style={[styles.input, styles.inputDisabled]}
-                value={String(hpp)}
-                editable={false}
-              />
-            </View>
+            {canSeeHpp && (
+              <View style={styles.formGroup}>
+                <Text style={styles.label}>HPP Total</Text>
+                <TextInput
+                  style={[styles.input, styles.inputDisabled]}
+                  value={String(hpp)}
+                  editable={false}
+                />
+              </View>
+            )}
           </View>
         </View>
 

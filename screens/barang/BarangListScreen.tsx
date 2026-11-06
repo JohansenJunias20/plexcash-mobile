@@ -590,7 +590,7 @@ export default function BarangListScreen() {
               <Text style={styles.badgeWarehouse}>WH: {item.total_warehouse_stock} ▾</Text>
             </TouchableOpacity>
           )}
-          <Text style={styles.badgeHpp}>HPP: {formatCurrency(item.hpp)}</Text>
+          {canSeeHpp && <Text style={styles.badgeHpp}>HPP: {formatCurrency(item.hpp)}</Text>}
           {/* DPP Hidden as requested */}
           <Text style={styles.badge}>Offline: {formatCurrency(item.hargajual)}</Text>
           <Text style={styles.badge}>Online: {formatCurrency(item.hargajual2)}</Text>
