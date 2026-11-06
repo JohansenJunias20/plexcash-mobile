@@ -46,6 +46,7 @@ interface AccessPermissions {
     ecommerce_chat?: boolean;
     booking_orders?: boolean;
     naikkan_produk?: boolean;
+    iklan_shopee?: boolean;
     proses_otomatis?: boolean;
     ecommerce_tools?: {
       product?: boolean;

@@ -62,6 +62,7 @@ export const AVAILABLE_MENUS: MenuItem[] = [
 
   // ECOMMERCE
   { id: 'KesehatanToko', label: 'Kesehatan Toko', subtitle: 'Account Health', icon: 'heart-half-outline', route: 'KesehatanToko', category: 'ECOMMERCE', accessKey: 'ecommerce.kesehatan_toko' },
+  { id: 'IklanShopee', label: 'Iklan Shopee', subtitle: 'Biaya Iklan & ROAS', icon: 'megaphone-outline', route: 'IklanShopee', category: 'ECOMMERCE', accessKey: 'ecommerce.iklan_shopee' },
   { id: 'DiskonScreen', label: 'Diskon & Promo', subtitle: 'Promo & Harga Coret', icon: 'pricetag-outline', route: 'DiskonScreen', category: 'ECOMMERCE', accessKey: 'ecommerce.diskon' },
 
   { id: 'PesananV2', label: 'Pesanan V2', subtitle: 'Ecommerce Orders', icon: 'cart', route: 'PesananV2', category: 'ECOMMERCE', accessKey: 'ecommerce.pesanan' },

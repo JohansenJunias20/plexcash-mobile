@@ -83,6 +83,7 @@ import PesanBarangScreen from '../screens/transaksi/PesanBarangScreen';
 
 // ECOMMERCE Section
 import DiskonScreen from '../screens/ecommerce/Diskon/DiskonScreen';
+import IklanShopeeScreen from '../screens/ecommerce/IklanShopeeScreen';
 import EcommerceChatScreen from '../screens/ecommerce/EcommerceChatScreen';
 import EcommerceChatDetailScreenBase from '../screens/ecommerce/EcommerceChatDetailScreen';
 import NotifikasiScreen from '../screens/ecommerce/NotifikasiScreen';
@@ -499,6 +500,7 @@ const DrawerNavigatorContent = () => {
 
       {/* ECOMMERCE Section - Using Stack Navigators */}
       <Drawer.Screen name="DiskonScreen" component={DiskonScreen} />
+      <Drawer.Screen name="IklanShopee" component={IklanShopeeScreen} />
       <Drawer.Screen name="FlashSale" component={FlashSaleStackScreen} />
       <Drawer.Screen name="Pesanan" component={OrdersStackScreen} />
       <Drawer.Screen name="PesananV2" component={PesananV2StackScreen} />
