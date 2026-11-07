@@ -284,15 +284,19 @@ export default function WidgetDetailScreen() {
     for (const r of rows) c[r.pembatal] = (c[r.pembatal] || 0) + 1;
     return c;
   }, [rows]);
-  // Resi Dicetak: filter jenis pesanan (Standard = bukan Kilat; client-side, r.kilat dari server)
-  const [jenis, setJenis] = useState<'semua' | 'standard' | 'kilat'>('semua');
+  // Resi Dicetak: filter jenis pesanan (client-side; r.kilat dan r.standard_booking dari server).
+  // Standard by Booking = pesanan asli yang dicocokkan ke booking Kilat, dihitung di hari pesanan cocok (bukan hari booking dibuat).
+  type JenisCetak = 'standard' | 'standard_booking' | 'kilat';
+  const jenisCetakOf = (r: any): JenisCetak => (r.standard_booking ? 'standard_booking' : r.kilat ? 'kilat' : 'standard');
+  const [jenis, setJenis] = useState<'semua' | JenisCetak>('semua');
   const jumlahJenis = useMemo(() => {
-    const kilat = rows.filter((r) => r.kilat).length;
-    return { semua: rows.length, standard: rows.length - kilat, kilat };
+    const c = { semua: rows.length, standard: 0, standard_booking: 0, kilat: 0 };
+    for (const r of rows) c[jenisCetakOf(r)]++;
+    return c;
   }, [rows]);
   const rowsTampil = useMemo(() => {
     if (isBatal && pembatal !== 'semua') return rows.filter((r) => r.pembatal === pembatal);
-    if (isCetak && jenis !== 'semua') return rows.filter((r) => !!r.kilat === (jenis === 'kilat'));
+    if (isCetak && jenis !== 'semua') return rows.filter((r) => jenisCetakOf(r) === jenis);
     return rows;
   }, [rows, isBatal, pembatal, isCetak, jenis]);
 
@@ -381,7 +385,8 @@ export default function WidgetDetailScreen() {
       // Resi Dicetak: Kilat yang cuma berupa kode booking tidak ada di Pesanan V2 (database); ambil detailnya
       // dari API marketplace agar kartunya sama dengan Standard.
       if (isCetak && detail.kind === 'order') {
-        const kilatRows = detail.rows.filter((r: any) => r.kilat);
+        // Standard by Booking sudah pesanan asli di database (kartu dari fetchOrdersByIds), bukan kode booking mentah
+        const kilatRows = detail.rows.filter((r: any) => r.kilat && !r.standard_booking);
         if (kilatRows.length > 0) {
           try {
             const kilatCards = await fetchKilatCardsByIds(kilatRows.map((r: any) => String(r.id_online)), kilatRows);
@@ -521,7 +526,7 @@ export default function WidgetDetailScreen() {
             </TouchableOpacity>
           ))}
           <View style={{ width: '100%', height: 0 }} />
-          {([{ v: 'semua', l: 'Semua' }, { v: 'standard', l: 'Standard' }, { v: 'kilat', l: 'Pengiriman Kilat' }] as const).map((o) => (
+          {([{ v: 'semua', l: 'Semua' }, { v: 'standard', l: 'Standard' }, { v: 'standard_booking', l: 'Standard by Booking' }, { v: 'kilat', l: 'Pengiriman Kilat' }] as const).map((o) => (
             <TouchableOpacity key={o.v} onPress={() => setJenis(o.v)} style={[styles.hariChip, jenis === o.v && styles.hariChipOn]}>
               <Text style={[styles.hariText, jenis === o.v && styles.hariTextOn]}>{o.l} ({jumlahJenis[o.v].toLocaleString('id-ID')})</Text>
             </TouchableOpacity>
