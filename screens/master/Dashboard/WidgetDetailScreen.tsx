@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -296,10 +296,38 @@ export default function WidgetDetailScreen() {
     return rows;
   }, [rows, isBatal, pembatal, isCetak, jenis]);
 
+  // Resi Dicetak: pesanan yang dicentang (kunci = id_online)
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const semuaTercentang = rowsTampil.length > 0 && rowsTampil.every((r) => selected.has(r.id_online));
+  const toggleSelect = (idOnline: string) => setSelected((prev) => {
+    const next = new Set(prev);
+    if (next.has(idOnline)) next.delete(idOnline); else next.add(idOnline);
+    return next;
+  });
+  const toggleSemua = () => setSelected((prev) => {
+    const next = new Set(prev);
+    if (semuaTercentang) rowsTampil.forEach((r) => next.delete(r.id_online));
+    else rowsTampil.forEach((r) => next.add(r.id_online));
+    return next;
+  });
+  // Rekap teks pesanan terpilih (no. pesanan, resi, daftar barang) untuk dibagikan/disalin
+  const bagikanPilihan = async () => {
+    const baris = rows.filter((r) => selected.has(r.id_online)).map((r) => {
+      const items: any[] = orders[r.id_online]?.items || r.items || [];
+      const barang = items.map((it) => `  - ${it.nama || it.name || '-'}${it.sku ? ` (${it.sku})` : ''} x${it.qty || 1}`).join('\n');
+      return `${r.id_online}${r.no_resi ? ` · Resi ${r.no_resi}` : ''}${r.shop_name ? ` · ${r.shop_name}` : ''}${barang ? `\n${barang}` : ''}`;
+    });
+    if (baris.length === 0) return;
+    try {
+      await Share.share({ message: `Resi dicetak${tanggal ? ` ${tanggal}` : ''} (${baris.length} pesanan)\n\n${baris.join('\n\n')}` });
+    } catch { /* dibatalkan pengguna */ }
+  };
+
   const pilihHari = (h: number) => {
     if (h === hari) return;
     // Kosongkan data hari sebelumnya supaya tidak sempat tampil di hari yang baru dipilih
     invalidate();
+    setSelected(new Set());
     setRows([]);
     setOrders({});
     setTotal(0);
@@ -334,6 +362,7 @@ export default function WidgetDetailScreen() {
       if (!isCurrent(id)) return;
       setTanggal(detail.tanggal || null);
       setRows(detail.rows);
+      setSelected(new Set());
       setTotal(detail.total);
       setTruncated(detail.truncated);
       setOrders({});
@@ -450,14 +479,23 @@ export default function WidgetDetailScreen() {
       <View style={{ marginBottom: 12 }}>
         <ExtraStrip widgetId={widgetId} row={item} />
         {full ? (
-          <PesananV2OrderCard order={full} isSelected={false} onToggleSelect={() => {}} onPress={() => openOrder(full)} />
+          <PesananV2OrderCard
+            order={full}
+            isSelected={isCetak && selected.has(item.id_online)}
+            onToggleSelect={isCetak ? () => toggleSelect(item.id_online) : () => {}}
+            onPress={() => openOrder(full)}
+          />
         ) : (
-          <View style={styles.fallback}>
+          <TouchableOpacity activeOpacity={isCetak ? 0.7 : 1} onPress={isCetak ? () => toggleSelect(item.id_online) : undefined} style={[styles.fallback, isCetak && selected.has(item.id_online) && styles.fallbackOn]}>
             <Text style={styles.fallbackId}>{item.id_online}</Text>
             <Text style={styles.fallbackLine}>{item.shop_name} · {item.platform}</Text>
             <Text style={styles.fallbackLine}>{fmt(item.tanggal_order)} · {item.status}</Text>
             {item.no_resi ? <Text style={styles.fallbackLine}>Resi: {item.no_resi}</Text> : null}
-          </View>
+            {/* Daftar barang dari server (widget Resi Dicetak); server lama tidak mengirim items */}
+            {Array.isArray(item.items) ? item.items.map((it: any, k: number) => (
+              <Text key={k} style={styles.fallbackLine}>• {it.nama}{it.sku ? ` (${it.sku})` : ''} x{it.qty}</Text>
+            )) : null}
+          </TouchableOpacity>
         )}
       </View>
     );
@@ -491,6 +529,24 @@ export default function WidgetDetailScreen() {
         </View>
       )}
 
+      {isCetak && !loading && !error && rowsTampil.length > 0 && kind === 'order' && (
+        <View style={styles.pilihBar}>
+          <TouchableOpacity onPress={toggleSemua} style={styles.pilihBtn}>
+            <Ionicons name={semuaTercentang ? 'checkbox' : 'square-outline'} size={20} color="#4F46E5" />
+            <Text style={styles.pilihText}>{semuaTercentang ? 'Batal pilih semua' : 'Pilih semua'}</Text>
+          </TouchableOpacity>
+          {selected.size > 0 ? (
+            <>
+              <Text style={styles.pilihCount}>{selected.size} dipilih</Text>
+              <TouchableOpacity onPress={bagikanPilihan} style={styles.pilihBtn}>
+                <Ionicons name="share-outline" size={20} color="#4F46E5" />
+                <Text style={styles.pilihText}>Bagikan</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
+        </View>
+      )}
+
       {isBatal && (
         <View style={styles.hariRow}>
           {PEMBATAL_OPSI.filter((o) => o.v !== 'tidak_diketahui' || (jumlahPembatal[o.v] || 0) > 0).map((o) => (
@@ -511,6 +567,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rowsTampil}
+          extraData={selected}
           keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || it.id || ''}-${it.bucket || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
@@ -546,6 +603,11 @@ const styles = StyleSheet.create({
   stripText: { fontSize: 12, fontWeight: '700' },
   stripNote: { fontSize: 11, color: '#92400E', marginTop: 2 },
   fallback: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB' },
+  fallbackOn: { borderColor: '#4F46E5', backgroundColor: '#EEF2FF' },
+  pilihBar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  pilihBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pilihText: { fontSize: 13, fontWeight: '700', color: '#4F46E5' },
+  pilihCount: { fontSize: 13, fontWeight: '700', color: '#374151', flex: 1, textAlign: 'right' },
   fallbackId: { fontWeight: '700', color: '#111827' },
   fallbackLine: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   returCard: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB', marginBottom: 12 },
