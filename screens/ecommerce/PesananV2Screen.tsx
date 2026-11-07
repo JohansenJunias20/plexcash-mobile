@@ -415,7 +415,10 @@ export default function PesananV2Screen() {
                     orderType: 'PENGIRIMAN KILAT',
                 }))
                 .filter(o => filterTab(o) && filterSearch(o) && filterKurir(o) && filterPenjualanSkuPlatform(o)
-                    && (effectiveOrderType !== 'standard_booking' || isStandardByBooking(o)));
+                    && (effectiveOrderType !== 'standard_booking' || isStandardByBooking(o))
+                    // Booking yang sudah punya pesanan di DB (order_status terisi) sudah ada di daftar server dengan data lengkap
+                    // dan urutan benar; baris booking-nya (Rp 0, Belum Pack) tidak boleh menggantikannya.
+                    && (effectiveOrderType === 'kilat' || !o.order_status));
                 
             // Ensure standard booleans for kilat as well using flexible checks
             preFilteredKilat.forEach((o: any) => {
