@@ -318,12 +318,16 @@ export default function PesananV2Screen() {
 
             const filterTab = (o: any) => {
                 if (effectiveStatus === 'SEMUA') return true;
-                const s = mapStatus(o.booking_status || o.status);
+                // Booking yang sudah punya pesanan di DB memakai status pesanan asli (bukan status booking MATCHED → DIPROSES).
+                const s = o.order_status || mapStatus(o.booking_status || o.status);
                 // Kilat mengikuti mapping status yang sama seperti pesanan standar: DIPROSES
                 // hanya tampil di tab SIAP DIKIRIM, bukan didobel-tampilkan di PESANAN BARU.
                 if (effectiveStatus === 'PESANAN BARU' && s === 'PESANAN BARU') return true;
                 if (effectiveStatus === 'SIAP DIKIRIM' && s === 'DIPROSES') return true;
-                if (effectiveStatus === 'DIKIRIM' && s === 'PERJALANAN') return (params?.filter_pengiriman ?? filterPengiriman) !== 'sampai';
+                if (effectiveStatus === 'DIKIRIM' && (s === 'PERJALANAN' || s === 'SAMPAI TUJUAN')) {
+                    const fp = params?.filter_pengiriman ?? filterPengiriman;
+                    return fp === 'sampai' ? s === 'SAMPAI TUJUAN' : fp === 'perjalanan' ? s === 'PERJALANAN' : true;
+                }
                 if (effectiveStatus === 'SELESAI' && s === 'SELESAI') return true;
                 if (effectiveStatus === 'DIBATALKAN' && s === 'DIBATALKAN') return true;
                 if (effectiveStatus === 'PEMBATALAN' && s === 'PEMBATALAN') return true;
@@ -393,7 +397,7 @@ export default function PesananV2Screen() {
                     ecommerce_name: ecommerceList.find((e: any) => e.id === (o.id_ecommerce || o.ecommerce_id))?.name || `Shop ID: ${o.id_ecommerce || o.ecommerce_id}`,
                     platform: o.platform || 'SHOPEE',
                     // Map display fields from raw booking response
-                    status: mapStatus(o.booking_status || o.status),
+                    status: o.order_status || mapStatus(o.booking_status || o.status),
                     buyer_username: o.recipient_address?.name || o.buyer_username || '-',
                     buyer_city: o.recipient_address?.city || o.buyer_city || '-',
                     nama_kurir: o.shipping_carrier || o.nama_kurir || '-',
@@ -527,7 +531,7 @@ export default function PesananV2Screen() {
           if (statusRes?.status && statusRes.data) {
             allKilatOrders = allKilatOrders.map((b: any) => {
               const st = statusRes.data[b.booking_sn || b.order_sn];
-              return st ? { ...b, has_penjualan: !!st.has_penjualan, isReturned: !!st.has_retur, lunas: !!st.has_lunas, id_penjualan: st.id_penjualan ?? null } : b;
+              return st ? { ...b, has_penjualan: !!st.has_penjualan, isReturned: !!st.has_retur, lunas: !!st.has_lunas, id_penjualan: st.id_penjualan ?? null, order_status: st.order_status ?? null } : b;
             });
           }
         } catch (statusErr) {
