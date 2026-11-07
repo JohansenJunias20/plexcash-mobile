@@ -23,6 +23,7 @@ import AppDateTimePicker from '../../../components/AppDateTimePicker';
 import PreOrderBarangModal from '../../../components/PreOrderBarangModal';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
+import { useAccess } from '../../../context/AccessContext';
 
 const PAGE_SIZE = 30;
 
@@ -115,6 +116,9 @@ function filterParams(f: Filters): Record<string, string> {
 
 export default function BarangTidakLakuTab() {
   const { begin, isCurrent } = useRequestGuard();
+  // HPP, markup, dan nilai tertahan hanya untuk akun berizin Show HPP (server juga mengosongkannya)
+  const { access } = useAccess();
+  const canSeeHpp = !!access?.master?.show_hpp;
   const [data, setData] = useState<any[]>([]);
   const [summary, setSummary] = useState<Summary>({ total: 0, belum_terjual: 0, nilai_tertahan: 0 });
   const [page, setPage] = useState(1);
@@ -302,20 +306,24 @@ export default function BarangTidakLakuTab() {
             <Text style={styles.label}>Kategori/Merk</Text>
             <Text style={styles.value}>{item.kategori || '-'} / {item.merk || '-'}</Text>
           </View>
-          <View style={styles.row}>
-            <Text style={styles.label}>HPP</Text>
-            <Text style={styles.value}>{currency(Number(item.hpp) || 0)}</Text>
-          </View>
+          {canSeeHpp && (
+            <View style={styles.row}>
+              <Text style={styles.label}>HPP</Text>
+              <Text style={styles.value}>{currency(Number(item.hpp) || 0)}</Text>
+            </View>
+          )}
           <View style={styles.row}>
             <Text style={styles.label}>Harga Jual 2</Text>
             <Text style={styles.value}>{currency(Number(item.hargajual2) || 0)}</Text>
           </View>
-          <View style={styles.row}>
-            <Text style={styles.label}>Markup (HJ2 vs HPP)</Text>
-            <Text style={[styles.value, markup != null && markup < 0 && { color: '#dc2626' }]}>
-              {formatMarkup(markup)}
-            </Text>
-          </View>
+          {canSeeHpp && (
+            <View style={styles.row}>
+              <Text style={styles.label}>Markup (HJ2 vs HPP)</Text>
+              <Text style={[styles.value, markup != null && markup < 0 && { color: '#dc2626' }]}>
+                {formatMarkup(markup)}
+              </Text>
+            </View>
+          )}
           <View style={styles.row}>
             <Text style={styles.label}>Pre Order (pending)</Text>
             {preorder > 0 ? (
@@ -462,10 +470,12 @@ export default function BarangTidakLakuTab() {
           <Text style={styles.summaryTitle}>Belum Pernah Terjual</Text>
           <Text style={[styles.summaryValue, { color: '#d97706' }]}>{summary.belum_terjual}</Text>
         </View>
-        <View style={[styles.summaryBox, { backgroundColor: '#fee2e2' }]}>
-          <Text style={styles.summaryTitle}>Nilai Stok Tertahan</Text>
-          <Text style={[styles.summaryValue, { color: '#dc2626' }]}>{currency(summary.nilai_tertahan)}</Text>
-        </View>
+        {canSeeHpp && (
+          <View style={[styles.summaryBox, { backgroundColor: '#fee2e2' }]}>
+            <Text style={styles.summaryTitle}>Nilai Stok Tertahan</Text>
+            <Text style={[styles.summaryValue, { color: '#dc2626' }]}>{currency(summary.nilai_tertahan)}</Text>
+          </View>
+        )}
       </View>
 
       {/* List: paginasi server, halaman berikutnya dimuat saat menggulir ke bawah */}
@@ -499,7 +509,7 @@ export default function BarangTidakLakuTab() {
             <Text style={styles.sheetTitle}>Urutkan Berdasarkan</Text>
             <Text style={styles.sheetHint}>Ketuk lagi pilihan yang sama untuk membalik urutan.</Text>
             <ScrollView style={{ maxHeight: 420 }}>
-              {SORT_OPTIONS.map(o => {
+              {SORT_OPTIONS.filter(o => canSeeHpp || (o.key !== 'hpp' && o.key !== 'markup')).map(o => {
                 const active = o.key === sortKey;
                 return (
                   <TouchableOpacity key={o.key} style={[styles.sortRow, active && styles.sortRowActive]} onPress={() => pickSort(o.key)}>
@@ -527,9 +537,9 @@ export default function BarangTidakLakuTab() {
               <View style={styles.fieldRow}>{textField('sku')}{textField('satuan')}</View>
               <View style={styles.fieldRow}>{textField('kategori')}{textField('merk')}</View>
               {rangeRow(['stok_min', 'Stok min'], ['stok_max', 'Stok maks'])}
-              {rangeRow(['hpp_min', 'HPP min'], ['hpp_max', 'HPP maks'])}
+              {canSeeHpp && rangeRow(['hpp_min', 'HPP min'], ['hpp_max', 'HPP maks'])}
               {rangeRow(['hj2_min', 'Harga Jual 2 min'], ['hj2_max', 'Harga Jual 2 maks'])}
-              {rangeRow(['markup_min', 'Markup min (%)'], ['markup_max', 'Markup maks (%)'])}
+              {canSeeHpp && rangeRow(['markup_min', 'Markup min (%)'], ['markup_max', 'Markup maks (%)'])}
               {rangeRow(['preorder_min', 'Pre Order min'], ['preorder_max', 'Pre Order maks'])}
               {rangeRow(['hari_min', 'Tidak terjual ≥ (hari)'], ['hari_max', 'Tidak terjual ≤ (hari)'])}
               {rangeRow(['umur_min', 'Umur min (hari)'], ['umur_max', 'Umur maks (hari)'])}
