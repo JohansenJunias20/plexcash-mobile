@@ -284,7 +284,17 @@ export default function WidgetDetailScreen() {
     for (const r of rows) c[r.pembatal] = (c[r.pembatal] || 0) + 1;
     return c;
   }, [rows]);
-  const rowsTampil = useMemo(() => (isBatal && pembatal !== 'semua' ? rows.filter((r) => r.pembatal === pembatal) : rows), [rows, isBatal, pembatal]);
+  // Resi Dicetak: filter jenis pesanan (Standard = bukan Kilat; client-side, r.kilat dari server)
+  const [jenis, setJenis] = useState<'semua' | 'standard' | 'kilat'>('semua');
+  const jumlahJenis = useMemo(() => {
+    const kilat = rows.filter((r) => r.kilat).length;
+    return { semua: rows.length, standard: rows.length - kilat, kilat };
+  }, [rows]);
+  const rowsTampil = useMemo(() => {
+    if (isBatal && pembatal !== 'semua') return rows.filter((r) => r.pembatal === pembatal);
+    if (isCetak && jenis !== 'semua') return rows.filter((r) => !!r.kilat === (jenis === 'kilat'));
+    return rows;
+  }, [rows, isBatal, pembatal, isCetak, jenis]);
 
   const pilihHari = (h: number) => {
     if (h === hari) return;
@@ -452,6 +462,12 @@ export default function WidgetDetailScreen() {
           {[{ v: 0, l: 'Hari ini' }, { v: 1, l: 'Kemarin' }, { v: 2, l: '2 hari lalu' }].map((h) => (
             <TouchableOpacity key={h.v} onPress={() => pilihHari(h.v)} style={[styles.hariChip, hari === h.v && styles.hariChipOn]}>
               <Text style={[styles.hariText, hari === h.v && styles.hariTextOn]}>{h.l}</Text>
+            </TouchableOpacity>
+          ))}
+          <View style={{ width: '100%', height: 0 }} />
+          {([{ v: 'semua', l: 'Semua' }, { v: 'standard', l: 'Standard' }, { v: 'kilat', l: 'Pengiriman Kilat' }] as const).map((o) => (
+            <TouchableOpacity key={o.v} onPress={() => setJenis(o.v)} style={[styles.hariChip, jenis === o.v && styles.hariChipOn]}>
+              <Text style={[styles.hariText, jenis === o.v && styles.hariTextOn]}>{o.l} ({jumlahJenis[o.v].toLocaleString('id-ID')})</Text>
             </TouchableOpacity>
           ))}
         </View>
