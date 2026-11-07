@@ -40,6 +40,19 @@ export default function ScanOutScreen(): JSX.Element {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const settingsGuard = useRequestGuard();
+  // Notifikasi hasil terima otomatis pesanan instant (berhasil/gagal), tampil sebentar di atas layar.
+  const [autoAcceptNotice, setAutoAcceptNotice] = useState<{ ok: boolean; message: string } | null>(null);
+  const autoAcceptNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showAutoAcceptNotice = (ok: boolean, message: string) => {
+    if (autoAcceptNoticeTimer.current) clearTimeout(autoAcceptNoticeTimer.current);
+    setAutoAcceptNotice({ ok, message });
+    autoAcceptNoticeTimer.current = setTimeout(() => setAutoAcceptNotice(null), ok ? 4000 : 7000);
+  };
+
+  useEffect(() => () => {
+    if (autoAcceptNoticeTimer.current) clearTimeout(autoAcceptNoticeTimer.current);
+  }, []);
 
   const openScanSettings = async () => {
     setSettingsVisible(true);
@@ -382,8 +395,15 @@ export default function ScanOutScreen(): JSX.Element {
 
         setScannedOrders(prev => [newOrder, ...prev]);
         setScanDetail(response.details || null);
-        if (response.auto_accept && response.auto_accept.success === false) {
-          Alert.alert('Terima otomatis gagal', response.auto_accept.message || 'Pesanan instant belum diterima, terima manual di Pesanan.');
+        if (response.auto_accept?.attempted) {
+          if (response.auto_accept.success === false) {
+            const failMsg = response.auto_accept.message || 'Pesanan instant belum diterima, terima manual di Pesanan.';
+            showAutoAcceptNotice(false, failMsg);
+            await playSound('warning');
+            Alert.alert('Terima otomatis gagal', `${failMsg}\n\nResi tetap tercatat. Terima manual di menu Pesanan.`);
+          } else {
+            showAutoAcceptNotice(true, response.auto_accept.message || 'Pesanan instant otomatis diterima');
+          }
         }
 
         // NO ALERT for success - only visual feedback (green card) and haptic
@@ -567,6 +587,16 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
           </TouchableOpacity>
         </View>
       </View>
+
+      {autoAcceptNotice && (
+        <View
+          pointerEvents="none"
+          style={[styles.autoAcceptBanner, { top: insets.top + 60 }, autoAcceptNotice.ok ? styles.autoAcceptBannerOk : styles.autoAcceptBannerFail]}
+        >
+          <Ionicons name={autoAcceptNotice.ok ? 'checkmark-circle' : 'alert-circle'} size={20} color="white" />
+          <Text style={styles.autoAcceptBannerText}>{autoAcceptNotice.message}</Text>
+        </View>
+      )}
 
       <Modal visible={settingsVisible} transparent animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
         <View style={styles.settingsBackdrop}>
@@ -988,6 +1018,10 @@ const styles = StyleSheet.create({
   topHeaderTitle: { fontSize: 18, fontWeight: '600', color: '#111827', flex: 1, textAlign: 'center', marginLeft: 38 },
   cameraToggleButton: { padding: 5, marginRight: 8 },
   headerRight: { width: 38 },
+  autoAcceptBanner: { position: 'absolute', left: 12, right: 12, zIndex: 50, elevation: 6, flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10 },
+  autoAcceptBannerOk: { backgroundColor: '#059669' },
+  autoAcceptBannerFail: { backgroundColor: '#dc2626' },
+  autoAcceptBannerText: { flex: 1, marginLeft: 8, color: 'white', fontSize: 13, fontWeight: '600' },
   settingsBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'center', padding: 24 },
   settingsCard: { backgroundColor: 'white', borderRadius: 14, padding: 18 },
   settingsTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 14 },
