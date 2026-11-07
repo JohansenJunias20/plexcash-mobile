@@ -6,7 +6,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import moment from 'moment';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
-import { fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
+import { fetchKilatCardsByIds, fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
 import ApiService from '../../../services/api';
 
 const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.round(Number(n || 0))).toLocaleString('id-ID')}`;
@@ -347,6 +347,24 @@ export default function WidgetDetailScreen() {
           setOrders(map);
         } catch {
           /* tanpa data lengkap, daftar tetap tampil dengan kartu ringkas */
+        }
+      }
+      // Resi Dicetak: Kilat yang cuma berupa kode booking tidak ada di Pesanan V2 (database); ambil detailnya
+      // dari API marketplace agar kartunya sama dengan Standard.
+      if (isCetak && detail.kind === 'order') {
+        const kilatRows = detail.rows.filter((r: any) => r.kilat);
+        if (kilatRows.length > 0) {
+          try {
+            const kilatCards = await fetchKilatCardsByIds(kilatRows.map((r: any) => String(r.id_online)), kilatRows);
+            if (!isCurrent(id)) return;
+            setOrders((prev) => {
+              const next = { ...prev };
+              for (const [k, v] of Object.entries(kilatCards)) if (!next[k]) next[k] = normalizeOrderFlags(v);
+              return next;
+            });
+          } catch {
+            /* tanpa detail, baris Kilat tetap tampil dengan kartu ringkas */
+          }
         }
       }
     } catch (e: any) {

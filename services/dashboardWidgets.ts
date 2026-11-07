@@ -113,6 +113,97 @@ export async function fetchWidgetDetail(widgetId: string, bucket: string, config
   return res.data;
 }
 
+const mapKilatStatus = (s?: string) => {
+  switch ((s || '').toUpperCase()) {
+    case 'READY_TO_SHIP': case 'RETRY_SHIP': case 'PROCESSED':
+    case 'MATCHED': case 'ARRANGED': return 'DIPROSES';
+    case 'SHIPPED': return 'PERJALANAN';
+    case 'COMPLETED': return 'SELESAI';
+    case 'CANCELLED': return 'DIBATALKAN';
+    case 'IN_CANCEL': return 'PEMBATALAN';
+    default: return s || 'UNKNOWN';
+  }
+};
+
+/**
+ * Data kartu untuk pesanan Pengiriman Kilat/booking yang tidak punya pesanan tersimpan (kode booking saja).
+ * Sumbernya sama dengan layar Pesanan V2 (API marketplace, 10 hari terakhir) dan bentuk hasilnya sama dengan
+ * baris Kilat di sana, sehingga PesananV2OrderCard menampilkannya identik dengan kartu Standard.
+ * Kunci hasil = id_online baris widget (kode booking atau nomor pesanan). Yang tidak ditemukan tidak ikut dikembalikan.
+ */
+export async function fetchKilatCardsByIds(idOnlines: string[], rows: any[]): Promise<Record<string, any>> {
+  const wanted = new Set(idOnlines.map(String));
+  const out: Record<string, any> = {};
+  if (wanted.size === 0) return out;
+
+  const ecomRes = await ApiService.authenticatedRequest('/get/ecommerce');
+  const ecommerceList: any[] = (ecomRes?.status ? ecomRes.data || [] : []).filter((e: any) => e.status === 'APPROVED');
+  if (ecommerceList.length === 0) return out;
+
+  const now = Math.floor(Date.now() / 1000);
+  const start = now - 10 * 24 * 3600;
+  const res = await ApiService.authenticatedRequest(
+    `/get/ecommerce/order/date/${start}/${now}?id_ecommerce=${ecommerceList.map((e: any) => e.id).join(',')}&mode=cepat&t=${Date.now()}`
+  );
+  let bookings: any[] = res?.status && Array.isArray(res.bookings) ? res.bookings : [];
+  bookings = bookings.filter((b: any) => wanted.has(String(b.booking_sn)) || wanted.has(String(b.order_sn)));
+  if (bookings.length === 0) return out;
+
+  // Status penjualan/retur/lunas dari server (sama dengan Pesanan V2); gagal = dianggap belum
+  try {
+    const st = await ApiService.authenticatedRequest('/get/pesanan-v2/kilat-status', {
+      method: 'POST',
+      body: JSON.stringify({ items: bookings.map((b: any) => ({ booking_sn: b.booking_sn || '', order_sn: b.order_sn || '' })) }),
+    });
+    if (st?.status && st.data) {
+      bookings = bookings.map((b: any) => {
+        const s = st.data[b.booking_sn || b.order_sn];
+        return s ? { ...b, has_penjualan: !!s.has_penjualan, isReturned: !!s.has_retur, lunas: !!s.has_lunas, id_penjualan: s.id_penjualan ?? null, order_status: s.order_status ?? null } : b;
+      });
+    }
+  } catch { /* tanpa status tambahan kartu tetap tampil */ }
+
+  const rowByKey = new Map<string, any>();
+  for (const r of rows) rowByKey.set(String(r.id_online), r);
+
+  for (const o of bookings) {
+    const key = [o.booking_sn, o.order_sn].map(String).find((k) => wanted.has(k));
+    if (!key) continue;
+    const row = rowByKey.get(key);
+    const ecomId = o.id_ecommerce || o.ecommerce_id;
+    out[key] = {
+      ...o,
+      isBookingOrder: true,
+      id_online: o.order_sn || o.booking_sn,
+      booking_sn: o.booking_sn,
+      order_sn: o.order_sn || o.booking_sn,
+      ecommerce_id: ecomId,
+      ecommerce_name: ecommerceList.find((e: any) => e.id === ecomId)?.name || row?.shop_name || `Shop ID: ${ecomId}`,
+      platform: o.platform || row?.platform || 'SHOPEE',
+      status: o.order_status || mapKilatStatus(o.booking_status || o.status),
+      buyer_username: o.recipient_address?.name || o.buyer_username || '-',
+      buyer_city: o.recipient_address?.city || o.buyer_city || '-',
+      nama_kurir: o.shipping_carrier || o.nama_kurir || '-',
+      no_resi: o.tracking_number || o.no_resi || o.booking_sn || '-',
+      tanggal_order: o.create_time || o.created_at || o.tanggal_order || row?.tanggal_order || null,
+      total_harga: o.total_amount || o.total_price || o.total_harga || 0,
+      items: (o.items || []).map((item: any) => ({
+        sku: item.sku || '-',
+        nama: item.name || item.nama || '-',
+        qty: item.qty || 1,
+        harga_jual: item.price || item.harga_jual || 0,
+        varian: item.varian || '',
+        image: item.image_url || item.image || null,
+      })),
+      orderType: 'PENGIRIMAN KILAT',
+      // Widget ini memang daftar resi yang sudah dicetak
+      print: true,
+      print_timestamp: o.print_timestamp || row?.last_print || null,
+    };
+  }
+  return out;
+}
+
 /** Ambil data lengkap pesanan (format sama dengan layar Pesanan V2) untuk daftar id_online tertentu. */
 export async function fetchOrdersByIds(idOnlines: string[]): Promise<any[]> {
   // URL dipecah per 80 id agar tidak melewati batas panjang request line di nginx
