@@ -290,13 +290,14 @@ export default function WidgetDetailScreen() {
   const jenisCetakOf = (r: any): JenisCetak => (r.standard_booking ? 'standard_booking' : r.kilat ? 'kilat' : 'standard');
   const [jenis, setJenis] = useState<'semua' | JenisCetak>('semua');
   const jumlahJenis = useMemo(() => {
-    const c = { semua: rows.length, standard: 0, standard_booking: 0, kilat: 0 };
-    for (const r of rows) c[jenisCetakOf(r)]++;
+    const c = { semua: 0, standard: 0, standard_booking: 0, kilat: 0 };
+    // hanya_cocok = cocok ke booking hari itu tapi resi dicetak di hari lain: tidak ikut "Semua", hanya di Standard by Booking
+    for (const r of rows) { c[jenisCetakOf(r)]++; if (!r.hanya_cocok) c.semua++; }
     return c;
   }, [rows]);
   const rowsTampil = useMemo(() => {
     if (isBatal && pembatal !== 'semua') return rows.filter((r) => r.pembatal === pembatal);
-    if (isCetak && jenis !== 'semua') return rows.filter((r) => jenisCetakOf(r) === jenis);
+    if (isCetak) return jenis === 'semua' ? rows.filter((r) => !r.hanya_cocok) : rows.filter((r) => jenisCetakOf(r) === jenis);
     return rows;
   }, [rows, isBatal, pembatal, isCetak, jenis]);
 

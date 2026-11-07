@@ -104,10 +104,11 @@ export async function fetchWidgetData(widgetId: string, config: Record<string, a
   return res.data;
 }
 
-/** hari = 0 hari ini, 1 kemarin, 2 dua hari lalu (hanya dipakai widget resi_dicetak_hari_ini; server lama mengabaikannya). */
+/** hari = 0 hari ini, 1 kemarin, 2 dua hari lalu (hanya dipakai widget resi_dicetak_hari_ini; server lama mengabaikannya).
+ * sb=1 (Resi Dicetak): minta pesanan Standard by Booking yang cocok hari itu; server lama mengabaikannya. */
 export async function fetchWidgetDetail(widgetId: string, bucket: string, config: Record<string, any>, hari = 0): Promise<WidgetDetail> {
   const res = await ApiService.authenticatedRequest(
-    `/get/dashboard/widgets/detail?widget=${encodeURIComponent(widgetId)}&bucket=${encodeURIComponent(bucket)}&config=${encodeURIComponent(configKey(config))}${hari > 0 ? `&hari=${hari}` : ''}`
+    `/get/dashboard/widgets/detail?widget=${encodeURIComponent(widgetId)}&bucket=${encodeURIComponent(bucket)}&config=${encodeURIComponent(configKey(config))}${hari > 0 ? `&hari=${hari}` : ''}${widgetId === 'resi_dicetak_hari_ini' ? '&sb=1' : ''}`
   );
   if (!res?.status) throw new Error(res?.reason || 'Gagal memuat detail');
   return res.data;
