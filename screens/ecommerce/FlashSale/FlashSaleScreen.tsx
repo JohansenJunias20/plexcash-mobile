@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { TabView, TabBar } from 'react-native-tab-view';
 
 import {
@@ -29,6 +29,7 @@ import FlashSaleDetailModal from './components/FlashSaleDetailModal';
 
 export default function FlashSaleScreen() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   const layout = useWindowDimensions();
 
   // Shops State
@@ -79,6 +80,19 @@ export default function FlashSaleScreen() {
       setLoadingShops(false);
     }
   };
+
+  // Dibuka dari detail pesanan ("Atur Flash Sale"): langsung pilih toko pesanan tsb.
+  const targetShopId = route.params?.id_ecommerce;
+  const targetTs = route.params?.ts;
+  useEffect(() => {
+    if (!targetShopId || shops.length === 0) return;
+    const shop = shops.find(s => Number(s.id) === Number(targetShopId));
+    navigation.setParams({ id_ecommerce: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
+    if (!shop) return;
+    setSelectedShop(shop);
+    setShowShopPicker(false);
+    checkEligibility(shop.id);
+  }, [targetShopId, targetTs, shops]);
 
   const checkEligibility = async (shopId: number) => {
     const requestId = eligibilityGuard.begin(); // hasil toko sebelumnya yang telat datang diabaikan

@@ -15,9 +15,11 @@ import CancelReasonModal from '../../components/CancelReasonModal';
 import TolakPesananModal from '../../components/TolakPesananModal';
 import { transformErrorMessage } from '../../utils/transformErrorMessage';
 import { useAccess } from '../../context/AccessContext';
+import { useAuth } from '../../context/AuthContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export type OrderDetail = {
@@ -161,7 +163,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const getVariasi = (it: { sku?: string; id_online?: string }) =>
     (it.sku && variasi_map?.[`sku:${it.sku}`]) || (it.id_online && variasi_map?.[`id:${it.id_online}`]) || undefined;
 
-  const { access: ctxAccess } = useAccess();
+  const { access: ctxAccess, role: ctxRole } = useAccess();
+  const { user: authUser } = useAuth();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
   const [access, setAccess] = useState<{ actions?: { create?: boolean }; master?: { show_hpp?: boolean } } | undefined>();
   const showHpp = Boolean(ctxAccess?.master?.show_hpp || access?.master?.show_hpp);
@@ -237,6 +240,21 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     } finally {
       setOpeningSku(null);
     }
+  };
+
+  // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online.
+  const [onlineMenuItem, setOnlineMenuItem] = useState<{ sku?: string; name?: string } | null>(null);
+  const isShopeeOrder = String(detail?.platform || route.params?.platform || '').toUpperCase() === 'SHOPEE';
+  const isAdminUser = ctxRole === 'admin' || ADMIN_EMAILS.includes(String((authUser as any)?.email || ''));
+  const canOpenDiskon = isAdminUser || !!(ctxAccess as any)?.ecommerce?.diskon;
+  const canOpenFlashSale = isAdminUser || ((ctxAccess as any)?.ecommerce?.flash_sale ?? true) !== false;
+  const openDiskonToko = () => {
+    setOnlineMenuItem(null);
+    (navigation as any).navigate('DiskonScreen', { id_ecommerce: detail?.id_ecommerce, ts: Date.now() });
+  };
+  const openFlashSaleToko = () => {
+    setOnlineMenuItem(null);
+    (navigation as any).navigate('FlashSale', { screen: 'FlashSaleMain', params: { id_ecommerce: detail?.id_ecommerce, ts: Date.now() } });
   };
 
   const copyToClipboard = async (text: string | undefined | null, label: string) => {
@@ -1600,7 +1618,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 key={`${it.sku}-${idx}`}
                 style={styles.itemCard}
                 activeOpacity={0.75}
-                onPress={() => openProductOnline(it)}
+                onPress={() => setOnlineMenuItem(it)}
               >
                 <View style={styles.itemHeader}>
                   {/* Product image (shown when toggle is ON and image_url exists) */}
@@ -1691,7 +1709,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                   ) : (
                     <Ionicons name="globe-outline" size={14} color="#d97706" />
                   )}
-                  <Text style={styles.itemOnlineLinkText}>Kelola online & harga</Text>
+                  <Text style={styles.itemOnlineLinkText}>{isShopeeOrder ? 'Atur diskon, flash sale & online' : 'Kelola online & harga'}</Text>
                   <Ionicons name="chevron-forward" size={14} color="#d97706" />
                 </View>
               </TouchableOpacity>
@@ -1945,6 +1963,59 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         onClose={() => !rejectingCancel && setCancelReasonModalVisible(false)}
         onConfirm={executeTolakPembatalan}
       />
+
+      {/* Pilihan kelola item: Atur Diskon / Atur Flash Sale / Kelola Online */}
+      <Modal
+        visible={!!onlineMenuItem}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOnlineMenuItem(null)}
+        statusBarTranslucent
+      >
+        <Pressable style={styles.onlineMenuOverlay} onPress={() => setOnlineMenuItem(null)}>
+          <Pressable style={[styles.onlineMenuSheet, { paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
+            <Text style={styles.onlineMenuTitle} numberOfLines={2}>{onlineMenuItem?.name || onlineMenuItem?.sku}</Text>
+            {isShopeeOrder && canOpenDiskon && (
+              <TouchableOpacity style={styles.onlineMenuOption} onPress={openDiskonToko}>
+                <Ionicons name="pricetag-outline" size={20} color="#d97706" />
+                <View style={styles.onlineMenuOptionBody}>
+                  <Text style={styles.onlineMenuOptionTitle}>Atur Diskon</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Buka menu Diskon untuk toko pesanan ini</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
+            {isShopeeOrder && canOpenFlashSale && (
+              <TouchableOpacity style={styles.onlineMenuOption} onPress={openFlashSaleToko}>
+                <Ionicons name="flash-outline" size={20} color="#d97706" />
+                <View style={styles.onlineMenuOptionBody}>
+                  <Text style={styles.onlineMenuOptionTitle}>Atur Flash Sale</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Buka menu Flash Sale untuk toko pesanan ini</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity
+              style={styles.onlineMenuOption}
+              onPress={() => {
+                const target = onlineMenuItem;
+                setOnlineMenuItem(null);
+                if (target) openProductOnline(target);
+              }}
+            >
+              <Ionicons name="globe-outline" size={20} color="#d97706" />
+              <View style={styles.onlineMenuOptionBody}>
+                <Text style={styles.onlineMenuOptionTitle}>Kelola Online & Harga</Text>
+                <Text style={styles.onlineMenuOptionSub}>Ikatan produk marketplace dan harga online</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.onlineMenuCancel} onPress={() => setOnlineMenuItem(null)}>
+              <Text style={styles.onlineMenuCancelText}>Batal</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Lightbox Modal */}
       <Modal
@@ -2311,6 +2382,55 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#d97706',
+  },
+  onlineMenuOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  onlineMenuSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  },
+  onlineMenuTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#111827',
+    marginBottom: 8,
+  },
+  onlineMenuOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E5E7EB',
+  },
+  onlineMenuOptionBody: {
+    flex: 1,
+  },
+  onlineMenuOptionTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111827',
+  },
+  onlineMenuOptionSub: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
+  },
+  onlineMenuCancel: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    marginTop: 4,
+  },
+  onlineMenuCancelText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#6B7280',
   },
   itemIconBadge: {
     width: 36,

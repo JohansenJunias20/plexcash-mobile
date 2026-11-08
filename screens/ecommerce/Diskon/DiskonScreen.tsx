@@ -7,9 +7,11 @@ import ApiService from '../../../services/api';
 import moment from 'moment';
 import DiskonAddModal from './DiskonAddModal';
 import { useFocusEffect } from '@react-navigation/native';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 
-export default function DiskonScreen({ navigation }: any) {
+export default function DiskonScreen({ navigation, route }: any) {
   const layout = useWindowDimensions();
+  const analisisGuard = useRequestGuard();
 
   const [index, setIndex] = useState(0);
   const [routes] = useState([
@@ -101,7 +103,8 @@ export default function DiskonScreen({ navigation }: any) {
       const res = await ApiService.get('/get/shopee_shops');
       if (res && res.data && res.data.length > 0) {
         setShops(res.data);
-        setAnalisisActiveShopId(res.data[0].id || res.data[0].ID);
+        // toko pilihan (mis. dari parameter navigasi) jangan ditimpa toko pertama tiap layar difokuskan
+        setAnalisisActiveShopId(prev => prev || res.data[0].id || res.data[0].ID);
       }
     } catch (e) {
       console.error(e);
@@ -161,10 +164,12 @@ export default function DiskonScreen({ navigation }: any) {
   };
 
   const fetchAnalisis = async () => {
+    const requestId = analisisGuard.begin(); // hasil toko sebelumnya yang telat datang diabaikan
     setLoadingAnalisis(true);
     try {
       const shopParam = analisisActiveShopId ? `&id_ecommerce=${analisisActiveShopId}` : '';
       const res = await ApiService.get(`/get/analisis_produk_masterbarang?search=${shopParam}`);
+      if (!analisisGuard.isCurrent(requestId)) return;
       let items = [];
       if (Array.isArray(res)) items = res;
       else if (res && Array.isArray(res.data)) items = res.data;
@@ -174,9 +179,9 @@ export default function DiskonScreen({ navigation }: any) {
       setAnalisisItems(items);
     } catch (e: any) {
       console.error(e);
-      Alert.alert('Error API Analisis', e?.message || String(e));
+      if (analisisGuard.isCurrent(requestId)) Alert.alert('Error API Analisis', e?.message || String(e));
     } finally {
-      setLoadingAnalisis(false);
+      if (analisisGuard.isCurrent(requestId)) setLoadingAnalisis(false);
     }
   };
 
@@ -216,6 +221,22 @@ export default function DiskonScreen({ navigation }: any) {
       fetchAnalisis();
     }
   }, [analisisActiveShopId, index]);
+
+  // Dibuka dari detail pesanan ("Atur Diskon"): tampilkan promo Live Shopee milik toko pesanan tsb.
+  const targetShopId = route?.params?.id_ecommerce;
+  const targetTs = route?.params?.ts;
+  useEffect(() => {
+    if (!targetShopId || shops.length === 0) return;
+    const shop = shops.find((s: any) => Number(s.id ?? s.ID) === Number(targetShopId));
+    navigation.setParams({ id_ecommerce: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
+    if (!shop) return;
+    analisisGuard.invalidate();
+    setAnalisisItems([]);
+    setSelectedLivePromoIds(new Set());
+    setIndex(0);
+    setFilterShopName(shop.name);
+    setAnalisisActiveShopId(Number(shop.id ?? shop.ID));
+  }, [targetShopId, targetTs, shops]);
 
   const handleDeletePromo = (id: number) => {
     Alert.alert("Konfirmasi", "Yakin ingin menghapus promo ini (Lokal)?", [
