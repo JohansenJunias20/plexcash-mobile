@@ -435,6 +435,7 @@ export default function ReturOnlineScreen() {
   const [colVisibility, setColVisibility] = useState({
     print: true,
     scanout: true,
+    scanin: true,
     pack: true,
   });
   const [showColVisibilityModal, setShowColVisibilityModal] = useState(false);
@@ -1380,6 +1381,8 @@ export default function ReturOnlineScreen() {
             print_timestamp: prev?.print_timestamp !== undefined && prev?.print_timestamp !== null ? prev.print_timestamp : firstItem?.print_timestamp,
             scanout: prev?.scanout !== undefined && prev?.scanout !== null ? prev.scanout : firstItem?.scanout,
             scanout_time: prev?.scanout_time !== undefined && prev?.scanout_time !== null ? prev.scanout_time : firstItem?.scanout_time,
+            scanin: prev?.scanin !== undefined && prev?.scanin !== null ? prev.scanin : firstItem?.scanin,
+            scanin_time: prev?.scanin_time !== undefined && prev?.scanin_time !== null ? prev.scanin_time : firstItem?.scanin_time,
             pack: prev?.pack !== undefined && prev?.pack !== null ? prev.pack : firstItem?.pack,
             pack_time: prev?.pack_time !== undefined && prev?.pack_time !== null ? prev.pack_time : firstItem?.pack_time,
           }));
@@ -1646,6 +1649,7 @@ export default function ReturOnlineScreen() {
 
   // FILTER LOGIC FOR DATA LISTS (sama dengan website: status tab, toko, pencarian, FILTER DETIL)
   const isRowScanned = (dt: any) => toBool(dt.scanout) || isValidTimestamp(dt.scanout_time);
+  const isRowScannedIn = (dt: any) => toBool(dt.scanin) || isValidTimestamp(dt.scanin_time);
   const isRowPacked = (dt: any) => toBool(dt.pack) || isValidTimestamp(dt.pack_time) || isRowScanned(dt);
   const isRowPrinted = (dt: any) => toBool(dt.print) || isValidTimestamp(dt.print_timestamp) || isRowPacked(dt);
 
@@ -1780,6 +1784,7 @@ export default function ReturOnlineScreen() {
     const displayIdRetur = getRowNoReturn(item);
 
     const isScanned = isRowScanned(item);
+    const isScannedIn = isRowScannedIn(item);
     const isPacked = isRowPacked(item);
     const isPrinted = isRowPrinted(item);
 
@@ -1924,6 +1929,27 @@ export default function ReturOnlineScreen() {
                   >
                     <Text style={styles.metaLabel}>Scan Out: </Text>
                     <Text style={isScanned ? styles.metaValSuccess : styles.metaValFail}>{isScanned ? '✅' : '❌'}</Text>
+                  </TouchableOpacity>
+                )}
+
+                {colVisibility.scanin && (
+                  <TouchableOpacity
+                    style={styles.metaBadge}
+                    onPress={() => {
+                      if (isScannedIn) {
+                        Alert.alert(
+                          'Scan In Info',
+                          item.scanin_time
+                            ? `Waktu Scan In:\n${formatWibDate(item.scanin_time, 'YYYY-MM-DD HH:mm:ss')}`
+                            : 'Sudah Scan In'
+                        );
+                      } else {
+                        Alert.alert('Scan In Info', 'Belum di Scan In');
+                      }
+                    }}
+                  >
+                    <Text style={styles.metaLabel}>Scan In: </Text>
+                    <Text style={isScannedIn ? styles.metaValSuccess : styles.metaValFail}>{isScannedIn ? '✅' : '❌'}</Text>
                   </TouchableOpacity>
                 )}
 
@@ -2100,6 +2126,7 @@ export default function ReturOnlineScreen() {
   };
 
   const isScanned = selectedRowForDetail ? (toBool(selectedRowForDetail.scanout) || isValidTimestamp(selectedRowForDetail.scanout_time)) : false;
+  const isScannedIn = selectedRowForDetail ? isRowScannedIn(selectedRowForDetail) : false;
   const isPacked = selectedRowForDetail ? (toBool(selectedRowForDetail.pack) || isValidTimestamp(selectedRowForDetail.pack_time) || isScanned) : false;
   const isPrinted = selectedRowForDetail ? (toBool(selectedRowForDetail.print) || isValidTimestamp(selectedRowForDetail.print_timestamp) || isPacked) : false;
 
@@ -2509,6 +2536,19 @@ export default function ReturOnlineScreen() {
                   onValueChange={(val) => setColVisibility((prev) => ({ ...prev, scanout: val }))}
                   trackColor={{ false: '#d1d5db', true: '#818cf8' }}
                   thumbColor={colVisibility.scanout ? '#4f46e5' : '#f3f4f6'}
+                />
+              </View>
+
+              <View style={styles.toggleRow}>
+                <View style={styles.toggleLabelCol}>
+                  <Text style={styles.toggleTitle}>Scan In Status</Text>
+                  <Text style={styles.toggleDesc}>Tampilkan status scan in paket retur</Text>
+                </View>
+                <Switch
+                  value={colVisibility.scanin}
+                  onValueChange={(val) => setColVisibility((prev) => ({ ...prev, scanin: val }))}
+                  trackColor={{ false: '#d1d5db', true: '#818cf8' }}
+                  thumbColor={colVisibility.scanin ? '#4f46e5' : '#f3f4f6'}
                 />
               </View>
 
@@ -2977,6 +3017,19 @@ export default function ReturOnlineScreen() {
                     <Text style={styles.detailMetaVal}>
                       {selectedRowForDetail?.scanout_time && isValidTimestamp(selectedRowForDetail.scanout_time) 
                         ? moment(selectedRowForDetail.scanout_time).format('DD-MM-YYYY HH:mm:ss') 
+                        : '-'}
+                    </Text>
+                  </View>
+
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Status Scan In</Text>
+                    <Text style={styles.detailMetaVal}>{isScannedIn ? '✅ Sudah Scan In' : '❌ Belum Scan In'}</Text>
+                  </View>
+                  <View style={styles.detailMetaRow}>
+                    <Text style={styles.detailMetaLabel}>Waktu Scan In</Text>
+                    <Text style={styles.detailMetaVal}>
+                      {selectedRowForDetail?.scanin_time && isValidTimestamp(selectedRowForDetail.scanin_time)
+                        ? moment(selectedRowForDetail.scanin_time).format('DD-MM-YYYY HH:mm:ss')
                         : '-'}
                     </Text>
                   </View>
