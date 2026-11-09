@@ -88,6 +88,21 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
   );
 }
 
+function TopJualCard({ row }: { row: any }) {
+  const hari: { tanggal: string; qty: number }[] = Array.isArray(row.hari) ? row.hari : [];
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>#{row.peringkat} {row.nama}</Text>
+        <Text style={[styles.marginBadge, { color: '#C2410C', backgroundColor: '#C2410C18' }]}>{Number(row.qty).toLocaleString('id-ID')} pcs</Text>
+      </View>
+      <Text style={styles.returLine}>SKU {row.sku || '-'} · {Number(row.pesanan).toLocaleString('id-ID')} pesanan · Stok {row.stok === null || row.stok === undefined ? '-' : Number(row.stok).toLocaleString('id-ID')}</Text>
+      {hari.length > 0 ? <Text style={styles.returLine}>{hari.map((h) => `${moment(h.tanggal).format('DD/MM')}: ${Number(h.qty).toLocaleString('id-ID')}`).join('  ·  ')}</Text> : null}
+      {row.terikat === false ? <Text style={[styles.returLine, { color: '#92400E', fontWeight: '700' }]}>Belum terikat ke master barang (dihitung per SKU marketplace)</Text> : null}
+    </View>
+  );
+}
+
 function WinningCard({ row }: { row: any }) {
   const menipis = row.sisa_hari !== null && row.sisa_hari < 14;
   return (
@@ -516,6 +531,7 @@ export default function WidgetDetailScreen() {
   );
 
   const renderItem = ({ item }: { item: any }) => {
+    if (kind === 'top_jual') return <TopJualCard row={item} />;
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;

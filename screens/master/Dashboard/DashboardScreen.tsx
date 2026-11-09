@@ -41,6 +41,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   produk_winning: { color: '#16A34A', icon: 'trophy-outline' },
   resi_dicetak_hari_ini: { color: '#4F46E5', icon: 'receipt-outline' },
   saldo_belum_ditarik: { color: '#0F766E', icon: 'wallet-outline' },
+  top_penjualan_barang: { color: '#C2410C', icon: 'podium-outline' },
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
