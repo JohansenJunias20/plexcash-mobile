@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share, Modal } from 'react-native';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
@@ -328,6 +329,47 @@ export default function WidgetDetailScreen() {
     } catch { /* dibatalkan pengguna */ }
   };
 
+  // Packing List pesanan terpilih: barang digabung per SKU (sama dengan web), urut rak lalu nama
+  const insets = useScreenInsets();
+  const [packingOpen, setPackingOpen] = useState(false);
+  const [skuRak, setSkuRak] = useState<Record<string, string>>({});
+  useEffect(() => { if (selected.size === 0) setPackingOpen(false); }, [selected.size]);
+  useEffect(() => {
+    if (!packingOpen) return;
+    let cancelled = false;
+    ApiService.post('/get/picking_rak', {})
+      .then((res: any) => { if (!cancelled && res?.status) setSkuRak(res.has_rak ? (res.sku_rak_map || {}) : {}); })
+      .catch(() => { /* tanpa data rak, kolom rak disembunyikan */ });
+    return () => { cancelled = true; };
+  }, [packingOpen]);
+  const packingItems = useMemo(() => {
+    if (!packingOpen) return [];
+    const map = new Map<string, { sku: string; nama: string; qty: number; pesanan: Set<string> }>();
+    for (const r of rows) {
+      if (!selected.has(r.id_online)) continue;
+      const items: any[] = orders[r.id_online]?.items || r.items || [];
+      for (const it of items) {
+        const sku = String(it.sku || '').trim();
+        const nama = String(it.nama || it.name || '-');
+        const key = sku || nama;
+        const cur = map.get(key) || { sku, nama, qty: 0, pesanan: new Set<string>() };
+        cur.qty += Number(it.qty || 1);
+        cur.pesanan.add(r.id_online);
+        map.set(key, cur);
+      }
+    }
+    return Array.from(map.values())
+      .map((v) => ({ sku: v.sku, nama: v.nama, qty: v.qty, pesanan: v.pesanan.size, rak: skuRak[v.sku] || '' }))
+      .sort((a, b) => (a.rak || '￿').localeCompare(b.rak || '￿') || a.nama.localeCompare(b.nama));
+  }, [packingOpen, rows, orders, selected, skuRak]);
+  const bagikanPackingList = async () => {
+    if (packingItems.length === 0) return;
+    const baris = packingItems.map((i) => `${i.rak ? `[${i.rak}] ` : ''}${i.nama}${i.sku ? ` (${i.sku})` : ''} x${i.qty}`);
+    try {
+      await Share.share({ message: `Packing List${tanggal ? ` ${tanggal}` : ''} (${selected.size} pesanan)\n\n${baris.join('\n')}` });
+    } catch { /* dibatalkan pengguna */ }
+  };
+
   const pilihHari = (h: number) => {
     if (h === hari) return;
     // Kosongkan data hari sebelumnya supaya tidak sempat tampil di hari yang baru dipilih
@@ -544,6 +586,10 @@ export default function WidgetDetailScreen() {
           {selected.size > 0 ? (
             <>
               <Text style={styles.pilihCount}>{selected.size} dipilih</Text>
+              <TouchableOpacity onPress={() => setPackingOpen(true)} style={styles.pilihBtn}>
+                <Ionicons name="list-outline" size={20} color="#4F46E5" />
+                <Text style={styles.pilihText}>Packing List</Text>
+              </TouchableOpacity>
               <TouchableOpacity onPress={bagikanPilihan} style={styles.pilihBtn}>
                 <Ionicons name="share-outline" size={20} color="#4F46E5" />
                 <Text style={styles.pilihText}>Bagikan</Text>
@@ -589,11 +635,55 @@ export default function WidgetDetailScreen() {
           ListFooterComponent={truncated ? <Text style={styles.empty}>Hanya {rows.length} data pertama dari {total} yang ditampilkan.</Text> : null}
         />
       )}
+      <Modal visible={packingOpen} animationType="slide" onRequestClose={() => setPackingOpen(false)}>
+        <View style={[styles.packWrap, { paddingTop: insets.top }]}>
+          <View style={styles.packHead}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.packTitle}>Packing List</Text>
+              <Text style={styles.packSub}>
+                {selected.size} pesanan · {packingItems.length} jenis · total {packingItems.reduce((s, i) => s + i.qty, 0).toLocaleString('id-ID')} pcs
+              </Text>
+            </View>
+            <TouchableOpacity onPress={bagikanPackingList} style={styles.packIcon} hitSlop={8}>
+              <Ionicons name="share-outline" size={22} color="#4F46E5" />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setPackingOpen(false)} style={styles.packIcon} hitSlop={8}>
+              <Ionicons name="close" size={24} color="#374151" />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={packingItems}
+            keyExtractor={(i) => `${i.sku}|${i.nama}`}
+            contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }}
+            ListEmptyComponent={<Text style={styles.empty}>Pesanan terpilih tidak punya daftar barang (mis. kode booking Kilat yang belum jadi pesanan).</Text>}
+            renderItem={({ item }) => (
+              <View style={styles.packRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.packNama}>{item.nama}</Text>
+                  <Text style={styles.packMeta}>
+                    {item.sku || '-'}{item.rak ? ` · Rak ${item.rak}` : ''} · {item.pesanan} pesanan
+                  </Text>
+                </View>
+                <Text style={styles.packQty}>×{item.qty}</Text>
+              </View>
+            )}
+          />
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  packWrap: { flex: 1, backgroundColor: '#F9FAFB' },
+  packHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#E5E7EB' },
+  packTitle: { fontSize: 17, fontWeight: '800', color: '#111827' },
+  packSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  packIcon: { padding: 6 },
+  packRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB', marginBottom: 8 },
+  packNama: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  packMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  packQty: { fontSize: 20, fontWeight: '800', color: '#4F46E5' },
   container: { flex: 1, backgroundColor: '#F9FAFB' },
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   headerTitle: { fontSize: 17, fontWeight: '700', color: '#1F2937' },
@@ -610,7 +700,7 @@ const styles = StyleSheet.create({
   stripNote: { fontSize: 11, color: '#92400E', marginTop: 2 },
   fallback: { backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB' },
   fallbackOn: { borderColor: '#4F46E5', backgroundColor: '#EEF2FF' },
-  pilihBar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  pilihBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   pilihBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pilihText: { fontSize: 13, fontWeight: '700', color: '#4F46E5' },
   pilihCount: { fontSize: 13, fontWeight: '700', color: '#374151', flex: 1, textAlign: 'right' },
