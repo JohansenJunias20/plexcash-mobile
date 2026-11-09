@@ -42,6 +42,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   resi_dicetak_hari_ini: { color: '#4F46E5', icon: 'receipt-outline' },
   saldo_belum_ditarik: { color: '#0F766E', icon: 'wallet-outline' },
   top_penjualan_barang: { color: '#C2410C', icon: 'podium-outline' },
+  dp_beli_belum_lunas: { color: '#B45309', icon: 'briefcase-outline' },
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
@@ -256,6 +257,7 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
 
   const total = data?.total ?? 0;
   const isSaldo = def.kind === 'saldo';
+  const isDp = def.kind === 'dp'; // DP Beli Belum Lunas: angka besar = total sisa DP (rupiah), jumlah DP di bawahnya
   const notes: string[] = [];
   if (data?.info) notes.push(data.info);
   if ((data?.meta?.gagal || 0) > 0) notes.push(`${data!.meta!.gagal} toko gagal dihitung (lihat rincian)`);
@@ -303,13 +305,18 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
         ) : (
         <>
           <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')} style={isSaldo ? { flexDirection: 'row', alignItems: 'center', gap: 8 } : undefined}>
-            <Text style={[styles.bigNumber, { color: (isSaldo ? Number(data?.meta?.jumlah || 0) > 0 : total > 0) ? accent.color : '#9CA3AF' }]}>
-              {isSaldo ? Number(data?.meta?.jumlah || 0).toLocaleString('id-ID') : total.toLocaleString('id-ID')}
+            <Text
+              style={[styles.bigNumber, isDp && { fontSize: 22 }, { color: (isSaldo ? Number(data?.meta?.jumlah || 0) > 0 : isDp ? Number(data?.meta?.nominal || 0) > 0 : total > 0) ? accent.color : '#9CA3AF' }]}
+              numberOfLines={isDp ? 1 : undefined}
+              adjustsFontSizeToFit={isDp}
+            >
+              {isDp ? rupiah(data?.meta?.nominal) : isSaldo ? Number(data?.meta?.jumlah || 0).toLocaleString('id-ID') : total.toLocaleString('id-ID')}
             </Text>
             {isSaldo ? <Text style={styles.noteText}>belum ditarik</Text> : null}
             {isSaldo && computing ? <ActivityIndicator size="small" color={accent.color} style={{ marginTop: 6 }} /> : null}
           </TouchableOpacity>
           {isSaldo ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{rupiah(data?.meta?.nominal)}</Text> : null}
+          {isDp ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{total.toLocaleString('id-ID')} DP belum lunas</Text> : null}
           <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
               const active = !b.pending && (b.count || 0) > 0;

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share, Modal } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share, Modal, Linking, Alert } from 'react-native';
 import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -8,7 +8,7 @@ import moment from 'moment';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { fetchKilatCardsByIds, fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
-import ApiService from '../../../services/api';
+import ApiService, { API_BASE_URL } from '../../../services/api';
 
 const rupiah = (n: any) => `${Number(n || 0) < 0 ? '-' : ''}Rp ${Math.abs(Math.round(Number(n || 0))).toLocaleString('id-ID')}`;
 const fmt = (s: any) => (s ? moment(String(s).replace(' ', 'T')).format('DD MMM HH:mm') : '-');
@@ -152,6 +152,38 @@ function ChatCard({ row, onPress }: { row: any; onPress?: () => void }) {
       <Text style={styles.returLine}>Belum dibaca: {row.unread_count} · {fmt(row.waktu)}</Text>
       <Text style={styles.linkHint}>Ketuk untuk buka chat ›</Text>
     </TouchableOpacity>
+  );
+}
+
+/** Kartu per DP widget DP Beli Belum Lunas: supplier, nominal, keterangan, dan lampiran (ketuk untuk membuka). */
+function DpCard({ row }: { row: any }) {
+  const lampiran: { nama: string; link: string }[] = Array.isArray(row.lampiran) ? row.lampiran : [];
+  const bukaLampiran = async (link: string) => {
+    if (!link) return;
+    // lampiran yang disimpan di server sendiri berupa jalur relatif (/attachments/...)
+    const url = /^https?:\/\//i.test(link) ? link : `${API_BASE_URL}${link.startsWith('/') ? '' : '/'}${link}`;
+    try { await Linking.openURL(url); } catch { Alert.alert('Gagal', 'Lampiran tidak bisa dibuka.'); }
+  };
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.nama}</Text>
+        {row.source_type === 'valas_dp_pembelian' ? <Text style={styles.returPlat}>Valas</Text> : null}
+        <Text style={[styles.marginBadge, { color: '#B45309', backgroundColor: '#B4530918' }]}>{rupiah(row.sisa)}</Text>
+      </View>
+      <Text style={styles.returLine}>{moment(row.tanggal, 'YYYY-MM-DD').format('DD MMM YYYY')} · {Number(row.umur_hari).toLocaleString('id-ID')} hari</Text>
+      <Text style={styles.returLine}>
+        Nominal DP {rupiah(row.nominal)}{Number(row.terpakai) > 0 ? ` · terpakai ${rupiah(row.terpakai)}` : ''}
+        {row.source_type === 'valas_dp_pembelian' && Number(row.jumlah_valas) > 0 ? ` · ${Number(row.jumlah_valas).toLocaleString('id-ID')} valas` : ''}
+      </Text>
+      <Text style={[styles.returLine, { color: '#111827' }]}>{row.keterangan ? row.keterangan : 'Tanpa keterangan'}</Text>
+      {lampiran.length > 0 ? lampiran.map((l, i) => (
+        <TouchableOpacity key={i} onPress={() => bukaLampiran(l.link)} disabled={!l.link} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+          <Ionicons name="attach-outline" size={15} color="#2563EB" />
+          <Text style={{ fontSize: 12, color: l.link ? '#2563EB' : '#6B7280', flex: 1 }} numberOfLines={1}>{l.nama}</Text>
+        </TouchableOpacity>
+      )) : <Text style={styles.returLine}>Tanpa lampiran</Text>}
+    </View>
   );
 }
 
@@ -536,6 +568,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;
     if (kind === 'saldo') return <SaldoCard row={item} />;
+    if (kind === 'dp') return <DpCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
@@ -640,7 +673,13 @@ export default function WidgetDetailScreen() {
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} colors={['#D97706']} />}
-          ListHeaderComponent={kind === 'saldo' && rows.length > 0 ? (
+          ListHeaderComponent={kind === 'dp' && rows.length > 0 ? (
+            <View style={[styles.strip, { backgroundColor: '#B4530914', borderColor: '#B4530955' }]}>
+              <Text style={[styles.stripText, { color: '#B45309' }]}>
+                Total sisa DP {rupiah(rows.reduce((a, r) => a + Number(r.sisa || 0), 0))} · {rows.length.toLocaleString('id-ID')} DP
+              </Text>
+            </View>
+          ) : kind === 'saldo' && rows.length > 0 ? (
             <View style={[styles.strip, { backgroundColor: '#0F766E14', borderColor: '#0F766E55' }]}>
               <Text style={[styles.stripText, { color: '#0F766E' }]}>
                 Total belum ditarik {rupiah(rows.reduce((a, r) => a + Number(r.nominal || 0), 0))} · {rows.filter((r) => !r.gagal).length} toko
