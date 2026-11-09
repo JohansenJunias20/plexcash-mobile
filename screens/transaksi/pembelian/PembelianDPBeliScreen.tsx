@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import SearchDPBeliModal, { DPBeliItem } from '../../../components/pembelian/SearchDPBeliModal';
 import { useAccess } from '../../../context/AccessContext';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 
 // ---------------------------------------------------------------------------
@@ -61,6 +62,30 @@ export default function PembelianDPBeliScreen() {
 
   const navigation = useNavigation();
   const { access } = useAccess();
+  const supplierGuard = useRequestGuard();
+
+  // Nama supplier bisa kosong (mis. DP dibuka tanpa data nama dari daftar): ambil dari master supplier, sama seperti web.
+  // Permintaan lama tidak boleh menimpa supplier yang baru dipilih / form yang sudah di-reset (useRequestGuard).
+  useEffect(() => {
+    const supplierId = supplier.id;
+    if (!supplierId || supplier.nama) return;
+    const requestId = supplierGuard.begin();
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        const res = await fetch(`${API_BASE_URL}/get/supplier/condition/and/id:equal:${supplierId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (!supplierGuard.isCurrent(requestId)) return;
+        const nama = json?.status && Array.isArray(json.data) ? json.data[0]?.nama : '';
+        if (nama) setSupplier((prev) => (prev.id === supplierId ? { ...prev, nama: String(nama) } : prev));
+      } catch {
+        /* nama tetap kosong; ID supplier tetap tampil */
+      }
+    })();
+    return () => supplierGuard.invalidate();
+  }, [supplier.id, supplier.nama]);
 
   React.useEffect(() => {
     const checkGDriveStatus = async () => {
@@ -410,7 +435,7 @@ export default function PembelianDPBeliScreen() {
                     supplier.id === 0 && styles.placeholderText,
                   ]}
                 >
-                  {supplier.id === 0 ? '—' : String(supplier.id)}
+                  {supplier.id === 0 ? '—' : supplier.nama ? `${supplier.id} — ${supplier.nama}` : String(supplier.id)}
                 </Text>
               </View>
               <TouchableOpacity
@@ -420,9 +445,6 @@ export default function PembelianDPBeliScreen() {
                 <Ionicons name="search" size={18} color="white" />
               </TouchableOpacity>
             </View>
-            {supplier.nama !== '' && (
-              <Text style={styles.subLabel}>{supplier.nama}</Text>
-            )}
           </View>
 
           {/* 4. Bagan Akun */}
