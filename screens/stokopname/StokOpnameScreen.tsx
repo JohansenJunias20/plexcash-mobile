@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { CommonActions } from '@react-navigation/native';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
+import type { ReturnTarget } from '../../hooks/useReturnToSource';
 import {
   View,
   Text,
@@ -14,6 +17,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   FlatList,
+  BackHandler,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
@@ -60,8 +64,11 @@ const getCurrentDateTime = () => {
   return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
 };
 
-const StokOpnameScreen = ({ navigation }: any) => {
+const StokOpnameScreen = ({ navigation, route }: any) => {
   const insets = useScreenInsets();
+  const openGuard = useRequestGuard();
+  // Layar asal bila stok opname dibuka dari Kartu Stok (ID diketuk): tombol kembali membawa user ke sana
+  const [sourceTarget, setSourceTarget] = useState<ReturnTarget | null>(null);
   const [mode, setMode] = useState<'list' | 'create' | 'edit'>('list');
   const [id, setId] = useState<string>('BARU');
   const [tanggal, setTanggal] = useState<string>(getCurrentDateTime());
@@ -91,6 +98,65 @@ const StokOpnameScreen = ({ navigation }: any) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // Buka langsung rincian stok opname yang diketuk dari Kartu Stok (params: openId, returnTo, ts)
+  const openId = route?.params?.openId;
+  const openTs = route?.params?.ts;
+  useEffect(() => {
+    if (!openId) return;
+    const requestId = openGuard.begin();
+    const target: ReturnTarget | null = route?.params?.returnTo ?? null;
+    (async () => {
+      try {
+        setLoading(true);
+        const [listRes, detailRes] = await Promise.all([
+          ApiService.get('/get/stokop'),
+          ApiService.get(`/get/detailstokop/join/masterbarang/${openId}`),
+        ]);
+        if (!openGuard.isCurrent(requestId)) return;
+        if (!detailRes?.status || !Array.isArray(detailRes.data) || detailRes.data.length === 0) {
+          Alert.alert('Info', `Rincian Stok Opname #${openId} tidak ditemukan`);
+          return;
+        }
+        const header = (listRes?.data || []).find((s: StokOpname) => String(s.id) === String(openId));
+        setItems(detailRes.data.map((item: any) => ({ ...item, id: item.id_barang })));
+        setId(String(openId));
+        if (header?.tanggal) setTanggal(String(header.tanggal).replace(' ', 'T'));
+        setSourceTarget(target);
+        setMode('edit');
+      } catch (error) {
+        if (!openGuard.isCurrent(requestId)) return;
+        console.error('Error opening stok opname from kartu stok:', error);
+        Alert.alert('Error', 'Gagal memuat stok opname');
+      } finally {
+        if (openGuard.isCurrent(requestId)) {
+          setLoading(false);
+          // Params dibersihkan SETELAH selesai (membersihkan lebih awal memicu cleanup effect dan membatalkan permintaan ini)
+          navigation.setParams?.({ openId: undefined, returnTo: undefined });
+        }
+      }
+    })();
+    return () => openGuard.invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, openTs]);
+
+  // Dari rincian kembali: ke Kartu Stok bila dibuka dari sana, selain itu ke daftar stok opname
+  const handleBackFromEdit = useCallback(() => {
+    if (sourceTarget?.name) {
+      navigation.dispatch(CommonActions.navigate(sourceTarget.name, sourceTarget.params));
+    }
+    setSourceTarget(null);
+    setMode('list');
+  }, [sourceTarget, navigation]);
+
+  useEffect(() => {
+    if (mode !== 'edit' || !sourceTarget) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBackFromEdit();
+      return true;
+    });
+    return () => sub.remove();
+  }, [mode, sourceTarget, handleBackFromEdit]);
 
   // Reset search when modal opens/closes
   useEffect(() => {
@@ -451,7 +517,7 @@ const StokOpnameScreen = ({ navigation }: any) => {
   return (
     <View style={styles.container}>
       <View style={[styles.header, { paddingTop: Math.max(50, insets.top + 3) }]}>
-        <TouchableOpacity onPress={() => setMode('list')} style={styles.backButton}>
+        <TouchableOpacity onPress={handleBackFromEdit} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>

@@ -24,7 +24,7 @@ const truthy = (val: any): boolean => {
 /**
  * Tujuan klik ID pada Kartu Stok (paritas dengan web Kartustok.tsx):
  * Pembelian/BELI -> Rincian Pembelian, Penjualan/JUAL/JUAL.BUNDLING/JUAL.RESEP -> Rincian Penjualan,
- * RETUR.ONLINE -> Retur Online (terfilter ke order), STOK.OPNAME -> Stok Opname, PRE.ORDER -> Pre Order.
+ * RETUR.ONLINE -> Retur Online (terfilter ke order), STOK.OPNAME -> rincian Stok Opname, PRE.ORDER -> Pre Order.
  * Jenis lain (transfer gudang, produksi, retur beli/jual) tidak punya layar di mobile -> null (teks biasa).
  * Menu yang tidak diizinkan untuk akun ini juga null, sama seperti menu drawer yang disembunyikan.
  */
@@ -88,9 +88,23 @@ export function useKartuStokNavigation() {
             open: go(() => navigation.navigate('ReturOnline', { search: orderId, ts: Date.now() })),
           };
         }
-        case 'STOK.OPNAME':
+        case 'STOK.OPNAME': {
           if (!can(a?.transaksi?.stokopname)) return null;
-          return { label: String(row.id ?? '-'), open: go(() => navigation.navigate('StokOpname')) };
+          // Buka langsung rincian stok opname yang diketuk (id_induk = id stok opname, sama dengan ?id= di web);
+          // tanpa id hanya membuka daftar. returnTo: tombol kembali di rincian membawa user kembali ke Kartu Stok.
+          const opnameId = Number(row.id_induk);
+          return {
+            label: String(row.id ?? '-'),
+            open: go(() => {
+              if (opnameId) {
+                const returnTo = captureReturnTarget(navigation);
+                navigation.navigate('StokOpname', { openId: opnameId, returnTo, ts: Date.now() });
+              } else {
+                navigation.navigate('StokOpname');
+              }
+            }),
+          };
+        }
         case 'PRE.ORDER':
           if (!can(a?.transaksi?.pembelian?.preorder)) return null;
           return {

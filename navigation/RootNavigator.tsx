@@ -44,6 +44,7 @@ import CreateFlashSaleScreen from '../screens/ecommerce/FlashSale/CreateFlashSal
 import EcommerceChatDetailScreen from '../screens/ecommerce/EcommerceChatDetailScreen';
 import { View, ActivityIndicator } from 'react-native';
 import { logNavigation, logStateChange } from '../utils/logger';
+import type { ReturnTarget } from '../hooks/useReturnToSource';
 
 export type AppStackParamList = {
   MainHome: undefined;
@@ -126,7 +127,7 @@ export type AppStackParamList = {
   UserEdit: { email: string } | undefined;
   BundlingList: undefined;
   BundlingEdit: { id: number } | undefined;
-  StokOpname: undefined;
+  StokOpname: { openId?: number; returnTo?: ReturnTarget | null; ts?: number } | undefined;
   Settingscreen: undefined;
   PembelianRincian: { id: number };
   PembelianHutang: { detailId?: number } | undefined;
