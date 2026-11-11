@@ -76,6 +76,9 @@ interface ITopItem {
   nama: string;
   sku: string;
   qty: number;
+  omset: number;
+  /** Nilai urut/tampil utama: qty atau omset menurut mode */
+  value: number;
   isBundling: boolean;
 }
 
@@ -128,6 +131,12 @@ const CHART_COLORS = [
 const MAX_CHART_SERIES = 20;
 const TOP_PAGE_SIZE = 10;
 
+const rupiah = (n: number) => `Rp ${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
+// Mode Omset: tukar nilai utama tiap baris dari tot_qty ke tot_omset (field dari server) supaya seluruh perhitungan grafik/ringkasan dipakai ulang apa adanya.
+// Paket bundling dihitung sebagai omset paketnya sendiri (tidak dipecah ke barang isinya): qty_required=1, children=[].
+const swapToOmset = (rows: any[], isBundling: boolean) =>
+  rows.map((r) => ({ ...r, tot_qty: Number(r.tot_omset) || 0, ...(isBundling ? { qty_required: 1, children: [] } : {}) }));
+
 // URL foto marketplace: lengkapi protokol dan pakai host CDN Shopee yang bisa dimuat langsung
 const cleanImageUrl = (url: string) => {
   let clean = (url || '').trim();
@@ -153,16 +162,23 @@ export default function GrafikPenjualanTab() {
   const [currentEcommerce, setCurrentEcommerce] = useState<number>(0);
   const [showPerStore, setShowPerStore] = useState<boolean>(false);
   const [showTopChart, setShowTopChart] = useState<boolean>(false);
+  // Tombol Omset: grafik & ringkasan memakai omset (Rp), bukan qty
+  const [omsetMode, setOmsetMode] = useState<boolean>(false);
   
   const [openBarang, setOpenBarang] = useState(false);
   const [openBundling, setOpenBundling] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   // Data states
-  const [dataEcer, setDataEcer] = useState<any[]>([]);
-  const [dataBundling, setDataBundling] = useState<any[]>([]);
-  const [dataOfflineEcer, setDataOfflineEcer] = useState<any[]>([]);
-  const [dataOfflineBundling, setDataOfflineBundling] = useState<any[]>([]);
+  const [dataEcerRaw, setDataEcer] = useState<any[]>([]);
+  const [dataBundlingRaw, setDataBundling] = useState<any[]>([]);
+  const [dataOfflineEcerRaw, setDataOfflineEcer] = useState<any[]>([]);
+  const [dataOfflineBundlingRaw, setDataOfflineBundling] = useState<any[]>([]);
+  const dataEcer = useMemo(() => (omsetMode ? swapToOmset(dataEcerRaw, false) : dataEcerRaw), [dataEcerRaw, omsetMode]);
+  const dataBundling = useMemo(() => (omsetMode ? swapToOmset(dataBundlingRaw, true) : dataBundlingRaw), [dataBundlingRaw, omsetMode]);
+  const dataOfflineEcer = useMemo(() => (omsetMode ? swapToOmset(dataOfflineEcerRaw, false) : dataOfflineEcerRaw), [dataOfflineEcerRaw, omsetMode]);
+  const dataOfflineBundling = useMemo(() => (omsetMode ? swapToOmset(dataOfflineBundlingRaw, true) : dataOfflineBundlingRaw), [dataOfflineBundlingRaw, omsetMode]);
+  const fmtVal = (n: number) => (omsetMode ? rupiah(n) : (Number(n) || 0).toLocaleString('id-ID'));
 
   const [topImages, setTopImages] = useState<Record<string, string>>({}); // sku -> url foto
 
@@ -725,17 +741,20 @@ export default function GrafikPenjualanTab() {
     const add = (rows: any[], isBundling: boolean) => {
       rows.filter(match).forEach((r) => {
         const qty = Number(r.tot_qty) || 0;
-        if (qty <= 0) return;
+        const omset = Number(r.tot_omset) || 0;
+        const value = omsetMode ? omset : qty;
+        if (value <= 0) return;
         const key = `${isBundling ? 'b' : 'e'}:${r.sku || r.nama}`;
         const cur = agg.get(key);
-        if (cur) cur.qty += qty;
-        else agg.set(key, { key, id: r.id != null ? Number(r.id) : undefined, nama: r.nama || r.sku || '(Tanpa nama)', sku: r.sku || '', qty, isBundling });
+        if (cur) { cur.qty += qty; cur.omset += omset; cur.value += value; }
+        else agg.set(key, { key, id: r.id != null ? Number(r.id) : undefined, nama: r.nama || r.sku || '(Tanpa nama)', sku: r.sku || '', qty, omset, value, isBundling });
       });
     };
-    add([...dataEcer, ...dataOfflineEcer], false);
-    add([...dataBundling, ...dataOfflineBundling], true);
-    return Array.from(agg.values()).sort((x, y) => y.qty - x.qty);
-  }, [selectedBarangs, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling]);
+    // Data mentah (qty dan omset ada di tiap baris): nilai utama mengikuti mode, pendampingnya tetap tersedia
+    add([...dataEcerRaw, ...dataOfflineEcerRaw], false);
+    add([...dataBundlingRaw, ...dataOfflineBundlingRaw], true);
+    return Array.from(agg.values()).sort((x, y) => y.value - x.value);
+  }, [selectedBarangs, currentEcommerce, omsetMode, dataEcerRaw, dataBundlingRaw, dataOfflineEcerRaw, dataOfflineBundlingRaw]);
 
   // Awalnya 10 teratas; tombol "Lihat lebih banyak" menambah TOP_PAGE_SIZE barang tiap ketukan
   const [topVisible, setTopVisible] = useState(TOP_PAGE_SIZE);
@@ -752,7 +771,7 @@ export default function GrafikPenjualanTab() {
     const perDay = new Map<string, Map<string, number>>();
     const add = (rows: any[], isBundling: boolean) => {
       rows.filter(match).forEach((r) => {
-        const qty = Number(r.tot_qty) || 0;
+        const qty = omsetMode ? Number(r.tot_omset) || 0 : Number(r.tot_qty) || 0;
         if (qty <= 0) return;
         const key = `${isBundling ? 'b' : 'e'}:${r.sku || r.nama}`;
         const days = perDay.get(key) || new Map<string, number>();
@@ -760,8 +779,8 @@ export default function GrafikPenjualanTab() {
         perDay.set(key, days);
       });
     };
-    add([...dataEcer, ...dataOfflineEcer], false);
-    add([...dataBundling, ...dataOfflineBundling], true);
+    add([...dataEcerRaw, ...dataOfflineEcerRaw], false);
+    add([...dataBundlingRaw, ...dataOfflineBundlingRaw], true);
     return topItems.slice(0, TOP_PAGE_SIZE).map((t, i) => {
       const days = perDay.get(t.key);
       const nama = `${i + 1}. ${t.isBundling ? '[Bundling] ' : ''}${t.nama}`;
@@ -770,7 +789,7 @@ export default function GrafikPenjualanTab() {
         data: xaxis.map((tgl) => days?.get(tgl) || 0),
       };
     });
-  }, [topMode, topItems, currentEcommerce, dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling, startDate, endDate]);
+  }, [topMode, topItems, currentEcommerce, omsetMode, dataEcerRaw, dataBundlingRaw, dataOfflineEcerRaw, dataOfflineBundlingRaw, startDate, endDate]);
 
   // Grafik hanya menampilkan MAX_CHART_SERIES garis dengan total qty terbesar
   const chartDatasets = useMemo(() => {
@@ -782,7 +801,7 @@ export default function GrafikPenjualanTab() {
   const isChartTrimmed = !topMode && activeDatasets.length > chartDatasets.length;
 
   // Ringkasan Total Qty Terjual untuk masing-masing barang yang dipilih user (termasuk yang 0 terjual)
-  const selectedItemsTotals = useMemo(() => {
+  const computeSelectedTotals = (dataEcer: any[], dataBundling: any[], dataOfflineEcer: any[], dataOfflineBundling: any[]) => {
     if (selectedBarangs.length === 0) {
       return { items: [] as any[], grandTotalQty: 0 };
     }
@@ -872,7 +891,19 @@ export default function GrafikPenjualanTab() {
     items.sort((a, b) => b.totalQty - a.totalQty);
     const grandTotalQty = items.reduce((sum, it) => sum + it.totalQty, 0);
     return { items, grandTotalQty };
-  }, [selectedBarangs, currentEcommerce, ecommerceList, dataEcer, dataOfflineEcer, dataBundling, dataOfflineBundling]);
+  };
+  const selectedItemsTotals = useMemo(
+    () => computeSelectedTotals(dataEcer, dataBundling, dataOfflineEcer, dataOfflineBundling),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedBarangs, currentEcommerce, ecommerceList, dataEcer, dataOfflineEcer, dataBundling, dataOfflineBundling]
+  );
+  // Qty tiap barang terpilih: angka pendamping omset saat mode Omset
+  const selectedQtyByKey = useMemo(() => {
+    if (!omsetMode) return {} as Record<string, number>;
+    const t = computeSelectedTotals(dataEcerRaw, dataBundlingRaw, dataOfflineEcerRaw, dataOfflineBundlingRaw);
+    return Object.fromEntries(t.items.map((i: any) => [i.key, i.totalQty])) as Record<string, number>;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [omsetMode, selectedBarangs, currentEcommerce, ecommerceList, dataEcerRaw, dataBundlingRaw, dataOfflineEcerRaw, dataOfflineBundlingRaw]);
 
   // Daftar berganti (toko/tanggal/pilihan barang): buang foto & batas tampil lama
   useEffect(() => {
@@ -945,7 +976,7 @@ export default function GrafikPenjualanTab() {
     try {
       setIsLoading(true);
       const xaxis = getDatesBetween(moment(startDate), moment(endDate));
-      let csvContent = 'Data Penjualan\nTanggal,';
+      let csvContent = (omsetMode ? 'Data Omset (Rp)' : 'Data Penjualan') + '\nTanggal,';
 
       // Header row
       activeDatasets.forEach((ds, idx) => {
@@ -986,6 +1017,7 @@ export default function GrafikPenjualanTab() {
   // Build Chart HTML (mendukung tap titik tanggal untuk langsung memfilter Daftar Penjualan)
   const generateChartHtml = () => {
     const xaxis = getDatesBetween(moment(startDate), moment(endDate));
+    const isOmset = omsetMode && !stokMode;
 
     // Mode Stok: satu garis per barang (saldo akhir hari). Mode penjualan: garis qty terjual seperti semula.
     const sourceSets: { label: string; data: (number | null)[] }[] = stokMode
@@ -1058,6 +1090,14 @@ export default function GrafikPenjualanTab() {
           };
           const beliMarkers = ${JSON.stringify(beliMarkers)};
           const showMarkerLabels = ${showMarkerLabels ? 'true' : 'false'};
+          const isOmset = ${isOmset ? 'true' : 'false'};
+          function fmtRp(v) {
+            var a = Math.abs(v);
+            if (a >= 1e9) return 'Rp ' + (v / 1e9).toFixed(1).replace('.', ',') + ' M';
+            if (a >= 1e6) return 'Rp ' + (v / 1e6).toFixed(1).replace('.', ',') + ' jt';
+            if (a >= 1e3) return 'Rp ' + Math.round(v / 1e3) + ' rb';
+            return 'Rp ' + v;
+          }
           // Garis vertikal hijau di tanggal pembelian + label jumlah yang masuk (label digeser bertingkat agar tak menumpuk)
           const beliPlugin = {
             id: 'beliMarker',
@@ -1150,10 +1190,11 @@ export default function GrafikPenjualanTab() {
                 } catch (e) {}
               },
               plugins: {
-                legend: { position: 'top', labels: { boxWidth: 12 } }
+                legend: { position: 'top', labels: { boxWidth: 12 } },
+                tooltip: isOmset ? { callbacks: { label: function(c) { return c.dataset.label + ': Rp ' + Math.round(c.parsed.y).toLocaleString('id-ID'); } } } : {}
               },
               scales: {
-                y: { beginAtZero: true, ticks: { precision: 0 } },
+                y: { beginAtZero: true, ticks: isOmset ? { callback: function(v) { return fmtRp(v); } } : { precision: 0 } },
                 x: { ticks: { maxRotation: 45, minRotation: 45 } }
               }
             }
@@ -1362,10 +1403,10 @@ export default function GrafikPenjualanTab() {
               {stokMode
                 ? 'Stok akhir tiap hari (gudang utama, semua toko)'
                 : topMode
-                  ? `Garis per barang terlaris (qty terjual) · ${currentEcommerceName}`
+                  ? `Garis per barang terlaris (${omsetMode ? 'omset' : 'qty terjual'}) · ${currentEcommerceName}`
                   : currentEcommerce === 0
-                  ? (showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko')
-                  : 'Marker hijau = pembelian'}
+                  ? ((omsetMode ? 'Omset (Rp) · ' : '') + (showPerStore ? 'Garis dipecah per toko' : 'Garis digabung semua toko'))
+                  : (omsetMode ? 'Omset (Rp) · ' : '') + 'Marker hijau = pembelian'}
             </Text>
             {canShowStok && (
               <TouchableOpacity
@@ -1406,6 +1447,27 @@ export default function GrafikPenjualanTab() {
                 />
                 <Text style={[styles.perStoreToggleText, styles.topToggleText, topMode && styles.perStoreToggleTextActive]}>
                   Top Barang
+                </Text>
+              </TouchableOpacity>
+            )}
+            {!stokMode && (
+              <TouchableOpacity
+                style={[
+                  styles.perStoreToggleBtn,
+                  styles.omsetToggleBtn,
+                  omsetMode && styles.omsetToggleBtnActive,
+                  { marginRight: currentEcommerce === 0 && !topMode ? 6 : 0 },
+                ]}
+                activeOpacity={0.75}
+                onPress={() => setOmsetMode((prev) => !prev)}
+              >
+                <Ionicons
+                  name={omsetMode ? 'checkmark-circle' : 'cash-outline'}
+                  size={15}
+                  color={omsetMode ? '#ffffff' : '#7c3aed'}
+                />
+                <Text style={[styles.perStoreToggleText, styles.omsetToggleText, omsetMode && styles.perStoreToggleTextActive]}>
+                  Omset
                 </Text>
               </TouchableOpacity>
             )}
@@ -1557,7 +1619,7 @@ export default function GrafikPenjualanTab() {
                 <View style={styles.summaryHeaderRow}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={styles.topTitle}>
-                      Total Qty Terjual ({selectedItemsTotals.items.length} Barang)
+                      {omsetMode ? 'Total Omset' : 'Total Qty Terjual'} ({selectedItemsTotals.items.length} Barang)
                     </Text>
                     <Text style={styles.topSubtitle}>
                       {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
@@ -1565,7 +1627,7 @@ export default function GrafikPenjualanTab() {
                   </View>
                   <View style={styles.grandTotalBadge}>
                     <Text style={styles.grandTotalBadgeText}>
-                      Total: {selectedItemsTotals.grandTotalQty.toLocaleString('id-ID')} pcs
+                      Total: {omsetMode ? rupiah(selectedItemsTotals.grandTotalQty) : `${selectedItemsTotals.grandTotalQty.toLocaleString('id-ID')} pcs`}
                     </Text>
                   </View>
                 </View>
@@ -1601,7 +1663,7 @@ export default function GrafikPenjualanTab() {
                           {item.sku ? <Text style={styles.topSku}>SKU: {item.sku}</Text> : null}
                           {!item.isBundlingItem && item.bundlingQty > 0 && (
                             <Text style={styles.bundlingSplitNote}>
-                              Ecer: {item.ecerQty.toLocaleString('id-ID')} + Bundling: {item.bundlingQty.toLocaleString('id-ID')}
+                              Ecer: {fmtVal(item.ecerQty)} + Bundling: {fmtVal(item.bundlingQty)}
                             </Text>
                           )}
                           {currentEcommerce === 0 && showPerStore && item.perStore.length > 0 && (
@@ -1624,7 +1686,7 @@ export default function GrafikPenjualanTab() {
                                   }}
                                 >
                                   <Text style={styles.perStorePillText}>
-                                    {st.storeName}: {st.qty.toLocaleString('id-ID')}
+                                    {st.storeName}: {fmtVal(st.qty)}
                                   </Text>
                                 </TouchableOpacity>
                               ))}
@@ -1639,8 +1701,13 @@ export default function GrafikPenjualanTab() {
                               item.totalQty === 0 && { color: '#9ca3af' },
                             ]}
                           >
-                            {item.totalQty.toLocaleString('id-ID')} {item.isBundlingItem ? 'paket' : 'pcs'}
+                            {omsetMode ? rupiah(item.totalQty) : `${item.totalQty.toLocaleString('id-ID')} ${item.isBundlingItem ? 'paket' : 'pcs'}`}
                           </Text>
+                          {omsetMode && (
+                            <Text style={styles.omsetQtyNote}>
+                              {(selectedQtyByKey[item.key] || 0).toLocaleString('id-ID')} {item.isBundlingItem ? 'paket' : 'pcs'}
+                            </Text>
+                          )}
                           <Text style={styles.cekPesananLink}>Cek Pesanan ›</Text>
                         </View>
                       </View>
@@ -1660,8 +1727,8 @@ export default function GrafikPenjualanTab() {
                   <View style={{ flex: 1, paddingRight: 8 }}>
                     <Text style={styles.topTitle}>
                       {topItems.length > TOP_PAGE_SIZE && topVisible > TOP_PAGE_SIZE
-                        ? `Barang Terlaris (${visibleTopItems.length} dari ${topItems.length})`
-                        : `Top ${Math.min(TOP_PAGE_SIZE, topItems.length)} Barang Terlaris`}
+                        ? `Barang Terlaris${omsetMode ? ' - Omset' : ''} (${visibleTopItems.length} dari ${topItems.length})`
+                        : `Top ${Math.min(TOP_PAGE_SIZE, topItems.length)} Barang Terlaris${omsetMode ? ' - Omset' : ''}`}
                     </Text>
                     <Text style={styles.topSubtitle}>
                       {currentEcommerceName} · {moment(startDate).format('DD MMM YYYY')} - {moment(endDate).format('DD MMM YYYY')}
@@ -1707,7 +1774,8 @@ export default function GrafikPenjualanTab() {
                         {t.sku ? <Text style={styles.topSku}>SKU: {t.sku}</Text> : null}
                       </View>
                       <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-                        <Text style={[styles.topQty, { marginLeft: 0 }]}>{t.qty.toLocaleString('id-ID')} pcs</Text>
+                        <Text style={[styles.topQty, { marginLeft: 0 }]}>{omsetMode ? rupiah(t.omset) : `${t.qty.toLocaleString('id-ID')} pcs`}</Text>
+                        {omsetMode && <Text style={styles.omsetQtyNote}>{t.qty.toLocaleString('id-ID')} {t.isBundling ? 'paket' : 'pcs'}</Text>}
                         <Text style={styles.cekPesananLink}>Cek Pesanan ›</Text>
                       </View>
                     </View>
@@ -1715,7 +1783,7 @@ export default function GrafikPenjualanTab() {
                       <View
                         style={[
                           styles.topBarFill,
-                          { width: `${topItems[0].qty > 0 ? Math.max(2, (t.qty / topItems[0].qty) * 100) : 0}%` },
+                          { width: `${topItems[0].value > 0 ? Math.max(2, (t.value / topItems[0].value) * 100) : 0}%` },
                         ]}
                       />
                     </View>
@@ -2455,6 +2523,10 @@ const styles = StyleSheet.create({
   topToggleBtn: { borderColor: '#d97706' },
   topToggleBtnActive: { backgroundColor: '#d97706', borderColor: '#d97706' },
   topToggleText: { color: '#d97706' },
+  omsetToggleBtn: { borderColor: '#7c3aed' },
+  omsetToggleBtnActive: { backgroundColor: '#7c3aed', borderColor: '#7c3aed' },
+  omsetToggleText: { color: '#7c3aed' },
+  omsetQtyNote: { fontSize: 11, color: '#6b7280', marginTop: 1 },
   chartContainer: { height: 320, backgroundColor: 'white', position: 'relative' },
   chartHint: { fontSize: 11, color: '#6b7280', textAlign: 'center', paddingHorizontal: 12, paddingVertical: 4 },
   backRangeBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#eff6ff', borderWidth: 1, borderColor: '#bfdbfe', borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10, marginBottom: 12 },
