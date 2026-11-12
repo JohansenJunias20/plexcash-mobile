@@ -55,6 +55,9 @@ type Permissions = {
     spb: boolean;
     pc_keluar: boolean;
     retur_service: boolean;
+    konversi_valas?: boolean;
+    absensi?: boolean;
+    bayar_gaji?: boolean;
   };
   laporan: {
     pembelian: boolean;
@@ -123,6 +126,9 @@ const defaultPermissions: Permissions = {
     spb: false,
     pc_keluar: false,
     retur_service: false,
+    konversi_valas: false,
+    absensi: false,
+    bayar_gaji: false,
   },
   laporan: {
     pembelian: false,
@@ -578,6 +584,15 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             )}
             {renderCheckbox('Retur Service', permissions.transaksi.retur_service, (v) => 
               setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, retur_service: v } }))
+            )}
+            {renderCheckbox('Konversi Valas', !!permissions.transaksi.konversi_valas, (v) => 
+              setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, konversi_valas: v } }))
+            )}
+            {renderCheckbox('Absensi', !!permissions.transaksi.absensi, (v) => 
+              setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, absensi: v } }))
+            )}
+            {renderCheckbox('Bayar Gaji', !!permissions.transaksi.bayar_gaji, (v) => 
+              setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, bayar_gaji: v } }))
             )}
           </>
         ))}
