@@ -534,7 +534,7 @@ export default function PesananV2Screen() {
           if (statusRes?.status && statusRes.data) {
             allKilatOrders = allKilatOrders.map((b: any) => {
               const st = statusRes.data[b.booking_sn || b.order_sn];
-              return st ? { ...b, has_penjualan: !!st.has_penjualan, isReturned: !!st.has_retur, lunas: !!st.has_lunas, id_penjualan: st.id_penjualan ?? null, order_status: st.order_status ?? null } : b;
+              return st ? { ...b, has_penjualan: !!st.has_penjualan, isReturned: !!st.has_retur, retur_status: st.retur_status ?? null, lunas: !!st.has_lunas, id_penjualan: st.id_penjualan ?? null, order_status: st.order_status ?? null } : b;
             });
           }
         } catch (statusErr) {
@@ -1646,6 +1646,7 @@ export default function PesananV2Screen() {
                               order_status: item.status,
                               has_penjualan: item.has_penjualan,
                               has_retur: item.has_retur || item.retur || item.isReturned,
+                              retur_status: item.retur_status ?? null,
                               source: 'pesanan_v2',
                               payment_method: item.payment_method,
                               // Nama varian per SKU/id_online dari daftar (endpoint detail tidak mengirim varian)

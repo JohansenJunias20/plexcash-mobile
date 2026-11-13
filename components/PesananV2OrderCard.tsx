@@ -549,7 +549,7 @@ export default function PesananV2OrderCard({
                     <View style={[styles.miniBadge, { backgroundColor: '#FEE2E2' }]}><Text style={[styles.miniBadgeText, { color: '#991B1B' }]}>BELUM SCAN</Text></View>
                 )}
                 {(order.has_retur || order.retur || order.isReturned) && (
-                    <View style={[styles.miniBadge, { backgroundColor: '#FFEDD5' }]}><Text style={[styles.miniBadgeText, { color: '#C2410C' }]}>SUDAH RETUR</Text></View>
+                    <View style={[styles.miniBadge, { backgroundColor: '#FFEDD5' }]}><Text style={[styles.miniBadgeText, { color: '#C2410C' }]}>{order.retur_status === 'pending' ? 'RETUR MENUNGGU' : order.retur_status === 'rejected' ? 'RETUR DITOLAK' : 'SUDAH RETUR'}</Text></View>
                 )}
                 {scheduledInfo && scheduledInfo.status === 'PENDING' && (
                     <View style={[styles.miniBadge, { backgroundColor: '#E0F2FE', borderColor: '#BAE6FD', borderWidth: 1 }]}>
