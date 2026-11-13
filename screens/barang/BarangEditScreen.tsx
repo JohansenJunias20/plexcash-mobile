@@ -15,6 +15,7 @@ interface ItemForm {
   kategori: string;
   satuan: string;
   minstok: number;
+  berat: number;
   hargajual: number;
   hargajual2: number;
   sync_stock: boolean;
@@ -35,7 +36,7 @@ export default function BarangEditScreen(): JSX.Element {
   // false hanya bila setting terbaca dan tidak aktif; gagal memuat setting tidak memblokir pengisian harga.
   const [syncPriceOff, setSyncPriceOff] = useState(false);
   const [form, setForm] = useState<ItemForm>({
-    sku: '', nama: '', merk: '', kategori: '', satuan: '', minstok: 0, hargajual: 0, hargajual2: 0, sync_stock: false,
+    sku: '', nama: '', merk: '', kategori: '', satuan: '', minstok: 0, berat: 0, hargajual: 0, hargajual2: 0, sync_stock: false,
   });
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function BarangEditScreen(): JSX.Element {
             kategori: it.kategori || '',
             satuan: it.satuan || '',
             minstok: Number(it.minstok) || 0,
+            berat: Number(it.berat) || 0,
             hargajual: Number(it.hargajual) || 0,
             hargajual2: Number(it.hargajual2) || 0,
             sync_stock: Boolean(it.sync_stock),
@@ -102,7 +104,7 @@ export default function BarangEditScreen(): JSX.Element {
           method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ id: { key: 'id', value: id }, data: [{
             sku: form.sku, nama: form.nama, merk: form.merk, kategori: form.kategori, satuan: form.satuan,
-            minstok: form.minstok, hargajual: form.hargajual, sync_stock: form.sync_stock,
+            minstok: form.minstok, berat: form.berat, hargajual: form.hargajual, sync_stock: form.sync_stock,
             ...(lockOnlinePrice ? {} : { hargajual2: form.hargajual2 }),
           }]})
         });
@@ -120,7 +122,7 @@ export default function BarangEditScreen(): JSX.Element {
           body: JSON.stringify({ data: [{
             stok_online: 0, nama: form.nama, merk: form.merk, satuan: form.satuan, kategori: form.kategori,
             hargajual: form.hargajual, hargajual2: form.hargajual2, hargabeli: 0, stok: 0, minstok: form.minstok,
-            pesan: false, berat: 0, sku: form.sku, barcode: '', hpp: 0,
+            pesan: false, berat: form.berat, sku: form.sku, barcode: '', hpp: 0,
           }]})
         });
         const json = await res.json();
@@ -177,6 +179,9 @@ export default function BarangEditScreen(): JSX.Element {
 
       <Text style={styles.label}>Min Stok</Text>
       <TextInput style={styles.input} keyboardType="numeric" value={String(form.minstok)} onChangeText={(v) => setForm(s => ({ ...s, minstok: Number(v) || 0 }))} />
+
+      <Text style={styles.label}>Berat (gram)</Text>
+      <TextInput style={styles.input} keyboardType="numeric" value={String(form.berat)} onChangeText={(v) => setForm(s => ({ ...s, berat: Math.max(0, Math.round(Number(v) || 0)) }))} />
 
       <Text style={styles.label}>Harga Jual Offline</Text>
       <TextInput style={styles.input} keyboardType="numeric" value={String(form.hargajual)} onChangeText={(v) => setForm(s => ({ ...s, hargajual: Number(v) || 0 }))} />
