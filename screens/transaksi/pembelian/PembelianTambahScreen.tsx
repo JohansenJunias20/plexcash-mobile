@@ -9,6 +9,7 @@ import {
   Alert,
   ActivityIndicator,
   Platform,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,6 +35,9 @@ interface ItemDetail {
   dpp: string; // Exclude PPN price
   pricelist: string;
   qty_print: string;
+  // Harga historis dari master barang saat barang ditambahkan (pembanding, tidak ikut disimpan)
+  previous_hargabeli?: string;
+  previous_hpp?: string;
 }
 
 interface Warehouse {
@@ -99,6 +103,8 @@ export default function PembelianTambahScreen() {
 
   // Item details
   const [itemDetails, setItemDetails] = useState<ItemDetail[]>([]);
+  // Toggle "Lihat Harga Historis" (sama seperti website): harga beli & HPP sebelumnya + persentase naik/turun
+  const [showHistoricalPricing, setShowHistoricalPricing] = useState(false);
 
   // Warehouses
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -341,6 +347,37 @@ export default function PembelianTambahScreen() {
     setBaganAkunName(item.nama);
   };
 
+  // Ambil harga beli & HPP terakhir dari master barang untuk pembanding (snapshot saat barang ditambahkan).
+  // Hanya mengisi field previous_* pada barang yang cocok dan belum terisi, jadi aman dari respons usang.
+  const loadPreviousPrices = async (ids: number[]) => {
+    const uniqueIds = Array.from(new Set(ids.filter(id => id > 0)));
+    if (uniqueIds.length === 0) return;
+    try {
+      const token = await getTokenAuth();
+      if (!token) return;
+      const res = await fetch(
+        `${API_BASE_URL}/get/masterbarang/by-ids?ids=${encodeURIComponent(JSON.stringify(uniqueIds))}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const json = await res.json();
+      if (!json?.status || !Array.isArray(json.data)) return;
+      const prev = new Map<number, { hargabeli: string; hpp: string }>();
+      for (const row of json.data) {
+        prev.set(Number(row.id), {
+          hargabeli: String(row.hargabeli ?? 0),
+          hpp: String(row.hpp ?? 0),
+        });
+      }
+      setItemDetails(cur => cur.map(it => {
+        const p = prev.get(it.id);
+        if (!p || it.previous_hargabeli !== undefined) return it;
+        return { ...it, previous_hargabeli: p.hargabeli, previous_hpp: p.hpp };
+      }));
+    } catch (e) {
+      // pembanding hanya informasi tambahan; gagal dimuat tidak boleh mengganggu input pembelian
+    }
+  };
+
   const handleBarangSelect = (items: BarangItem[]) => {
     const newItems: ItemDetail[] = items.map(item => {
       const initialPrice = (item.hpp || 0).toString();
@@ -362,6 +399,7 @@ export default function PembelianTambahScreen() {
     const res = recalculateItemsWithBiaya(combined, biayaTambahan, isPkpActive, ppnRate, ppnMode);
     setItemDetails(res.items);
     setPersentaseBiayaTambahan(res.persentase);
+    loadPreviousPrices(newItems.map(i => i.id));
   };
 
   const handleTambahBarangDone = (data: NewBarangData) => {
@@ -376,6 +414,8 @@ export default function PembelianTambahScreen() {
       dpp: '0',
       pricelist: '0',
       qty_print: '1',
+      previous_hargabeli: '0',
+      previous_hpp: '0',
     };
 
     const combined = [...itemDetails, newItem];
@@ -484,6 +524,7 @@ export default function PembelianTambahScreen() {
     const res = recalculateItemsWithBiaya(mergedItems, biayaTambahan, isPkpActive, ppnRate, ppnMode);
     setItemDetails(res.items);
     setPersentaseBiayaTambahan(res.persentase);
+    loadPreviousPrices(res.items.map(i => i.id));
 
     // Auto-preselect DP yang tertaut pada Pre Order
     const poTotal = Math.round(res.items.reduce((acc, it) => acc + ((parseInt(it.qty || '0') || 0) * (parseFloat(it.hargabeli || it.dpp || '0') || 0)), 0) * 100) / 100;
@@ -1566,6 +1607,19 @@ export default function PembelianTambahScreen() {
             </View>
           </View>
 
+          {itemDetails.length > 0 && (
+            <View style={styles.historicalToggleRow}>
+              <Ionicons name={showHistoricalPricing ? 'eye' : 'eye-off'} size={16} color="#6B7280" />
+              <Text style={styles.historicalToggleLabel}>Lihat Harga Historis</Text>
+              <Switch
+                value={showHistoricalPricing}
+                onValueChange={setShowHistoricalPricing}
+                trackColor={{ false: '#D1D5DB', true: '#FCD34D' }}
+                thumbColor={showHistoricalPricing ? '#f59e0b' : '#f4f3f4'}
+              />
+            </View>
+          )}
+
           {itemDetails.length === 0 ? (
             <View style={styles.emptyState}>
               <Ionicons name="cube-outline" size={48} color="#D1D5DB" />
@@ -1584,6 +1638,12 @@ export default function PembelianTambahScreen() {
                     {isPkpActive ? (ppnMode === 'exclude' ? 'Harga Exc PPN' : 'Harga Inc PPN') : 'Harga Beli'}
                   </Text>
                   <Text style={[styles.tableHeaderCell, { width: 105 }]}>Harga (+Biaya)</Text>
+                  {showHistoricalPricing && (
+                    <>
+                      <Text style={[styles.tableHeaderCell, styles.historicalHeaderCell, { width: 110 }]}>Harga Beli Sebelumnya</Text>
+                      <Text style={[styles.tableHeaderCell, styles.historicalHeaderCell, { width: 110 }]}>HPP Sebelumnya</Text>
+                    </>
+                  )}
                   <Text style={[styles.tableHeaderCell, { width: 110 }]}>Sub Total</Text>
                   <Text style={[styles.tableHeaderCell, { width: 60 }]}>Qty Print</Text>
                   <Text style={[styles.tableHeaderCell, { width: 45 }]}>Aksi</Text>
@@ -1594,6 +1654,13 @@ export default function PembelianTambahScreen() {
                   const qty = parseInt(item.qty || '0') || 0;
                   const finalPrice = parseFloat(item.hargabeli || item.dpp || '0') || 0;
                   const subtotal = qty * finalPrice;
+                  const currentInput = parseFloat(item.pricelist || item.dpp || item.hargabeli || '0') || 0;
+                  const previousPrice = parseFloat(item.previous_hargabeli || '0') || 0;
+                  const percentChange = previousPrice > 0 && currentInput > 0
+                    ? ((currentInput - previousPrice) / previousPrice) * 100
+                    : 0;
+                  const showChange = showHistoricalPricing && Math.abs(percentChange) >= 0.1;
+                  const isIncrease = percentChange > 0;
 
                   return (
                     <View key={index} style={styles.tableRow}>
@@ -1624,10 +1691,32 @@ export default function PembelianTambahScreen() {
                           editable={!saving}
                           placeholder="0"
                         />
+                        {showChange && (
+                          <View style={[styles.changeChip, { backgroundColor: isIncrease ? 'rgba(211, 47, 47, 0.08)' : 'rgba(46, 125, 50, 0.08)' }]}>
+                            <Ionicons
+                              name={isIncrease ? 'trending-up' : 'trending-down'}
+                              size={12}
+                              color={isIncrease ? '#d32f2f' : '#2e7d32'}
+                            />
+                            <Text style={[styles.changeChipText, { color: isIncrease ? '#d32f2f' : '#2e7d32' }]}>
+                              {isIncrease ? '+' : ''}{percentChange.toFixed(1)}%
+                            </Text>
+                          </View>
+                        )}
                       </View>
                       <Text style={[styles.tableCell, { width: 105, fontWeight: 'bold', color: '#059669' }]}>
                         {finalPrice.toLocaleString('id-ID')}
                       </Text>
+                      {showHistoricalPricing && (
+                        <>
+                          <Text style={[styles.tableCell, styles.historicalCell, { width: 110 }]}>
+                            {(parseFloat(item.previous_hargabeli || '0') || 0).toLocaleString('id-ID')}
+                          </Text>
+                          <Text style={[styles.tableCell, styles.historicalCell, { width: 110 }]}>
+                            {(parseFloat(item.previous_hpp || '0') || 0).toLocaleString('id-ID')}
+                          </Text>
+                        </>
+                      )}
                       <Text style={[styles.tableCell, { width: 110, fontWeight: '600' }]}>
                         {subtotal.toLocaleString('id-ID')}
                       </Text>
@@ -2161,6 +2250,40 @@ const styles = StyleSheet.create({
   itemMeta: {
     fontSize: 11,
     color: '#6B7280',
+  },
+  historicalToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 6,
+    marginBottom: 8,
+  },
+  historicalToggleLabel: {
+    fontSize: 13,
+    color: '#6B7280',
+  },
+  historicalHeaderCell: {
+    backgroundColor: '#E3F2FD',
+  },
+  historicalCell: {
+    backgroundColor: '#F5F9FF',
+    fontStyle: 'italic',
+    color: '#374151',
+    paddingVertical: 6,
+  },
+  changeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 2,
+    marginTop: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  changeChipText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   summaryRow: {
     flexDirection: 'row',
