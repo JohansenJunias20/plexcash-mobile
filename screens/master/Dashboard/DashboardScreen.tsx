@@ -46,8 +46,10 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
-const BUILTIN: Record<string, { stat: string; title: string; subtitle: string; icon: IconName; color: string; route?: string; pick: (d: any) => string }> = {
-  pesanan_online: { stat: 'pesanan', title: 'Pesanan Online', subtitle: 'Pesanan masuk hari ini', icon: 'cart-outline', color: '#4F46E5', route: 'PesananV2', pick: (d) => Number(d.totalPenjualanHariIni || 0).toLocaleString('id-ID') },
+const BUILTIN: Record<string, { stat: string; title: string; subtitle: string; icon: IconName; color: string; route?: string; pick: (d: any) => string; sub?: (d: any) => string | null }> = {
+  pesanan_online: { stat: 'pesanan', title: 'Pesanan Online', subtitle: 'Pesanan masuk hari ini', icon: 'cart-outline', color: '#4F46E5', route: 'PesananV2', pick: (d) => Number(d.totalPenjualanHariIni || 0).toLocaleString('id-ID'),
+    // Rincian Standard vs Standard by Booking; server lama belum mengirim field ini -> null (subtitle bawaan dipakai)
+    sub: (d) => d.pesananStandardBooking === undefined ? null : `Standard ${Number(d.pesananStandard || 0).toLocaleString('id-ID')} · Standard by Booking ${Number(d.pesananStandardBooking || 0).toLocaleString('id-ID')}` },
   scanout_progress: { stat: 'scanout', title: 'Scanout Progress', subtitle: 'Pesanan discan vs dicetak hari ini', icon: 'scan-outline', color: '#059669', route: 'ScanOut', pick: (d) => `${d.scanoutProgress?.scanned ?? 0}/${d.scanoutProgress?.total ?? 0}` },
   belum_bind: { stat: 'bind', title: 'Belum Bind', subtitle: 'Item perlu di-bind ke master barang', icon: 'link-outline', color: '#D97706', route: 'ImportBarang', pick: (d) => Number(d.belumBind || 0).toLocaleString('id-ID') },
   belum_upload: { stat: 'upload', title: 'Belum Upload', subtitle: 'Barang menunggu upload ke marketplace', icon: 'cloud-upload-outline', color: '#2563EB', route: 'UploadScreen', pick: (d) => Number(d.belumUpload || 0).toLocaleString('id-ID') },
@@ -58,6 +60,7 @@ function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; 
   const def = BUILTIN[widgetId];
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const [value, setValue] = useState<string | null>(null);
+  const [subText, setSubText] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,11 +69,15 @@ function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; 
     setLoading(true);
     setError(null);
     setValue(null);
+    setSubText(null);
     try {
       const today = moment().format('YYYY-MM-DD');
       const res = await ApiService.authenticatedRequest(`/get/dashboard/stats?stat=${def.stat}&start=${today}&end=${today}&tz_offset=${-new Date().getTimezoneOffset()}`);
       if (!isCurrent(id)) return;
-      if (res?.status) setValue(def.pick(res.data));
+      if (res?.status) {
+        setValue(def.pick(res.data));
+        setSubText(def.sub ? def.sub(res.data) : null);
+      }
       else setError(res?.reason || res?.message || 'Gagal memuat');
     } catch (e: any) {
       if (!isCurrent(id)) return;
@@ -101,7 +108,7 @@ function BuiltinStatCard({ widgetId, refreshKey, onPress }: { widgetId: string; 
       ) : (
         <Text style={[styles.bigNumber, { color: def.color }]}>{value}</Text>
       )}
-      <Text style={styles.subText}>{def.subtitle}</Text>
+      <Text style={styles.subText}>{subText || def.subtitle}</Text>
     </TouchableOpacity>
   );
 }
