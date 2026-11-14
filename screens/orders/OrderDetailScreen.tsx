@@ -17,6 +17,9 @@ import { transformErrorMessage } from '../../utils/transformErrorMessage';
 import { useAccess } from '../../context/AccessContext';
 import { useAuth } from '../../context/AuthContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
+import KartuStokModal from '../../components/KartuStokModal';
+import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
@@ -242,7 +245,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online.
+  // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online / Kartu Stok / Pre Order.
   const [onlineMenuItem, setOnlineMenuItem] = useState<{ sku?: string; name?: string } | null>(null);
   const isShopeeOrder = String(detail?.platform || route.params?.platform || '').toUpperCase() === 'SHOPEE';
   const isAdminUser = ctxRole === 'admin' || ADMIN_EMAILS.includes(String((authUser as any)?.email || ''));
@@ -255,6 +258,55 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const openFlashSaleToko = () => {
     setOnlineMenuItem(null);
     (navigation as any).navigate('FlashSale', { screen: 'FlashSaleMain', params: { id_ecommerce: detail?.id_ecommerce, ts: Date.now() } });
+  };
+
+  // Kartu Stok & Pre Order barang: modal yang sama dengan menu barang di Laporan (endpoint yang sudah ada); butuh id Master Barang (dicari lewat SKU).
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
+  const canMasterBarang = isAdminUser || (() => {
+    const v: any = (ctxAccess as any)?.master?.barang;
+    if (v === undefined || v === null || v === false || v === 0 || v === '0' || v === '') return false;
+    if (typeof v === 'string' && v.toLowerCase() === 'false') return false;
+    return !!v;
+  })();
+  const itemLookupGuard = useRequestGuard();
+  const [kartuStokTarget, setKartuStokTarget] = useState<{ id: number; nama?: string } | null>(null);
+  const [preOrderTarget, setPreOrderTarget] = useState<{ id: number; nama?: string } | null>(null);
+  const openItemStockModal = async (kind: 'kartustok' | 'preorder', it: { sku?: string; name?: string } | null) => {
+    setOnlineMenuItem(null);
+    if (!it) return;
+    const sku = String(it.sku || '').trim();
+    if (!sku || sku === '-') {
+      Alert.alert('Tidak Bisa Dibuka', 'Barang ini tidak memiliki SKU sehingga tidak bisa dihubungkan ke Master Barang.');
+      return;
+    }
+    if (openingSku) return;
+    const requestId = itemLookupGuard.begin();
+    setOpeningSku(sku);
+    const startedAt = Date.now();
+    try {
+      const res = await ApiService.get(
+        `/get/masterbarang/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`
+      );
+      if (!itemLookupGuard.isCurrent(requestId)) return;
+      const found = res?.status && Array.isArray(res.data) ? res.data[0] : null;
+      if (!found?.id) {
+        Alert.alert(
+          'Barang Tidak Ditemukan',
+          `SKU ${sku} tidak ada di Master Barang. Kemungkinan ini bundling atau barang yang belum terhubung ke produk marketplace.`
+        );
+        return;
+      }
+      // iOS: tunggu animasi tutup menu pilihan selesai sebelum membuka modal baru (modal bertumpuk bisa menahan sentuhan).
+      await new Promise<void>(resolve => setTimeout(resolve, Math.max(0, 400 - (Date.now() - startedAt))));
+      if (!itemLookupGuard.isCurrent(requestId)) return;
+      const target = { id: Number(found.id), nama: found.nama || it.name };
+      if (kind === 'kartustok') setKartuStokTarget(target);
+      else setPreOrderTarget(target);
+    } catch (e: any) {
+      if (itemLookupGuard.isCurrent(requestId)) Alert.alert('Error', e?.message || 'Gagal membuka data barang');
+    } finally {
+      if (itemLookupGuard.isCurrent(requestId)) setOpeningSku(null);
+    }
   };
 
   const copyToClipboard = async (text: string | undefined | null, label: string) => {
@@ -1964,7 +2016,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         onConfirm={executeTolakPembatalan}
       />
 
-      {/* Pilihan kelola item: Atur Diskon / Atur Flash Sale / Kelola Online */}
+      {/* Pilihan kelola item: Atur Diskon / Atur Flash Sale / Kelola Online / Kartu Stok / Pre Order */}
       <Modal
         visible={!!onlineMenuItem}
         transparent
@@ -2010,12 +2062,47 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               </View>
               <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
             </TouchableOpacity>
+            {canMasterBarang && (
+              <TouchableOpacity style={styles.onlineMenuOption} onPress={() => openItemStockModal('kartustok', onlineMenuItem)}>
+                <Ionicons name="receipt-outline" size={20} color="#d97706" />
+                <View style={styles.onlineMenuOptionBody}>
+                  <Text style={styles.onlineMenuOptionTitle}>Kartu Stok</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Riwayat keluar masuk stok barang ini</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
+            {canMasterBarang && (
+              <TouchableOpacity style={styles.onlineMenuOption} onPress={() => openItemStockModal('preorder', onlineMenuItem)}>
+                <Ionicons name="time-outline" size={20} color="#d97706" />
+                <View style={styles.onlineMenuOptionBody}>
+                  <Text style={styles.onlineMenuOptionTitle}>Pre Order</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Pre Order yang masih berjalan untuk barang ini</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.onlineMenuCancel} onPress={() => setOnlineMenuItem(null)}>
               <Text style={styles.onlineMenuCancelText}>Batal</Text>
             </TouchableOpacity>
           </Pressable>
         </Pressable>
       </Modal>
+
+      <KartuStokModal
+        visible={kartuStokTarget !== null}
+        itemId={kartuStokTarget?.id ?? null}
+        itemNama={kartuStokTarget?.nama}
+        onClose={() => setKartuStokTarget(null)}
+      />
+      <PreOrderBarangModal
+        visible={preOrderTarget !== null}
+        itemId={preOrderTarget?.id ?? null}
+        itemNama={preOrderTarget?.nama}
+        onClose={() => setPreOrderTarget(null)}
+        onOpenPreOrder={canOpenPreOrder ? (poId) => { setPreOrderTarget(null); openPreOrder(poId); } : undefined}
+        onOpenPreOrderMenu={canOpenPreOrder ? () => { setPreOrderTarget(null); openPreOrder(); } : undefined}
+      />
 
       {/* Lightbox Modal */}
       <Modal
