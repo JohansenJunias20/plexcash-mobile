@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, StyleSheet, Dimensions, Text, TouchableOpacity } from 'react-native';
 import { TabView, SceneMap, TabBar } from 'react-native-tab-view';
 import GrafikPenjualanTab from './components/GrafikPenjualanTab';
@@ -6,7 +6,7 @@ import BarangTidakLakuTab from './components/BarangTidakLakuTab';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 
 const initialLayout = { width: Dimensions.get('window').width };
 
@@ -17,7 +17,14 @@ const renderScene = SceneMap({
 
 export default function LaporanBarangScreen() {
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const [index, setIndex] = useState(0);
+  // Datang dengan barang terpilih (dari detail pesanan): pastikan tab Grafik Penjualan yang tampil.
+  const incomingTs = route.params?.ts;
+  useEffect(() => {
+    if (route.params?.barang) setIndex(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingTs]);
   const [routes] = useState([
     { key: 'grafik', title: 'Grafik Penjualan' },
     { key: 'tidakLaku', title: 'Barang Tidak Laku' },

@@ -15,7 +15,7 @@ import {
   useWindowDimensions
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import moment, { Moment } from 'moment';
 import { WebView } from 'react-native-webview';
@@ -146,6 +146,7 @@ const cleanImageUrl = (url: string) => {
 
 export default function GrafikPenjualanTab() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
   const { access } = useAccess();
   const showHpp = !!access?.master?.show_hpp;
   const [startDate, setStartDate] = useState(moment().subtract(7, 'days').toDate());
@@ -211,6 +212,24 @@ export default function GrafikPenjualanTab() {
     max_price: null,
   });
   const [selectedOfflineRow, setSelectedOfflineRow] = useState<any | null>(null);
+
+  // Dibuka dari detail pesanan (menu item -> Laporan Barang): barang itu langsung terpilih. Parameter dipakai sekali lalu dibersihkan
+  // agar tidak menimpa pilihan user saat layar difokuskan lagi.
+  const incomingBarang = route.params?.barang;
+  const incomingTs = route.params?.ts;
+  useEffect(() => {
+    const b = incomingBarang;
+    if (!b || (!b.id_barang && !b.id_bundling)) return;
+    setSelectedBarangs([
+      b.id_bundling
+        ? { nama: String(b.nama || b.sku || ''), sku: String(b.sku || ''), id_bundling: Number(b.id_bundling) }
+        : { nama: String(b.nama || b.sku || ''), sku: String(b.sku || ''), id_barang: Number(b.id_barang) },
+    ]);
+    setFilterOrderItem(null);
+    setBottomSubTab('summary');
+    navigation.setParams({ barang: undefined, ts: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingTs]);
 
   // Menu pilihan saat barang diketuk (sama dengan menu titik tiga di Master Barang)
   const { user } = useAuth();

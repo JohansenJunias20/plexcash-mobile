@@ -245,7 +245,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online / Kartu Stok / Pre Order.
+  // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online / Kartu Stok / Pre Order / Laporan Barang.
   const [onlineMenuItem, setOnlineMenuItem] = useState<{ sku?: string; name?: string } | null>(null);
   const isShopeeOrder = String(detail?.platform || route.params?.platform || '').toUpperCase() === 'SHOPEE';
   const isAdminUser = ctxRole === 'admin' || ADMIN_EMAILS.includes(String((authUser as any)?.email || ''));
@@ -271,7 +271,13 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const itemLookupGuard = useRequestGuard();
   const [kartuStokTarget, setKartuStokTarget] = useState<{ id: number; nama?: string } | null>(null);
   const [preOrderTarget, setPreOrderTarget] = useState<{ id: number; nama?: string } | null>(null);
-  const openItemStockModal = async (kind: 'kartustok' | 'preorder', it: { sku?: string; name?: string } | null) => {
+  const canLaporanBarang = isAdminUser || (() => {
+    const v: any = (ctxAccess as any)?.laporan?.laporanbarang;
+    if (v === undefined || v === null || v === false || v === 0 || v === '0' || v === '') return false;
+    if (typeof v === 'string' && v.toLowerCase() === 'false') return false;
+    return !!v;
+  })();
+  const openItemStockModal = async (kind: 'kartustok' | 'preorder' | 'laporan', it: { sku?: string; name?: string } | null) => {
     setOnlineMenuItem(null);
     if (!it) return;
     const sku = String(it.sku || '').trim();
@@ -289,6 +295,26 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
       );
       if (!itemLookupGuard.isCurrent(requestId)) return;
       const found = res?.status && Array.isArray(res.data) ? res.data[0] : null;
+      if (kind === 'laporan') {
+        // Laporan Barang memuat barang biasa maupun bundling: SKU yang tidak ada di Master Barang dicari di Bundling.
+        let barang: { id_barang?: number; id_bundling?: number; nama?: string; sku: string } | null = null;
+        if (found?.id) {
+          barang = { id_barang: Number(found.id), nama: found.nama || it.name, sku };
+        } else {
+          const resB = await ApiService.get(
+            `/get/bundling/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`
+          );
+          if (!itemLookupGuard.isCurrent(requestId)) return;
+          const foundB = resB?.status && Array.isArray(resB.data) ? resB.data[0] : null;
+          if (foundB?.id) barang = { id_bundling: Number(foundB.id), nama: foundB.nama || it.name, sku };
+        }
+        if (!barang) {
+          Alert.alert('Barang Tidak Ditemukan', `SKU ${sku} tidak ada di Master Barang maupun Bundling.`);
+          return;
+        }
+        (navigation as any).navigate('LaporanBarang', { barang, ts: Date.now() });
+        return;
+      }
       if (!found?.id) {
         Alert.alert(
           'Barang Tidak Ditemukan',
@@ -2078,6 +2104,16 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 <View style={styles.onlineMenuOptionBody}>
                   <Text style={styles.onlineMenuOptionTitle}>Pre Order</Text>
                   <Text style={styles.onlineMenuOptionSub}>Pre Order yang masih berjalan untuk barang ini</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
+            {canLaporanBarang && (
+              <TouchableOpacity style={styles.onlineMenuOption} onPress={() => openItemStockModal('laporan', onlineMenuItem)}>
+                <Ionicons name="bar-chart-outline" size={20} color="#d97706" />
+                <View style={styles.onlineMenuOptionBody}>
+                  <Text style={styles.onlineMenuOptionTitle}>Laporan Barang</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Grafik dan ringkasan penjualan barang ini</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
               </TouchableOpacity>
