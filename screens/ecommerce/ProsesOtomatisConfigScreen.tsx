@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Modal,
   Platform,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,10 +31,20 @@ interface DaySchedule {
   ranges: TimeRange[];
 }
 
+/** Konfigurasi pesanan INSTAN: jadwal sendiri dinilai dari waktu pesanan masuk + jeda menit sebelum diterima */
+interface InstanCfg {
+  enabled: boolean;
+  delay_minutes: number;
+  schedule: ShopSchedule['schedule'];
+}
+
 interface ShopSchedule {
   id_ecommerce: number;
+  /** Terima otomatis pesanan NON INSTAN (jadwal di bawah juga khusus non instan) */
   enabled: boolean;
+  /** Field lama (klien lama); dihitung ulang server dari instant.enabled saat disimpan */
   ignore_instant_orders: boolean;
+  instant?: InstanCfg;
   schedule: {
     monday: DaySchedule;
     tuesday: DaySchedule;
@@ -93,6 +104,18 @@ const DEFAULT_SCHEDULE: ShopSchedule = {
   },
 };
 
+const jadwalKosong = (): ShopSchedule['schedule'] => ({
+  monday: { ...DEFAULT_DAY_SCHEDULE },
+  tuesday: { ...DEFAULT_DAY_SCHEDULE },
+  wednesday: { ...DEFAULT_DAY_SCHEDULE },
+  thursday: { ...DEFAULT_DAY_SCHEDULE },
+  friday: { ...DEFAULT_DAY_SCHEDULE },
+  saturday: { ...DEFAULT_DAY_SCHEDULE },
+  sunday: { ...DEFAULT_DAY_SCHEDULE },
+});
+
+const DEFAULT_INSTAN: InstanCfg = { enabled: false, delay_minutes: 0, schedule: jadwalKosong() };
+
 export default function ProsesOtomatisConfigScreen() {
   const navigation = useNavigation();
   const route = useRoute<RouteProp<RouteParams, 'ProsesOtomatisConfig'>>();
@@ -102,6 +125,12 @@ export default function ProsesOtomatisConfigScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [schedule, setSchedule] = useState<ShopSchedule>(DEFAULT_SCHEDULE);
+  const [instan, setInstan] = useState<InstanCfg>({ ...DEFAULT_INSTAN, schedule: jadwalKosong() });
+  // Bagian yang sedang diedit: pesanan non instan atau pesanan instan (jadwal & aturan terpisah)
+  const [modeKonfig, setModeKonfig] = useState<'noninstan' | 'instan'>('noninstan');
+  // Jadwal + toggle bagian yang aktif, dan pengubahnya (semua handler jadwal di bawah memakai ini)
+  const aktif: { enabled: boolean; schedule: ShopSchedule['schedule'] } = modeKonfig === 'instan' ? instan : schedule;
+  const setAktif = (fn: (prev: any) => any) => (modeKonfig === 'instan' ? setInstan(fn as any) : setSchedule(fn as any));
   const [expandedDays, setExpandedDays] = useState<Set<DayKey>>(new Set());
 
   // Time Picker State
@@ -137,13 +166,17 @@ export default function ProsesOtomatisConfigScreen() {
       if (response.status && response.data) {
         console.log('✅ [ProsesOtomatisConfig] Fetched schedule:', response.data);
         setSchedule(response.data);
+        // Server lama belum mengirim konfigurasi instan: pakai bentuk kosong
+        setInstan(response.data.instant ?? { ...DEFAULT_INSTAN, schedule: jadwalKosong() });
       } else {
         console.log('ℹ️ [ProsesOtomatisConfig] No existing schedule, using default');
         setSchedule({ ...DEFAULT_SCHEDULE, id_ecommerce: shop.id });
+        setInstan({ ...DEFAULT_INSTAN, schedule: jadwalKosong() });
       }
     } catch (error) {
       console.error('❌ [ProsesOtomatisConfig] Error fetching schedule:', error);
       setSchedule({ ...DEFAULT_SCHEDULE, id_ecommerce: shop.id });
+      setInstan({ ...DEFAULT_INSTAN, schedule: jadwalKosong() });
     } finally {
       setLoading(false);
     }
@@ -154,20 +187,25 @@ export default function ProsesOtomatisConfigScreen() {
       setSaving(true);
       console.log('💾 [ProsesOtomatisConfig] Saving schedule:', schedule);
 
-      // Validate all time ranges before saving
-      for (const day of DAYS) {
-        const daySchedule = schedule.schedule[day.key];
-        if (daySchedule.enabled && daySchedule.ranges.length > 0) {
-          const validation = validateTimeRanges(daySchedule.ranges);
-          if (!validation.valid) {
-            Alert.alert('Validasi Gagal', `${day.label}: ${validation.message}`);
-            setSaving(false);
-            return;
+      // Validate all time ranges before saving (non instan DAN instan)
+      for (const [nama, jadwal] of [['Pesanan Non Instan', schedule.schedule], ['Pesanan Instan', instan.schedule]] as const) {
+        for (const day of DAYS) {
+          const daySchedule = jadwal[day.key];
+          if (daySchedule.enabled && daySchedule.ranges.length > 0) {
+            const validation = validateTimeRanges(daySchedule.ranges);
+            if (!validation.valid) {
+              Alert.alert('Validasi Gagal', `${nama} - ${day.label}: ${validation.message}`);
+              setSaving(false);
+              return;
+            }
           }
         }
       }
 
-      const response = await ApiService.post('/post/auto-process-schedule', schedule);
+      const response = await ApiService.post('/post/auto-process-schedule', {
+        ...schedule,
+        instant: { enabled: instan.enabled, delay_minutes: instan.delay_minutes, schedule: instan.schedule },
+      });
 
       if (response.status) {
         console.log('✅ [ProsesOtomatisConfig] Schedule saved successfully');
@@ -225,15 +263,16 @@ export default function ProsesOtomatisConfigScreen() {
   };
 
   const toggleMainSwitch = (value: boolean) => {
-    setSchedule((prev) => ({ ...prev, enabled: value }));
+    setAktif((prev) => ({ ...prev, enabled: value }));
   };
 
-  const toggleIgnoreInstantOrders = (value: boolean) => {
-    setSchedule((prev) => ({ ...prev, ignore_instant_orders: value }));
+  const setInstanDelay = (teks: string) => {
+    const n = teks === '' ? 0 : Math.max(0, Math.min(720, Math.floor(Number(teks)) || 0));
+    setInstan((prev) => ({ ...prev, delay_minutes: n }));
   };
 
   const toggleDayEnabled = (dayKey: DayKey, value: boolean) => {
-    setSchedule((prev) => ({
+    setAktif((prev) => ({
       ...prev,
       schedule: {
         ...prev.schedule,
@@ -258,7 +297,7 @@ export default function ProsesOtomatisConfigScreen() {
   };
 
   const enableAllDays = () => {
-    setSchedule((prev) => {
+    setAktif((prev) => {
       const newSchedule = { ...prev.schedule };
       DAYS.forEach((day) => {
         newSchedule[day.key] = { ...newSchedule[day.key], enabled: true };
@@ -269,7 +308,7 @@ export default function ProsesOtomatisConfigScreen() {
   };
 
   const disableAllDays = () => {
-    setSchedule((prev) => {
+    setAktif((prev) => {
       const newSchedule = { ...prev.schedule };
       DAYS.forEach((day) => {
         newSchedule[day.key] = { ...newSchedule[day.key], enabled: false };
@@ -286,7 +325,7 @@ export default function ProsesOtomatisConfigScreen() {
       end: '17:00',
     };
 
-    setSchedule((prev) => ({
+    setAktif((prev) => ({
       ...prev,
       schedule: {
         ...prev.schedule,
@@ -308,13 +347,13 @@ export default function ProsesOtomatisConfigScreen() {
         text: 'Hapus',
         style: 'destructive',
         onPress: () => {
-          setSchedule((prev) => ({
+          setAktif((prev) => ({
             ...prev,
             schedule: {
               ...prev.schedule,
               [dayKey]: {
                 ...prev.schedule[dayKey],
-                ranges: prev.schedule[dayKey].ranges.filter((r) => r.id !== rangeId),
+                ranges: prev.schedule[dayKey].ranges.filter((r: TimeRange) => r.id !== rangeId),
               },
             },
           }));
@@ -378,13 +417,13 @@ export default function ProsesOtomatisConfigScreen() {
       return;
     }
 
-    setSchedule((prev) => ({
+    setAktif((prev) => ({
       ...prev,
       schedule: {
         ...prev.schedule,
         [dayKey]: {
           ...prev.schedule[dayKey],
-          ranges: prev.schedule[dayKey].ranges.map((r) =>
+          ranges: prev.schedule[dayKey].ranges.map((r: TimeRange) =>
             r.id === rangeId ? { ...r, start: tempStart, end: tempEnd } : r
           ),
         },
@@ -418,7 +457,7 @@ export default function ProsesOtomatisConfigScreen() {
       end: bulkEndTime,
     };
 
-    setSchedule((prev) => {
+    setAktif((prev) => {
       const newSchedule = { ...prev.schedule };
       DAYS.forEach((day) => {
         if (newSchedule[day.key].enabled) {
@@ -457,7 +496,7 @@ export default function ProsesOtomatisConfigScreen() {
 
   // ==================== RENDER FUNCTIONS ====================
   const renderDayCard = (day: typeof DAYS[number]) => {
-    const daySchedule = schedule.schedule[day.key];
+    const daySchedule = aktif.schedule[day.key];
     const isExpanded = expandedDays.has(day.key);
 
     return (
@@ -672,45 +711,74 @@ export default function ProsesOtomatisConfigScreen() {
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
+            {/* Pilih bagian konfigurasi: pesanan non instan atau pesanan instan */}
+            <View style={styles.modeRow}>
+              {([['noninstan', 'Pesanan Non Instan', schedule.enabled], ['instan', 'Pesanan Instan', instan.enabled]] as const).map(([key, label, on]) => (
+                <TouchableOpacity
+                  key={key}
+                  style={[styles.modeBtn, modeKonfig === key && styles.modeBtnActive]}
+                  onPress={() => setModeKonfig(key)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.modeBtnText, modeKonfig === key && styles.modeBtnTextActive]}>
+                    {key === 'instan' ? '⚡ ' : ''}{label}{on ? ' ✓' : ''}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             {/* Main Toggle */}
             <View style={styles.section}>
               <View style={styles.sectionHeader}>
                 <Ionicons name="power" size={24} color="#f59e0b" />
-                <Text style={styles.sectionTitle}>Auto Process</Text>
+                <Text style={styles.sectionTitle}>{modeKonfig === 'instan' ? 'Terima Otomatis Pesanan Instan' : 'Terima Otomatis Pesanan Non Instan'}</Text>
               </View>
               <View style={styles.toggleCard}>
                 <View style={styles.toggleInfo}>
-                  <Text style={styles.toggleLabel}>Aktifkan Proses Otomatis</Text>
+                  <Text style={styles.toggleLabel}>{modeKonfig === 'instan' ? 'Aktifkan Pesanan Instan' : 'Aktifkan Pesanan Non Instan'}</Text>
                   <Text style={styles.toggleDescription}>
-                    Pesanan akan diproses otomatis sesuai jadwal yang ditentukan
+                    {modeKonfig === 'instan'
+                      ? 'Pesanan dengan kurir instan diterima otomatis sesuai jadwal di bawah'
+                      : 'Pesanan non instan diproses otomatis sesuai jadwal yang ditentukan. Pesanan instan diatur di tab Pesanan Instan'}
                   </Text>
                 </View>
                 <Switch
-                  value={schedule.enabled}
+                  value={aktif.enabled}
                   onValueChange={toggleMainSwitch}
                   trackColor={{ false: '#d1d5db', true: '#fbbf24' }}
-                  thumbColor={schedule.enabled ? '#f59e0b' : '#f3f4f6'}
+                  thumbColor={aktif.enabled ? '#f59e0b' : '#f3f4f6'}
                 />
               </View>
             </View>
 
-            {/* Ignore Instant Orders */}
-            <View style={styles.section}>
-              <View style={styles.toggleCard}>
-                <View style={styles.toggleInfo}>
-                  <Text style={styles.toggleLabel}>Abaikan Pesanan Instant</Text>
-                  <Text style={styles.toggleDescription}>
-                    Pesanan dengan pengiriman instant tidak akan diproses otomatis
+            {/* Pesanan instan: jeda penerimaan sejak pesanan masuk */}
+            {modeKonfig === 'instan' && (
+              <View style={styles.section}>
+                <View style={styles.toggleCard}>
+                  <View style={styles.toggleInfo}>
+                    <Text style={styles.toggleLabel}>Jeda Penerimaan (menit)</Text>
+                    <Text style={styles.toggleDescription}>
+                      Pesanan instan yang masuk (dibayar) pada hari dan jam yang aktif diterima otomatis sekian menit setelah masuk. Isi 0 untuk langsung diterima.
+                    </Text>
+                  </View>
+                  <TextInput
+                    style={[styles.delayInput, !instan.enabled && styles.delayInputOff]}
+                    value={String(instan.delay_minutes)}
+                    onChangeText={setInstanDelay}
+                    keyboardType="number-pad"
+                    editable={instan.enabled}
+                    maxLength={3}
+                    selectTextOnFocus
+                  />
+                </View>
+                <View style={[styles.infoAlert, { marginTop: 8 }]}>
+                  <Ionicons name="information-circle" size={20} color="#3b82f6" />
+                  <Text style={styles.infoAlertText}>
+                    Jadwal dihitung dari waktu pesanan masuk. Contoh: jadwal 08.00-12.00 dengan jeda 15 menit, pesanan masuk 11.55 tetap diterima 12.10. Di luar jadwal tidak diterima otomatis. Selalu Pick Up.
                   </Text>
                 </View>
-                <Switch
-                  value={schedule.ignore_instant_orders}
-                  onValueChange={toggleIgnoreInstantOrders}
-                  trackColor={{ false: '#d1d5db', true: '#fbbf24' }}
-                  thumbColor={schedule.ignore_instant_orders ? '#f59e0b' : '#f3f4f6'}
-                />
               </View>
-            </View>
+            )}
 
             {/* Timezone Info */}
             <View style={styles.infoAlert}>
@@ -922,6 +990,46 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
     color: '#1f2937',
+  },
+  modeRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  modeBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.35)',
+    alignItems: 'center',
+  },
+  modeBtnActive: {
+    backgroundColor: '#ffffff',
+  },
+  modeBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#78350f',
+  },
+  modeBtnTextActive: {
+    color: '#b45309',
+  },
+  delayInput: {
+    width: 64,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    backgroundColor: '#fff',
+    textAlign: 'center',
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#111827',
+  },
+  delayInputOff: {
+    borderColor: '#d1d5db',
+    backgroundColor: '#f3f4f6',
+    color: '#9ca3af',
   },
   toggleCard: {
     backgroundColor: 'white',
