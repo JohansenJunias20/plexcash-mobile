@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, DrawerActions } from '@react-navigation/native';
+import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native';
 import moment from 'moment';
 import DateTimePicker from '../../../components/AppDateTimePicker';
 import { API_BASE_URL } from '../../../services/api';
@@ -61,8 +61,46 @@ export default function PembelianDPBeliScreen() {
   const [pickerDate, setPickerDate] = useState(new Date());
 
   const navigation = useNavigation();
+  const route = useRoute<any>();
   const { access } = useAccess();
   const supplierGuard = useRequestGuard();
+  const dpLinkGuard = useRequestGuard();
+
+  // Dibuka dari layar lain (mis. daftar DP di Tambah Pembelian): muat DP yang dituju. Parameter dipakai sekali lalu dibersihkan.
+  const linkId = route.params?.id;
+  const linkTs = route.params?.ts;
+  useEffect(() => {
+    if (!linkId) return;
+    (navigation as any).setParams({ id: undefined, ts: undefined });
+    const requestId = dpLinkGuard.begin();
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        const res = await fetch(`${API_BASE_URL}/get/dpbeli/condition/and/id:equal:${linkId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const json = await res.json();
+        if (!dpLinkGuard.isCurrent(requestId)) return;
+        const item = json?.status && Array.isArray(json.data) ? json.data[0] : null;
+        if (!item) {
+          Alert.alert('DP tidak ditemukan', `DP Beli #${linkId} tidak ditemukan atau sudah dihapus.`);
+          return;
+        }
+        setId(String(item.id));
+        setTanggal(String(item.tanggal || moment().format('YYYY-MM-DDTHH:mm:ss')).replace(' ', 'T'));
+        setSupplier({ id: item.id_supplier || 0, nama: '' }); // nama supplier diisi efek di bawah
+        setKodeBaganAkun(item.kodeBA || '');
+        setKeterangan(item.keterangan || '');
+        setDp(String(item.dp ?? ''));
+        setTerpakai(Number(item.terpakai) || 0);
+        setPendingAttachments([]);
+        setUploaderKey((k) => k + 1);
+      } catch (e: any) {
+        if (dpLinkGuard.isCurrent(requestId)) Alert.alert('Gagal memuat DP', e?.message || 'Tidak bisa memuat DP Beli yang dituju.');
+      }
+    })();
+    return () => dpLinkGuard.invalidate();
+  }, [linkId, linkTs]);
 
   // Nama supplier bisa kosong (mis. DP dibuka tanpa data nama dari daftar): ambil dari master supplier, sama seperti web.
   // Permintaan lama tidak boleh menimpa supplier yang baru dipilih / form yang sudah di-reset (useRequestGuard).

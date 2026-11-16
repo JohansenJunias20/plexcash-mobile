@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, DrawerActions } from '@react-navigation/native';
+import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import BeliValasTab from './BeliValasTab';
@@ -105,6 +105,16 @@ export default function KonversiValasScreen() {
     // Stok selalu segar saat membuka tab yang bergantung padanya
     if (key === 'stok' || key === 'dp' || key === 'opname') loadStok();
   };
+
+  // Dibuka dari layar lain dengan parameter { tab } (mis. DP Valas dari Tambah Pembelian): langsung ke tab itu, sekali pakai.
+  const route = useRoute<any>();
+  const linkTab = route.params?.tab as TabKey | undefined;
+  const linkTs = route.params?.ts;
+  useEffect(() => {
+    if (!linkTab) return;
+    if (TABS.some((t) => t.key === linkTab)) selectTab(linkTab);
+    navigation.setParams({ tab: undefined, ts: undefined });
+  }, [linkTab, linkTs]);
 
   const pane = (key: TabKey, node: React.ReactElement) =>
     visited.has(key) ? (

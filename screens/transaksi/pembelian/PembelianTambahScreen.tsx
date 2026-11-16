@@ -148,6 +148,16 @@ export default function PembelianTambahScreen() {
   const [idValasPayment, setIdValasPayment] = useState<number>(0);
   const [jumlahValasPayment, setJumlahValasPayment] = useState('');
 
+  // Buka DP yang dituju di menunya. Layar pembelian ini tetap hidup di belakang (isian tidak hilang); di tablet landscape
+  // tab Pembelian tetap ada dan tab DP Beli terbuka otomatis. DP Valas dibuka di tab "Pembayaran DP" Konversi Valas.
+  const bukaDp = (sourceType: string, id: number) => {
+    if (sourceType === 'valas_dp_pembelian') {
+      (navigation as any).navigate('KonversiValas', { tab: 'dp', ts: Date.now() });
+    } else {
+      (navigation as any).navigate('PembelianDPBeli', { id, ts: Date.now() });
+    }
+  };
+
   const dpKey = (sourceType: string, id: number): string =>
     `${sourceType === 'valas_dp_pembelian' ? 'valas_dp_pembelian' : 'dpbeli'}:${id}`;
 
@@ -1144,9 +1154,11 @@ export default function PembelianTambahScreen() {
                   {pendingDPBeli.map((dpItem) => {
                     const label = dpItem.source_type === 'valas_dp_pembelian' ? 'DP Valas' : 'DP Beli';
                     return (
-                      <Text key={`${dpItem.source_type}-${dpItem.id}`} style={{ fontSize: 12, color: '#064e3b', marginTop: 2 }}>
-                        • {label} #{dpItem.id} ({String(dpItem.tanggal).substring(0, 10)}): Rp {dpItem.sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
-                      </Text>
+                      <TouchableOpacity key={`${dpItem.source_type}-${dpItem.id}`} onPress={() => bukaDp(dpItem.source_type, dpItem.id)} activeOpacity={0.6}>
+                        <Text style={{ fontSize: 12, color: '#064e3b', marginTop: 2 }}>
+                          • <Text style={{ color: '#1d4ed8', textDecorationLine: 'underline', fontWeight: '700' }}>{label} #{dpItem.id}</Text> ({String(dpItem.tanggal).substring(0, 10)}): Rp {dpItem.sisa.toLocaleString('id-ID')} {dpItem.keterangan ? `(${dpItem.keterangan})` : ''}
+                        </Text>
+                      </TouchableOpacity>
                     );
                   })}
                 </View>
@@ -1339,6 +1351,13 @@ export default function PembelianTambahScreen() {
                           {String(dp.tanggal).substring(0, 10)}{dp.keterangan ? ` · ${dp.keterangan}` : ''}
                         </Text>
                       </View>
+                      <TouchableOpacity
+                        onPress={() => bukaDp(dp.source_type, dp.id)}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        style={{ padding: 4 }}
+                      >
+                        <Ionicons name="open-outline" size={20} color="#1d4ed8" />
+                      </TouchableOpacity>
                     </TouchableOpacity>
                     {checked && (
                       <View style={{ marginTop: 6 }}>
