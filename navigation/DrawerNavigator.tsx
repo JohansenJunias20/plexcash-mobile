@@ -5,6 +5,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
 import { ChatProvider } from '../context/ChatContext';
 import CustomDrawerContent from './CustomDrawerContent';
+import { TabsProvider, useTabsActions } from './tabs/TabsContext';
+import { TabletShell } from './tabs/TabletTabBar';
+import { TabScreenLayout } from './tabs/TabScreenLayout';
 import LoginScreen from '../components/LoginScreen';
 import MainScreen from '../components/MainScreen';
 import BarangListScreen from '../screens/barang/BarangListScreen';
@@ -435,7 +438,10 @@ const canSwipeOpenDrawer = (route: { name: string }) => {
 };
 
 const DrawerNavigatorContent = () => {
+  // Tab menu tablet landscape (navigation/tabs): hanya aktif di tablet landscape; di HP/portrait tidak berpengaruh.
+  const { onRouteFocus } = useTabsActions();
   return (
+    <TabletShell>
     <Drawer.Navigator
       drawerContent={(props) => <CustomDrawerContent {...props} />}
       screenOptions={({ route }) => ({
@@ -445,6 +451,12 @@ const DrawerNavigatorContent = () => {
         },
         swipeEnabled: canSwipeOpenDrawer(route),
       })}
+      screenListeners={({ route }) => ({
+        focus: () => onRouteFocus(route.name),
+      })}
+      screenLayout={({ route, children }) => (
+        <TabScreenLayout route={route}>{children}</TabScreenLayout>
+      )}
     >
       {/* Home */}
       <Drawer.Screen name="Main" component={MainScreen} />
@@ -535,6 +547,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="ScanIn" component={ScanInScreen} />
       <Drawer.Screen name="ScanSearch" component={ScanSearchStackScreen} />
     </Drawer.Navigator>
+    </TabletShell>
   );
 };
 
@@ -560,7 +573,9 @@ export default function DrawerNavigator() {
   console.log('🧭 [DRAWER-NAVIGATOR] User IS authenticated - showing DrawerNavigator');
   return (
     <ChatProvider>
-      <DrawerNavigatorContent />
+      <TabsProvider>
+        <DrawerNavigatorContent />
+      </TabsProvider>
     </ChatProvider>
   );
 }
