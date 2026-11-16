@@ -21,6 +21,8 @@ interface TabsStateValue {
 interface TabsActionsValue {
   /** Dipanggil dari Drawer.Navigator (screenListeners.focus) setiap rute drawer mendapat fokus. */
   onRouteFocus: (route: string) => void;
+  /** Tandai bahwa perpindahan menu berikutnya dipilih pengguna dari drawer (bukan tautan dari dalam layar). */
+  markMenuNavigation: () => void;
   /** Dipanggil dari sentuhan apa pun di dalam layar: tab pratinjau menjadi tetap. */
   markActivity: (route: string) => void;
   openTab: (route: string) => void;
@@ -30,8 +32,11 @@ interface TabsActionsValue {
 const TabsStateContext = createContext<TabsStateValue>({ enabled: false, tabs: [], active: HOME_ROUTE });
 const TabsResetsContext = createContext<Record<string, number>>({});
 const TabsActionsContext = createContext<TabsActionsValue>({
-  onRouteFocus: () => {}, markActivity: () => {}, openTab: () => {}, closeTab: () => {},
+  onRouteFocus: () => {}, markMenuNavigation: () => {}, markActivity: () => {}, openTab: () => {}, closeTab: () => {},
 });
+
+/** Perpindahan menu yang terjadi dalam jendela ini sesudah dipilih dari drawer/tab dianggap pilihan pengguna. */
+const JENDELA_MENU_MS = 1500;
 
 export const useTabsState = () => useContext(TabsStateContext);
 export const useTabsActions = () => useContext(TabsActionsContext);
@@ -84,10 +89,16 @@ export const TabsProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (enabled) commit(reconcile(stateRef.current, currentRef.current, Date.now()));
   }, [enabled, commit]);
 
+  const menuNavAtRef = useRef(0);
+  const markMenuNavigation = useCallback(() => { menuNavAtRef.current = Date.now(); }, []);
+
   const onRouteFocus = useCallback((route: string) => {
     currentRef.current = route;
     if (!enabledRef.current) return;
-    const r = focusRoute(stateRef.current, route, Date.now());
+    const now = Date.now();
+    const sumber = now - menuNavAtRef.current < JENDELA_MENU_MS ? 'menu' : 'link';
+    menuNavAtRef.current = 0; // satu pilihan menu hanya berlaku untuk satu perpindahan
+    const r = focusRoute(stateRef.current, route, now, sumber);
     r.toReset.forEach(kembalikanStackKeAwal);
     commit(r.state);
   }, [commit]);
@@ -99,6 +110,7 @@ export const TabsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [commit]);
 
   const openTab = useCallback((route: string) => {
+    menuNavAtRef.current = Date.now(); // ketukan pada strip tab = pilihan pengguna
     if (navigationRef.isReady()) (navigationRef as any).navigate(route);
   }, []);
 
@@ -112,7 +124,10 @@ export const TabsProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [commit]);
 
   const stateValue = useMemo<TabsStateValue>(() => ({ enabled, tabs: state.tabs, active: state.active }), [enabled, state.tabs, state.active]);
-  const actions = useMemo<TabsActionsValue>(() => ({ onRouteFocus, markActivity, openTab, closeTab }), [onRouteFocus, markActivity, openTab, closeTab]);
+  const actions = useMemo<TabsActionsValue>(
+    () => ({ onRouteFocus, markMenuNavigation, markActivity, openTab, closeTab }),
+    [onRouteFocus, markMenuNavigation, markActivity, openTab, closeTab]
+  );
 
   return (
     <TabsActionsContext.Provider value={actions}>

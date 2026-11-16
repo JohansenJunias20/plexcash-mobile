@@ -439,11 +439,23 @@ const canSwipeOpenDrawer = (route: { name: string }) => {
 
 const DrawerNavigatorContent = () => {
   // Tab menu tablet landscape (navigation/tabs): hanya aktif di tablet landscape; di HP/portrait tidak berpengaruh.
-  const { onRouteFocus } = useTabsActions();
+  const { onRouteFocus, markMenuNavigation } = useTabsActions();
   return (
     <TabletShell>
     <Drawer.Navigator
-      drawerContent={(props) => <CustomDrawerContent {...props} />}
+      drawerContent={(props) => (
+        <CustomDrawerContent
+          {...props}
+          // Item menu drawer = pilihan pengguna (tab pratinjau yang ditinggalkan hilang); bukan tautan dari dalam layar.
+          navigation={{
+            ...props.navigation,
+            navigate: ((...args: any[]) => {
+              markMenuNavigation();
+              return (props.navigation.navigate as any)(...args);
+            }) as any,
+          }}
+        />
+      )}
       screenOptions={({ route }) => ({
         headerShown: false,
         drawerStyle: {

@@ -48,19 +48,32 @@ function withReset(state: TabsState, routes: string[]): TabsState {
   return { ...state, resets };
 }
 
+/**
+ * Asal perpindahan menu:
+ *  - 'menu': pengguna memilih dari drawer atau mengetuk tab. Tab pratinjau yang ditinggalkan tanpa aktivitas hilang.
+ *  - 'link': layar mengarahkan sendiri ke menu lain (mis. tombol "buka DP Beli"). Tab asal TETAP ada (dijadikan tetap,
+ *    termasuk bila pratinjau) dan menu tujuan terbuka otomatis sebagai tab baru.
+ */
+export type FocusSource = 'menu' | 'link';
+
 /** Rute `route` mendapat fokus (dibuka dari drawer, dari tab, atau lewat navigasi program). */
-export function focusRoute(state: TabsState, route: string, now: number): TabsResult {
+export function focusRoute(state: TabsState, route: string, now: number, source: FocusSource = 'menu'): TabsResult {
   if (route === state.active && state.tabs.some(t => t.route === route)) {
     return { state: { ...state, tabs: state.tabs.map(t => (t.route === route ? { ...t, lastUsed: now } : t)) }, toReset: [] };
   }
   const toReset: string[] = [];
   let tabs = state.tabs;
 
-  // Meninggalkan tab pratinjau yang belum ada aktivitasnya: hilang.
   const prev = tabs.find(t => t.route === state.active);
   if (prev && !prev.pinned && prev.route !== HOME_ROUTE && prev.route !== route) {
-    tabs = tabs.filter(t => t.route !== prev.route);
-    toReset.push(prev.route);
+    if (source === 'link') {
+      // Diarahkan dari layar ini ke menu lain: layar asal tidak boleh hilang.
+      tabs = tabs.map(t => (t.route === prev.route ? { ...t, pinned: true } : t));
+    } else {
+      // Meninggalkan tab pratinjau yang belum ada aktivitasnya: hilang.
+      tabs = tabs.filter(t => t.route !== prev.route);
+      toReset.push(prev.route);
+    }
   }
 
   if (tabs.some(t => t.route === route)) {

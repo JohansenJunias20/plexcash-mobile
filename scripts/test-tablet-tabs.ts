@@ -109,6 +109,37 @@ s = focusRoute(s, 'A', tick()).state;
 const ulang = focusRoute(s, 'A', tick());
 eq('fokus ulang ke rute aktif: tidak ada reset, tab pratinjau tetap pratinjau', [ulang.toReset, tetap(ulang.state)], [[], ['Main']]);
 
+// ── 11. tautan dari dalam layar ke menu lain ('link'): tab asal tetap ada, tab tujuan terbuka otomatis ──
+s = createTabsState();
+s = focusRoute(s, 'PembelianTambah', tick()).state; // pratinjau, belum ada aktivitas tercatat
+r = focusRoute(s, 'PembelianDPBeli', tick(), 'link');
+eq('tautan: tab asal (bahkan pratinjau) tetap ada dan menjadi tetap, tidak direset', [rutes(r.state), tetap(r.state), r.toReset], [['Main', 'PembelianTambah', 'PembelianDPBeli'], ['Main', 'PembelianTambah'], []]);
+eq('tautan: tab tujuan aktif, berstatus pratinjau', [r.state.active, r.state.tabs.find(x => x.route === 'PembelianDPBeli')!.pinned], ['PembelianDPBeli', false]);
+eq('tautan: tidak ada penghitung reset untuk tab asal', r.state.resets.PembelianTambah, undefined);
+// kembali ke tab asal lewat strip (menu): tab DP Beli pratinjau yang belum disentuh hilang, Pembelian tetap
+r = focusRoute(r.state, 'PembelianTambah', tick(), 'menu');
+eq('kembali ke asal lewat tab: pratinjau tujuan hilang, tab asal tetap', [rutes(r.state), r.toReset], [['Main', 'PembelianTambah'], ['PembelianDPBeli']]);
+// tautan ke menu yang sudah terbuka: hanya berpindah
+let t2 = createTabsState();
+t2 = focusRoute(t2, 'A', tick()).state; t2 = markActivity(t2, 'A');
+t2 = focusRoute(t2, 'B', tick()).state; t2 = markActivity(t2, 'B');
+const lk = focusRoute(t2, 'A', tick(), 'link');
+eq('tautan ke tab yang sudah ada: tidak menambah tab, tidak ada yang hilang', [rutes(lk.state), lk.toReset, lk.state.active], [['Main', 'A', 'B'], [], 'A']);
+// tautan beruntun: A -> B -> C semuanya tetap
+let t3 = createTabsState();
+t3 = focusRoute(t3, 'A', tick()).state;
+t3 = focusRoute(t3, 'B', tick(), 'link').state;
+t3 = focusRoute(t3, 'C', tick(), 'link').state;
+eq('tautan beruntun: A dan B tetap ada, C pratinjau aktif', [rutes(t3), tetap(t3)], [['Main', 'A', 'B', 'C'], ['Main', 'A', 'B']]);
+// tautan dari Beranda
+let t4 = focusRoute(createTabsState(), 'Dashboard', tick(), 'link').state;
+eq('tautan dari Beranda: Beranda tetap, tujuan pratinjau', [rutes(t4), tetap(t4)], [['Main', 'Dashboard'], ['Main']]);
+// batas tab tetap berlaku untuk tautan
+let t5 = createTabsState();
+for (let i = 1; i <= MAX_TABS - 1; i++) { t5 = focusRoute(t5, `T${i}`, tick()).state; t5 = markActivity(t5, `T${i}`); }
+const lk5 = focusRoute(t5, 'BARU', tick(), 'link');
+eq('tautan saat penuh: tab tetap paling lama (T1) ditutup, jumlah tetap batas', [lk5.state.tabs.length, lk5.toReset], [MAX_TABS, ['T1']]);
+
 console.log(`\n${pass} lulus${failures.length ? `, ${failures.length} GAGAL` : ''}`);
 failures.forEach(f => console.log('  ✗', f));
 process.exit(failures.length ? 1 : 0);
