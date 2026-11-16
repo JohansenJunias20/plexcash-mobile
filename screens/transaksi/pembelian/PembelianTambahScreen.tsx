@@ -17,6 +17,7 @@ import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native
 import moment from 'moment';
 import { API_BASE_URL } from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { useOrientation } from '../../../hooks/useOrientation';
 import { getTokenAuth } from '../../../services/token';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
@@ -162,6 +163,23 @@ export default function PembelianTambahScreen() {
     `${sourceType === 'valas_dp_pembelian' ? 'valas_dp_pembelian' : 'dpbeli'}:${id}`;
 
   const navigation = useNavigation();
+
+  // Tablet landscape: kolom Nama Barang di tabel dilebarkan mengikuti sisa lebar layar (HP tetap 140). Nama panjang bisa ditahan
+  // (long press) untuk dibaca lengkap.
+  const { isTablet, isLandscape, width: lebarLayar } = useOrientation();
+  const tabletLandscape = isTablet && isLandscape;
+  const hitungLebarNama = (): number => {
+    if (!tabletLandscape) return 140;
+    // kolom lain: ID 45 + Qty 55 + Harga 105 + Harga(+Biaya) 105 + Sub Total 110 + Qty Print 60 + Aksi 45 (+ 2 kolom historis 110 bila tampil)
+    const kolomLain = 45 + 55 + 105 + 105 + 110 + 60 + 45 + (showHistoricalPricing ? 220 : 0);
+    const sisa = lebarLayar - 56 - kolomLain; // 56 = padding kartu & halaman
+    return Math.max(260, Math.min(520, Math.floor(sisa)));
+  };
+  // Nama panjang: tahan (long press) untuk membaca lengkap
+  const tampilkanNamaLengkap = (item: { id: any; nama: string; merk?: string }) => {
+    Alert.alert(item.nama, `ID ${item.id}${item.merk ? `
+Merk: ${item.merk}` : ''}`);
+  };
   const route = useRoute();
 
   const dpGuard = useRequestGuard();
@@ -1651,7 +1669,7 @@ export default function PembelianTambahScreen() {
                 {/* Table Header */}
                 <View style={styles.tableHeader}>
                   <Text style={[styles.tableHeaderCell, { width: 45 }]}>ID</Text>
-                  <Text style={[styles.tableHeaderCell, { width: 140 }]}>Nama Barang</Text>
+                  <Text style={[styles.tableHeaderCell, { width: hitungLebarNama() }]}>Nama Barang</Text>
                   <Text style={[styles.tableHeaderCell, { width: 55 }]}>Qty</Text>
                   <Text style={[styles.tableHeaderCell, { width: 105 }]}>
                     {isPkpActive ? (ppnMode === 'exclude' ? 'Harga Exc PPN' : 'Harga Inc PPN') : 'Harga Beli'}
@@ -1684,14 +1702,19 @@ export default function PembelianTambahScreen() {
                   return (
                     <View key={index} style={styles.tableRow}>
                       <Text style={[styles.tableCell, { width: 45 }]}>{item.id}</Text>
-                      <View style={[styles.tableCell, { width: 140 }]}>
-                        <Text style={styles.itemName} numberOfLines={2}>
+                      <TouchableOpacity
+                        style={[styles.tableCell, { width: hitungLebarNama() }]}
+                        activeOpacity={0.6}
+                        delayLongPress={350}
+                        onLongPress={() => tampilkanNamaLengkap(item)}
+                      >
+                        <Text style={[styles.itemName, tabletLandscape && { fontSize: 14 }]} numberOfLines={tabletLandscape ? 3 : 2}>
                           {item.nama}
                         </Text>
                         {item.merk && (
                           <Text style={styles.itemMeta}>{item.merk}</Text>
                         )}
-                      </View>
+                      </TouchableOpacity>
                       <View style={[styles.tableCell, { width: 55 }]}>
                         <TextInput
                           style={styles.tableCellInput}
