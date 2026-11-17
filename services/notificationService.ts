@@ -41,6 +41,29 @@ export async function setupNotificationChannels(): Promise<void> {
       showBadge: true,
     });
 
+    // Alarm pesanan INSTAN (Gojek/Grab/SPX Instant, dll). Cadangan alarm Socket.IO yang hanya bunyi saat
+    // app terbuka: push ini tetap sampai saat app di background/layar terkunci. Suara memakai jalur
+    // ALARM (volume alarm) dan menembus mode jangan ganggu bila izinnya diberikan di pengaturan Android.
+    // Id harus sama dengan INSTANT_ALARM_CHANNEL di server (utils/InstantOrderPush.ts). Pengaturan channel
+    // Android tidak bisa diubah setelah dibuat, jadi bila perlu ganti perilaku buat id baru.
+    await Notifications.setNotificationChannelAsync('instant_alarm', {
+      name: 'ALARM Pesanan Instan',
+      description: 'Alarm keras saat pesanan dengan kurir instan/sameday masuk — harus segera diproses',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 700, 300, 700, 300, 700, 300, 700],
+      lightColor: '#ef4444',
+      sound: 'default',
+      enableVibrate: true,
+      enableLights: true,
+      showBadge: true,
+      bypassDnd: true,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      audioAttributes: {
+        usage: Notifications.AndroidAudioUsage.ALARM,
+        contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+      },
+    });
+
     // Channel for new chat messages from buyers
     await Notifications.setNotificationChannelAsync('chat', {
       name: 'Pesan Chat Baru',
