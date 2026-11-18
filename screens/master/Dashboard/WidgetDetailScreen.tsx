@@ -41,7 +41,7 @@ const PEMBATAL_OPSI = [
 function ExtraStrip({ widgetId, row }: { widgetId: string; row: any }) {
   let color = '#6B7280';
   let text = '';
-  if (widgetId === 'laba_minus' || widgetId === 'laba_tipis') {
+  if (widgetId === 'laba_tipis') {
     color = row.laba < 0 ? '#DC2626' : '#D97706';
     text = `Laba ${rupiah(row.laba)}${row.estimasi ? ' (est.)' : ''} · Dana ${rupiah(row.bayar)} · HPP ${rupiah(row.hpp)}${row.hpp_lengkap ? '' : ' *'}`;
   } else if (widgetId === 'batal_sudah_cetak' || widgetId === 'cetak_berulang' || widgetId === 'resi_dicetak_hari_ini') {
