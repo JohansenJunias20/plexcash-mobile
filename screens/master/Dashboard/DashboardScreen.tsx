@@ -52,7 +52,7 @@ const BUILTIN: Record<string, { stat: string; title: string; subtitle: string; i
     // Rincian Standard vs Standard by Booking; server lama belum mengirim field ini -> null (subtitle bawaan dipakai)
     sub: (d) => d.pesananStandardBooking === undefined ? null : `Standard ${Number(d.pesananStandard || 0).toLocaleString('id-ID')} · Standard by Booking ${Number(d.pesananStandardBooking || 0).toLocaleString('id-ID')}` },
   scanout_progress: { stat: 'scanout', title: 'Scanout Progress', subtitle: 'Pesanan discan vs dicetak hari ini', icon: 'scan-outline', color: '#059669', route: 'ScanOut', pick: (d) => `${d.scanoutProgress?.scanned ?? 0}/${d.scanoutProgress?.total ?? 0}` },
-  belum_bind: { stat: 'bind', title: 'Belum Bind', subtitle: 'Item perlu di-bind ke master barang', icon: 'link-outline', color: '#D97706', route: 'ImportBarang', pick: (d) => Number(d.belumBind || 0).toLocaleString('id-ID') },
+  belum_bind: { stat: 'bind', title: 'Belum Bind', subtitle: 'Item perlu di-bind ke master barang', icon: 'link-outline', color: '#D97706', route: 'BelumBind', pick: (d) => Number(d.belumBind || 0).toLocaleString('id-ID') },
   belum_upload: { stat: 'upload', title: 'Belum Upload', subtitle: 'Barang menunggu upload ke marketplace', icon: 'cloud-upload-outline', color: '#2563EB', route: 'UploadScreen', pick: (d) => Number(d.belumUpload || 0).toLocaleString('id-ID') },
 };
 

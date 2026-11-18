@@ -21,6 +21,7 @@ import OrdersListScreen from '../screens/orders/OrdersListScreen';
 import PesananV2Screen from '../screens/ecommerce/PesananV2Screen';
 import DashboardScreen from '../screens/master/Dashboard/DashboardScreen';
 import WidgetDetailScreen from '../screens/master/Dashboard/WidgetDetailScreen';
+import BelumBindScreen from '../screens/master/Dashboard/BelumBindScreen';
 import OrderDetailScreen from '../screens/orders/OrderDetailScreen';
 import LabelPreviewScreenBase from '../screens/orders/LabelPreviewScreen';
 import ScanOutScreen from '../screens/scanout/ScanOutScreen';
@@ -276,6 +277,7 @@ const DashboardStackScreen = () => (
   >
     <DashboardStack.Screen name="DashboardMain" component={DashboardScreen} />
     <DashboardStack.Screen name="WidgetDetail" component={WidgetDetailScreen} />
+    <DashboardStack.Screen name="BelumBind" component={BelumBindScreen} />
     <DashboardStack.Screen name="OrderDetail" component={OrderDetailScreen} />
     <DashboardStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
     <DashboardStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
