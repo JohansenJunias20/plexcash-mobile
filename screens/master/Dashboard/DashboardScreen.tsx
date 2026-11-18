@@ -43,6 +43,8 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   saldo_belum_ditarik: { color: '#0F766E', icon: 'wallet-outline' },
   top_penjualan_barang: { color: '#C2410C', icon: 'podium-outline' },
   dp_beli_belum_lunas: { color: '#B45309', icon: 'briefcase-outline' },
+  dp_beli_sebagian: { color: '#A16207', icon: 'cash-outline' },
+  preorder_pending_lama: { color: '#7C3AED', icon: 'cube-outline' },
 };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
@@ -264,7 +266,9 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
 
   const total = data?.total ?? 0;
   const isSaldo = def.kind === 'saldo';
-  const isDp = def.kind === 'dp'; // DP Beli Belum Lunas: angka besar = total sisa DP (rupiah), jumlah DP di bawahnya
+  const isDpSebagian = def.id === 'dp_beli_sebagian'; // DP terpakai sebagian: angka besar = jumlah DP, sisa (rupiah) di bawahnya
+  const isPo = def.kind === 'po'; // Pre Order pending lama: angka besar = jumlah PO
+  const isDp = def.kind === 'dp' && !isDpSebagian; // DP Beli Belum Lunas: angka besar = total sisa DP (rupiah), jumlah DP di bawahnya
   const notes: string[] = [];
   if (data?.info) notes.push(data.info);
   if ((data?.meta?.gagal || 0) > 0) notes.push(`${data!.meta!.gagal} toko gagal dihitung (lihat rincian)`);
@@ -324,6 +328,8 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           </TouchableOpacity>
           {isSaldo ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{rupiah(data?.meta?.nominal)}</Text> : null}
           {isDp ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{total.toLocaleString('id-ID')} DP belum lunas</Text> : null}
+          {isDpSebagian ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>DP terpakai sebagian · sisa {rupiah(data?.meta?.nominal)}</Text> : null}
+          {isPo ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>Pre Order pending &gt; {Number(data?.meta?.hari || 0).toLocaleString('id-ID')} hari · {rupiah(data?.meta?.total)}</Text> : null}
           <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
               const active = !b.pending && (b.count || 0) > 0;

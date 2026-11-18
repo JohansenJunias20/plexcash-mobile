@@ -156,7 +156,7 @@ function ChatCard({ row, onPress }: { row: any; onPress?: () => void }) {
 }
 
 /** Kartu per DP widget DP Beli Belum Lunas: supplier, nominal, keterangan, dan lampiran (ketuk untuk membuka). */
-function DpCard({ row }: { row: any }) {
+function DpCard({ row, onPress }: { row: any; onPress: () => void }) {
   const lampiran: { nama: string; link: string }[] = Array.isArray(row.lampiran) ? row.lampiran : [];
   const bukaLampiran = async (link: string) => {
     if (!link) return;
@@ -165,7 +165,7 @@ function DpCard({ row }: { row: any }) {
     try { await Linking.openURL(url); } catch { Alert.alert('Gagal', 'Lampiran tidak bisa dibuka.'); }
   };
   return (
-    <View style={styles.returCard}>
+    <TouchableOpacity style={styles.returCard} activeOpacity={0.7} onPress={onPress}>
       <View style={styles.returHead}>
         <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.nama}</Text>
         {row.source_type === 'valas_dp_pembelian' ? <Text style={styles.returPlat}>Valas</Text> : null}
@@ -183,7 +183,28 @@ function DpCard({ row }: { row: any }) {
           <Text style={{ fontSize: 12, color: l.link ? '#2563EB' : '#6B7280', flex: 1 }} numberOfLines={1}>{l.nama}</Text>
         </TouchableOpacity>
       )) : <Text style={styles.returLine}>Tanpa lampiran</Text>}
-    </View>
+      <Text style={styles.linkHint}>{row.source_type === 'valas_dp_pembelian' ? 'Ketuk untuk buka Pembayaran DP di Konversi Valas ›' : 'Ketuk untuk buka di DP Beli ›'}</Text>
+    </TouchableOpacity>
+  );
+}
+
+/** Kartu per Pre Order widget Pre Order Pending Lama: no. PO, supplier, umur, item, nilai, perkiraan sampai; ketuk membuka PO di menu Pre Order. */
+function PoCard({ row, onPress }: { row: any; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={styles.returCard} activeOpacity={0.7} onPress={onPress}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>PO #{row.id} · {row.nama}</Text>
+        <Text style={[styles.marginBadge, { color: '#7C3AED', backgroundColor: '#7C3AED18' }]}>{rupiah(row.total)}</Text>
+      </View>
+      <Text style={styles.returLine}>{moment(row.tanggal, 'YYYY-MM-DD').format('DD MMM YYYY')} · {Number(row.umur_hari).toLocaleString('id-ID')} hari</Text>
+      <Text style={styles.returLine}>
+        {Number(row.jumlah_item || 0).toLocaleString('id-ID')} item · {Number(row.total_qty || 0).toLocaleString('id-ID')} pcs
+        {row.tanggal_sampai ? ` · perkiraan sampai ${moment(row.tanggal_sampai, 'YYYY-MM-DD').format('DD MMM YYYY')}` : ''}
+      </Text>
+      {row.lewat_perkiraan ? <Text style={[styles.returLine, { color: '#DC2626', fontWeight: '700' }]}>Sudah lewat perkiraan sampai</Text> : null}
+      <Text style={[styles.returLine, { color: '#111827' }]}>{row.keterangan ? row.keterangan : 'Tanpa catatan'}</Text>
+      <Text style={styles.linkHint}>Ketuk untuk buka di Pre Order ›</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -583,13 +604,22 @@ export default function WidgetDetailScreen() {
     [bucket, bucketLabel, loading, total, isCetak, tanggal]
   );
 
+  // Ketuk DP: DP Beli membuka DP itu di menu DP Beli; DP Beli Valas membuka tab Pembayaran DP di Konversi Valas (sama dengan Tambah Pembelian)
+  const openDp = (item: any) => {
+    if (item.source_type === 'valas_dp_pembelian') navigation.navigate('KonversiValas', { tab: 'dp', ts: Date.now() });
+    else navigation.navigate('PembelianDPBeli', { id: item.id, ts: Date.now() });
+  };
+  // Ketuk Pre Order: buka PO itu di menu Pre Order (sama dengan Kartu Stok / Master Barang)
+  const openPo = (item: any) => navigation.navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: item.id } });
+
   const renderItem = ({ item }: { item: any }) => {
     if (kind === 'top_jual') return <TopJualCard row={item} />;
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;
     if (kind === 'saldo') return <SaldoCard row={item} />;
-    if (kind === 'dp') return <DpCard row={item} />;
+    if (kind === 'dp') return <DpCard row={item} onPress={() => openDp(item)} />;
+    if (kind === 'po') return <PoCard row={item} onPress={() => openPo(item)} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
@@ -698,6 +728,12 @@ export default function WidgetDetailScreen() {
             <View style={[styles.strip, { backgroundColor: '#B4530914', borderColor: '#B4530955' }]}>
               <Text style={[styles.stripText, { color: '#B45309' }]}>
                 Total sisa DP {rupiah(rows.reduce((a, r) => a + Number(r.sisa || 0), 0))} · {rows.length.toLocaleString('id-ID')} DP
+              </Text>
+            </View>
+          ) : kind === 'po' && rows.length > 0 ? (
+            <View style={[styles.strip, { backgroundColor: '#7C3AED14', borderColor: '#7C3AED55' }]}>
+              <Text style={[styles.stripText, { color: '#7C3AED' }]}>
+                {rows.length.toLocaleString('id-ID')} Pre Order · nilai {rupiah(rows.reduce((a, r) => a + Number(r.total || 0), 0))}
               </Text>
             </View>
           ) : kind === 'saldo' && rows.length > 0 ? (

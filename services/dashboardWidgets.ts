@@ -15,7 +15,7 @@ export interface CatalogItem {
   description: string;
   group: 'bawaan' | 'monitoring';
   platforms: ('web' | 'mobile')[];
-  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual';
+  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
   settings?: WidgetSetting[];
 }
 
@@ -34,7 +34,7 @@ export interface BucketData {
 
 export interface WidgetData {
   widget: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
   total: number;
   preview?: { key: string; label: string; items: { title: string; value: string }[] }[] | null;
   buckets: BucketData[];
@@ -42,6 +42,8 @@ export interface WidgetData {
   meta: {
     tanpa_estimasi?: number; estimasi?: number; tanpa_hpp?: number; dihitung?: number;
     // widget saldo_belum_ditarik (dihitung di background server, di-cache)
+    // widget dp_beli_sebagian / preorder_pending_lama: hari = batas umur Pre Order, total = nilai Pre Order
+    hari?: number; total?: number; sebagian?: boolean;
     nominal?: number; jumlah?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
     // widget dibatalkan_harian: jumlah per pembatal (pembeli/seller/sistem/tidak_diketahui)
     pembatal?: Record<string, number>;
@@ -51,7 +53,7 @@ export interface WidgetData {
 export interface WidgetDetail {
   widget: string;
   title: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
   bucket: string;
   total: number;
   truncated: boolean;
