@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share, Modal, Linking, Alert } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, TextInput, Share, Modal, Linking, Alert, Image } from 'react-native';
 import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -380,6 +380,9 @@ export default function WidgetDetailScreen() {
   const insets = useScreenInsets();
   const [packingOpen, setPackingOpen] = useState(false);
   const [skuRak, setSkuRak] = useState<Record<string, string>>({});
+  // Urutan daftar: rak lalu nama (bawaan), jumlah terbanyak, atau jumlah tersedikit
+  const [packingSort, setPackingSort] = useState<'rak' | 'terbanyak' | 'tersedikit'>('rak');
+  const [skuGambar, setSkuGambar] = useState<Record<string, string>>({});
   useEffect(() => { if (selected.size === 0) setPackingOpen(false); }, [selected.size]);
   useEffect(() => {
     if (!packingOpen) return;
@@ -407,8 +410,26 @@ export default function WidgetDetailScreen() {
     }
     return Array.from(map.values())
       .map((v) => ({ sku: v.sku, nama: v.nama, qty: v.qty, pesanan: v.pesanan.size, rak: skuRak[v.sku] || '' }))
-      .sort((a, b) => (a.rak || '￿').localeCompare(b.rak || '￿') || a.nama.localeCompare(b.nama));
-  }, [packingOpen, rows, orders, selected, skuRak]);
+      .sort((a, b) => {
+        const rakNama = (a.rak || '￿').localeCompare(b.rak || '￿') || a.nama.localeCompare(b.nama);
+        if (packingSort === 'terbanyak') return b.qty - a.qty || rakNama;
+        if (packingSort === 'tersedikit') return a.qty - b.qty || rakNama;
+        return rakNama;
+      });
+  }, [packingOpen, rows, orders, selected, skuRak, packingSort]);
+  // Gambar barang per SKU (endpoint yang sama dengan Pesanan V2 / Grafik Penjualan)
+  const packingSkusKey = useMemo(
+    () => Array.from(new Set(packingItems.map((i) => i.sku).filter(Boolean))).sort().join('|'),
+    [packingItems],
+  );
+  useEffect(() => {
+    if (!packingOpen || !packingSkusKey) return;
+    let cancelled = false;
+    ApiService.post('/get/product/images', { skus: packingSkusKey.split('|') })
+      .then((res: any) => { if (!cancelled && res?.status && res.data) setSkuGambar((prev) => ({ ...prev, ...res.data })); })
+      .catch(() => { /* tanpa gambar, tampil ikon kosong */ });
+    return () => { cancelled = true; };
+  }, [packingOpen, packingSkusKey]);
   const bagikanPackingList = async () => {
     if (packingItems.length === 0) return;
     const baris = packingItems.map((i) => `${i.rak ? `[${i.rak}] ` : ''}${i.nama}${i.sku ? ` (${i.sku})` : ''} x${i.qty}`);
@@ -706,6 +727,17 @@ export default function WidgetDetailScreen() {
               <Ionicons name="close" size={24} color="#374151" />
             </TouchableOpacity>
           </View>
+          <View style={styles.packSortRow}>
+            {([['rak', 'Rak & Nama'], ['terbanyak', 'Terbanyak'], ['tersedikit', 'Tersedikit']] as const).map(([key, label]) => (
+              <TouchableOpacity
+                key={key}
+                onPress={() => setPackingSort(key)}
+                style={[styles.hariChip, packingSort === key && styles.hariChipOn]}
+              >
+                <Text style={[styles.hariText, packingSort === key && styles.hariTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <FlatList
             data={packingItems}
             keyExtractor={(i) => `${i.sku}|${i.nama}`}
@@ -713,6 +745,13 @@ export default function WidgetDetailScreen() {
             ListEmptyComponent={<Text style={styles.empty}>Pesanan terpilih tidak punya daftar barang (mis. kode booking Kilat yang belum jadi pesanan).</Text>}
             renderItem={({ item }) => (
               <View style={styles.packRow}>
+                {item.sku && skuGambar[item.sku] ? (
+                  <Image source={{ uri: skuGambar[item.sku] }} style={styles.packImg} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.packImg, styles.packImgKosong]}>
+                    <Ionicons name="image-outline" size={22} color="#9CA3AF" />
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.packNama}>{item.nama}</Text>
                   <Text style={styles.packMeta}>
@@ -736,6 +775,9 @@ const styles = StyleSheet.create({
   packSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   packIcon: { padding: 6 },
   packRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFF', borderRadius: 12, padding: 12, borderWidth: 1, borderColor: '#E5E7EB', marginBottom: 8 },
+  packSortRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  packImg: { width: 56, height: 56, borderRadius: 8, backgroundColor: '#F3F4F6' },
+  packImgKosong: { alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E5E7EB' },
   packNama: { fontSize: 14, fontWeight: '700', color: '#111827' },
   packMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   packQty: { fontSize: 20, fontWeight: '800', color: '#4F46E5' },
