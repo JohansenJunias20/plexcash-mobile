@@ -28,10 +28,12 @@ import {
   IWebSocketReplyEvent,
 } from './chat/types/chat.types';
 import UnpaidTemplateModal from '../../components/ecommerce/UnpaidTemplateModal';
+import ChatAutoReplyAIModal, { BetaBadge } from '../../components/ecommerce/ChatAutoReplyAIModal';
 
 export default function EcommerceChatScreen() {
   const navigation = useNavigation();
   const [templateModalVisible, setTemplateModalVisible] = useState<boolean>(false);
+  const [aiReplyModalVisible, setAiReplyModalVisible] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
   const [platformFilter, setPlatformFilter] = useState<PlatformFilter>('ALL');
@@ -301,6 +303,16 @@ export default function EcommerceChatScreen() {
         <View style={styles.headerRight}>
           <TouchableOpacity
             style={styles.headerIconButton}
+            onPress={() => setAiReplyModalVisible(true)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="hardware-chip-outline" size={22} color="#4F46E5" />
+            <View style={{ position: 'absolute', top: -4, right: -8 }}>
+              <BetaBadge small />
+            </View>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.headerIconButton}
             onPress={() => setTemplateModalVisible(true)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
@@ -497,6 +509,12 @@ export default function EcommerceChatScreen() {
         visible={templateModalVisible}
         onClose={() => setTemplateModalVisible(false)}
       />
+
+      {/* Balas Otomatis AI (Beta) */}
+      <ChatAutoReplyAIModal
+        visible={aiReplyModalVisible}
+        onClose={() => setAiReplyModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -518,7 +536,7 @@ const styles = StyleSheet.create({
   },
   hamburgerButton: { padding: 5 },
   headerTitle: { fontSize: 18, fontWeight: '600', color: '#111827', flex: 1, textAlign: 'center' },
-  headerRight: { width: 38, alignItems: 'flex-end', justifyContent: 'center' },
+  headerRight: { minWidth: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 },
   headerIconButton: { padding: 4 },
   loadingOverlay: {
     position: 'absolute',
