@@ -808,9 +808,11 @@ export default function PenjualanRincianScreen() {
               {paymentDetails.map((payment, index) => (
                 <View key={index} style={styles.paymentCard}>
                   <View style={styles.paymentHeader}>
-                    <Text style={styles.paymentId}>
-                      PELUNASAN/{payment.id_pelunasan}
-                    </Text>
+                    <TouchableOpacity onPress={() => (navigation as any).navigate('PenjualanPelunasan', { id: String(payment.id_pelunasan) })}>
+                      <Text style={[styles.paymentId, { textDecorationLine: 'underline' }]}>
+                        PELUNASAN/{payment.id_pelunasan}
+                      </Text>
+                    </TouchableOpacity>
                     <Text style={styles.paymentDate}>
                       {formatDate(payment.tanggal)}
                     </Text>

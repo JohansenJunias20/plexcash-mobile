@@ -927,7 +927,13 @@ export default function PembelianRincianScreen() {
               {paymentDetails.map((payment, index) => (
                 <View key={index} style={styles.paymentCard}>
                   <View style={styles.paymentHeader}>
-                    <Text style={styles.paymentId}>{payment.id}</Text>
+                    {/^PELUNASAN\/\d+$/.test(String(payment.id)) ? (
+                      <TouchableOpacity onPress={() => (navigation as any).navigate('PembelianPelunasan', { id: String(payment.id).split('/')[1] })}>
+                        <Text style={[styles.paymentId, { textDecorationLine: 'underline' }]}>{payment.id}</Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.paymentId}>{payment.id}</Text>
+                    )}
                     <Text style={styles.paymentDate}>{formatDate(payment.tanggal)}</Text>
                   </View>
                   {payment.keterangan && (
