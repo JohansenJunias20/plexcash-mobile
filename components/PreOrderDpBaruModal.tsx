@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ApiService from '../services/api';
 import { useRequestGuard } from '../hooks/useRequestGuard';
 import SearchBaganAkunModal, { BaganAkunItem } from './pembelian/SearchBaganAkunModal';
+import AttachmentUploader, { DriveFile } from './AttachmentUploader';
 import {
   CurrencyChips,
   DateTimeField,
@@ -33,6 +34,8 @@ import {
 export interface DpBaru {
   source_type: 'dpbeli' | 'valas_dp_pembelian';
   id: number;
+  /** true bila DP tersimpan tetapi lampirannya gagal ditautkan */
+  lampiranGagal?: boolean;
 }
 
 interface Props {
@@ -40,12 +43,25 @@ interface Props {
   mode: 'dpbeli' | 'valas';
   idSupplier: number;
   supplierNama?: string;
+  isGDriveConnected: boolean;
   onClose: () => void;
   /** Dipanggil setelah DP tersimpan di server; pemanggil menautkannya ke form Pre Order. */
   onCreated: (dp: DpBaru) => void;
 }
 
-const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, supplierNama, onClose, onCreated }) => {
+// Tautkan lampiran Google Drive yang diupload sebelum DP tersimpan (endpoint sama dengan layar DP Beli / Konversi Valas)
+const linkLampiran = async (type: 'dp_beli' | 'valas_dp', id: number, files: DriveFile[]): Promise<boolean> => {
+  if (files.length === 0) return true;
+  try {
+    const res = await ApiService.post('/google-drive/link-attachments', { type, transaction_id: id, files });
+    return !!res?.status;
+  } catch (e) {
+    console.error('Error menautkan lampiran DP:', e);
+    return false;
+  }
+};
+
+const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, supplierNama, isGDriveConnected, onClose, onCreated }) => {
   const insets = useSafeAreaInsets();
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const savingRef = useRef(false);
@@ -54,6 +70,7 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
 
   const [tanggal, setTanggal] = useState<Date>(new Date());
   const [keterangan, setKeterangan] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<DriveFile[]>([]);
 
   // DP Beli
   const [kodeBA, setKodeBA] = useState('111.2');
@@ -75,6 +92,7 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
     }
     setTanggal(new Date());
     setKeterangan('');
+    setPendingFiles([]);
     setError('');
     setKodeBA('111.2');
     setDp('');
@@ -111,7 +129,11 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
   const stokTersedia = num(selectedStok?.stok);
 
   const finish = (dpBaru: DpBaru) => {
-    Alert.alert('Sukses', 'DP tersimpan dan ditautkan ke Pre Order. Simpan Pre Order untuk menyimpan tautan.');
+    if (dpBaru.lampiranGagal) {
+      Alert.alert('Perhatian', 'DP tersimpan dan ditautkan ke Pre Order, namun lampiran gagal ditautkan. Upload ulang dari layar DP Beli / Konversi Valas. Simpan Pre Order untuk menyimpan tautan.');
+    } else {
+      Alert.alert('Sukses', 'DP tersimpan dan ditautkan ke Pre Order. Simpan Pre Order untuk menyimpan tautan.');
+    }
     onCreated(dpBaru);
   };
 
@@ -131,7 +153,10 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
         kodeBAhutang: '21.1',
         dp: String(num(dp)),
       });
-      if (res?.status && res.id) finish({ source_type: 'dpbeli', id: Number(res.id) });
+      if (res?.status && res.id) {
+        const lampiranOk = await linkLampiran('dp_beli', Number(res.id), pendingFiles);
+        finish({ source_type: 'dpbeli', id: Number(res.id), lampiranGagal: !lampiranOk });
+      }
       else setError(getErrorMessage(res?.reason, 'Gagal menyimpan DP Beli'));
     } catch (e: any) {
       setError(getRequestError(e, 'Gagal menghubungi server'));
@@ -162,7 +187,10 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
         kode_ba_valas: kodeValas,
         keterangan: keterangan.trim(),
       });
-      if (res?.status && res.id) finish({ source_type: 'valas_dp_pembelian', id: Number(res.id) });
+      if (res?.status && res.id) {
+        const lampiranOk = await linkLampiran('valas_dp', Number(res.id), pendingFiles);
+        finish({ source_type: 'valas_dp_pembelian', id: Number(res.id), lampiranGagal: !lampiranOk });
+      }
       else setError(getErrorMessage(res?.reason, 'Gagal menyimpan DP Valas'));
     } catch (e: any) {
       setError(getRequestError(e, 'Gagal menghubungi server'));
@@ -256,6 +284,13 @@ const PreOrderDpBaruModal: React.FC<Props> = ({ visible, mode, idSupplier, suppl
               onChangeText={setKeterangan}
               placeholder="Keterangan (opsional)"
               multiline
+            />
+
+            <AttachmentUploader
+              transactionType={mode === 'dpbeli' ? 'dp_beli' : 'valas_dp'}
+              transactionId={null}
+              isGDriveConnected={isGDriveConnected}
+              onPendingFilesChange={setPendingFiles}
             />
 
             {mode === 'valas' && idValas && num(jumlah) > 0 ? (

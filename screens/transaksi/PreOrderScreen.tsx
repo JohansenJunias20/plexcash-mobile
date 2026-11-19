@@ -1468,6 +1468,7 @@ export default function PreOrderScreen() {
             mode={dpBaruMode || 'dpbeli'}
             idSupplier={currentPreOrder.id_supplier}
             supplierNama={currentPreOrder.supplier_nama}
+            isGDriveConnected={isGDriveConnected}
             onClose={() => setDpBaruMode(null)}
             onCreated={handleDpBaruCreated}
           />
