@@ -23,6 +23,7 @@ import { getTokenAuth } from '../../services/token';
 import SearchSupplierModal, { SupplierItem } from '../../components/pembelian/SearchSupplierModal';
 import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModal';
 import AttachmentUploader, { DriveFile } from '../../components/AttachmentUploader';
+import KartuStokModal from '../../components/KartuStokModal';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../components/EkspedisiPickerModal';
 import PreOrderDpPickerModal, { DPTautan, dpKey, dpLabel, formatRp } from '../../components/PreOrderDpPickerModal';
 import PreOrderDpBaruModal, { DpBaru } from '../../components/PreOrderDpBaruModal';
@@ -103,6 +104,8 @@ export default function PreOrderScreen() {
   const [isGDriveConnected, setIsGDriveConnected] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<DriveFile[]>([]);
 
+  // Ketuk nama barang di item PO: buka Kartu Stok barang itu (tanpa pindah layar, isian PO tidak hilang)
+  const [kartuStokItem, setKartuStokItem] = useState<{ id: number; nama: string } | null>(null);
   const [currentPreOrder, setCurrentPreOrder] = useState<PreOrderData>({
     tanggal_po: moment().format('YYYY-MM-DDTHH:mm:ss'),
     tanggal_perkiraan_sampai: moment().add(7, 'days').format('YYYY-MM-DD'),
@@ -1366,9 +1369,11 @@ export default function PreOrderScreen() {
                         style={styles.itemNameScroll}
                         contentContainerStyle={styles.itemNameScrollContent}
                       >
-                        <Text style={styles.itemName}>
-                          {item.nama}
-                        </Text>
+                        <TouchableOpacity onPress={() => setKartuStokItem({ id: item.id_masterbarang, nama: item.nama })} hitSlop={6}>
+                          <Text style={[styles.itemName, { color: '#2563EB' }]}>
+                            {item.nama}
+                          </Text>
+                        </TouchableOpacity>
                       </ScrollView>
                       <TouchableOpacity onPress={() => handleRemoveItem(index)} style={styles.itemDeleteButton}>
                         <Ionicons name="trash-outline" size={20} color="#ef4444" />
@@ -1471,6 +1476,12 @@ export default function PreOrderScreen() {
             isGDriveConnected={isGDriveConnected}
             onClose={() => setDpBaruMode(null)}
             onCreated={handleDpBaruCreated}
+          />
+          <KartuStokModal
+            visible={kartuStokItem !== null}
+            itemId={kartuStokItem?.id ?? null}
+            itemNama={kartuStokItem?.nama || ''}
+            onClose={() => setKartuStokItem(null)}
           />
           <SearchBarangModal
             visible={showBarangModal}

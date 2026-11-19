@@ -88,15 +88,35 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
   );
 }
 
-function TopJualCard({ row }: { row: any }) {
+function TopJualCard({ row, gambar }: { row: any; gambar?: string }) {
   const hari: { tanggal: string; qty: number }[] = Array.isArray(row.hari) ? row.hari : [];
+  // Rincian per toko (dari server; respons lama tanpa field ini tidak menampilkannya)
+  const toko: { nama: string; platform: string; qty: number }[] = Array.isArray(row.toko) ? row.toko : [];
   return (
     <View style={styles.returCard}>
-      <View style={styles.returHead}>
-        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>#{row.peringkat} {row.nama}</Text>
-        <Text style={[styles.marginBadge, { color: '#C2410C', backgroundColor: '#C2410C18' }]}>{Number(row.qty).toLocaleString('id-ID')} pcs</Text>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        {gambar ? (
+          <Image source={{ uri: gambar }} style={styles.packImg} resizeMode="cover" />
+        ) : (
+          <View style={[styles.packImg, styles.packImgKosong]}>
+            <Ionicons name="image-outline" size={22} color="#9CA3AF" />
+          </View>
+        )}
+        <View style={{ flex: 1 }}>
+          <View style={styles.returHead}>
+            <Text style={[styles.returId, { flex: 1 }]} numberOfLines={2}>#{row.peringkat} {row.nama}</Text>
+            <Text style={[styles.marginBadge, { color: '#C2410C', backgroundColor: '#C2410C18' }]}>{Number(row.qty).toLocaleString('id-ID')} pcs</Text>
+          </View>
+          <Text style={styles.returLine}>SKU {row.sku || '-'} · {Number(row.pesanan).toLocaleString('id-ID')} pesanan · Stok {row.stok === null || row.stok === undefined ? '-' : Number(row.stok).toLocaleString('id-ID')}</Text>
+        </View>
       </View>
-      <Text style={styles.returLine}>SKU {row.sku || '-'} · {Number(row.pesanan).toLocaleString('id-ID')} pesanan · Stok {row.stok === null || row.stok === undefined ? '-' : Number(row.stok).toLocaleString('id-ID')}</Text>
+      {toko.length > 0 ? (
+        <View style={{ marginTop: 6 }}>
+          {toko.map((t, i) => (
+            <Text key={i} style={styles.returLine}>{t.nama}{t.platform ? ` (${t.platform})` : ''}: <Text style={{ fontWeight: '700' }}>{Number(t.qty).toLocaleString('id-ID')} pcs</Text></Text>
+          ))}
+        </View>
+      ) : null}
       {hari.length > 0 ? <Text style={styles.returLine}>{hari.map((h) => `${moment(h.tanggal).format('DD/MM')}: ${Number(h.qty).toLocaleString('id-ID')}`).join('  ·  ')}</Text> : null}
       {row.terikat === false ? <Text style={[styles.returLine, { color: '#92400E', fontWeight: '700' }]}>Belum terikat ke master barang (dihitung per SKU marketplace)</Text> : null}
     </View>
@@ -364,11 +384,22 @@ export default function WidgetDetailScreen() {
     for (const r of rows) { c[jenisCetakOf(r)]++; if (!r.hanya_cocok) c.semua++; }
     return c;
   }, [rows]);
+  // Top Penjualan Barang: urutan daftar (bawaan jumlah terjual terbanyak, sama dengan urutan dari server)
+  const [topSort, setTopSort] = useState<'qty_desc' | 'qty_asc' | 'nama' | 'stok'>('qty_desc');
   const rowsTampil = useMemo(() => {
     if (isBatal && pembatal !== 'semua') return rows.filter((r) => r.pembatal === pembatal);
     if (isCetak) return jenis === 'semua' ? rows.filter((r) => !r.hanya_cocok) : rows.filter((r) => jenisCetakOf(r) === jenis);
+    if (kind === 'top_jual') {
+      const byQty = (a: any, b: any) => Number(b.qty) - Number(a.qty) || String(a.nama).localeCompare(String(b.nama));
+      return [...rows].sort((a, b) => {
+        if (topSort === 'qty_asc') return -byQty(a, b);
+        if (topSort === 'nama') return String(a.nama).localeCompare(String(b.nama));
+        if (topSort === 'stok') return Number(b.stok ?? -1) - Number(a.stok ?? -1) || byQty(a, b);
+        return byQty(a, b);
+      });
+    }
     return rows;
-  }, [rows, isBatal, pembatal, isCetak, jenis]);
+  }, [rows, isBatal, pembatal, isCetak, jenis, kind, topSort]);
 
   // Resi Dicetak: pesanan yang dicentang (kunci = id_online)
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -451,6 +482,19 @@ export default function WidgetDetailScreen() {
       .catch(() => { /* tanpa gambar, tampil ikon kosong */ });
     return () => { cancelled = true; };
   }, [packingOpen, packingSkusKey]);
+  // Top Penjualan Barang: gambar per SKU (endpoint sama dengan Packing List); gagal = tampil ikon kosong
+  const topSkusKey = useMemo(
+    () => (kind === 'top_jual' ? Array.from(new Set(rows.map((r) => String(r.sku || '')).filter(Boolean))).sort().join('|') : ''),
+    [rows, kind],
+  );
+  useEffect(() => {
+    if (!topSkusKey) return;
+    let cancelled = false;
+    ApiService.post('/get/product/images', { skus: topSkusKey.split('|') })
+      .then((res: any) => { if (!cancelled && res?.status && res.data) setSkuGambar((prev) => ({ ...prev, ...res.data })); })
+      .catch(() => { /* tanpa gambar, tampil ikon kosong */ });
+    return () => { cancelled = true; };
+  }, [topSkusKey]);
   const bagikanPackingList = async () => {
     if (packingItems.length === 0) return;
     const baris = packingItems.map((i) => `${i.rak ? `[${i.rak}] ` : ''}${i.nama}${i.sku ? ` (${i.sku})` : ''} x${i.qty}`);
@@ -613,7 +657,7 @@ export default function WidgetDetailScreen() {
   const openPo = (item: any) => navigation.navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: item.id } });
 
   const renderItem = ({ item }: { item: any }) => {
-    if (kind === 'top_jual') return <TopJualCard row={item} />;
+    if (kind === 'top_jual') return <TopJualCard row={item} gambar={item.sku ? skuGambar[item.sku] : undefined} />;
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;
@@ -709,6 +753,16 @@ export default function WidgetDetailScreen() {
         </View>
       )}
 
+      {kind === 'top_jual' && (
+        <View style={styles.hariRow}>
+          {([['qty_desc', 'Qty terbanyak'], ['qty_asc', 'Qty tersedikit'], ['nama', 'Nama A-Z'], ['stok', 'Stok terbanyak']] as const).map(([key, label]) => (
+            <TouchableOpacity key={key} onPress={() => setTopSort(key)} style={[styles.hariChip, topSort === key && styles.hariChipOn]}>
+              <Text style={[styles.hariText, topSort === key && styles.hariTextOn]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
       ) : error ? (
@@ -719,7 +773,7 @@ export default function WidgetDetailScreen() {
       ) : (
         <FlatList
           data={rowsTampil}
-          extraData={selected}
+          extraData={{ selected, skuGambar }}
           keyExtractor={(it, i) => `${it.id_online || it.sku || it.msg_id || it.karyawan_id || it.id || ''}-${it.bucket || ''}-${it.tanggal || it.id_retur || ''}-${i}`}
           renderItem={renderItem}
           contentContainerStyle={{ padding: 12, paddingBottom: 40 }}

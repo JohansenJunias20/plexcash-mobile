@@ -10,7 +10,9 @@ import {
   Alert,
   ScrollView,
   Modal,
+  Image,
 } from 'react-native';
+import ApiService from '../../../services/api';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import KartuStokModal from '../../../components/KartuStokModal';
@@ -91,6 +93,26 @@ export default function SudahPesanTab({
     () => Array.from(new Set(items.map(i => (i.kategori || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b)),
     [items]
   );
+
+  // Gambar barang per id (endpoint sama dengan web); hanya id yang belum pernah diminta, per 200 id; gagal = kotak kosong
+  const [gambarMap, setGambarMap] = useState<Record<string, string>>({});
+  const gambarDiminta = React.useRef<Set<number>>(new Set());
+  const gambarAktif = React.useRef(true);
+  React.useEffect(() => { gambarAktif.current = true; return () => { gambarAktif.current = false; }; }, []);
+  React.useEffect(() => {
+    const ids = Array.from(new Set(items.map(i => Number(i.id)).filter(id => id && !gambarDiminta.current.has(id))));
+    if (ids.length === 0) return;
+    ids.forEach(id => gambarDiminta.current.add(id));
+    (async () => {
+      for (let i = 0; i < ids.length; i += 200) {
+        try {
+          const res: any = await ApiService.post('/get/product/images-by-id', { ids: ids.slice(i, i + 200) });
+          if (!gambarAktif.current) return;
+          if (res?.status && res.data) setGambarMap(prev => ({ ...prev, ...res.data }));
+        } catch { /* tanpa gambar, tampil kotak kosong */ }
+      }
+    })();
+  }, [items]);
 
   const openKartuStok = (item: ItemSudahPesan) => {
     setKartuStokItemId(item.id);
@@ -416,6 +438,11 @@ export default function SudahPesanTab({
               color={isSelected ? '#f59e0b' : '#9ca3af'}
             />
           </TouchableOpacity>
+          {gambarMap[String(item.id)] ? (
+            <Image source={{ uri: gambarMap[String(item.id)] }} style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: '#f1f5f9', marginRight: 8 }} resizeMode="cover" />
+          ) : (
+            <View style={{ width: 44, height: 44, borderRadius: 6, backgroundColor: '#f1f5f9', marginRight: 8 }} />
+          )}
           <Text style={styles.productName} numberOfLines={2}>
             {item.nama}
           </Text>
