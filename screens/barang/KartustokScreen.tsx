@@ -32,7 +32,7 @@ export default function KartustokScreen() {
   const id = route.params.id;
   const { access } = useAccess();
   const showHpp = !!access?.master?.show_hpp; // harga beli / HPP hanya untuk user dengan izin Show HPP
-  const [tab, setTab] = useState<'Pembelian'|'ReturPembelian'|'Penjualan'|'ReturPenjualan'|'Booking'|'Gabungan'>('Pembelian');
+  const [tab, setTab] = useState<'Pembelian'|'ReturPembelian'|'Penjualan'|'ReturPenjualan'|'Booking'|'Gabungan'|'StokOpname'>('Pembelian');
   const [loading, setLoading] = useState(false);
   const [rows, setRows] = useState<any[]>([]);
   const [itemInfo, setItemInfo] = useState<{ sku: string; nama: string; merk: string; kategori: string; stok: number } | null>(null);
@@ -82,6 +82,7 @@ export default function KartustokScreen() {
       else if (tab === 'Penjualan') url = `${API_BASE_URL}/get/kartustok/detailpenjualan/join/penjualan/${id}`;
       else if (tab === 'ReturPenjualan') url = `${API_BASE_URL}/get/kartustok/detailreturpenjualan/join/returpenjualan/${id}`;
       else if (tab === 'Booking') url = `${API_BASE_URL}/get/kartustok/booking/${id}`;
+      else if (tab === 'StokOpname') url = `${API_BASE_URL}/get/kartustok/detailstokop/join/stokop/${id}`;
       else url = `${API_BASE_URL}/get/kartustok/gabungan/${id}`;
       const token = await getTokenAuth();
       if (!isCurrent(requestId)) return;
@@ -102,6 +103,7 @@ export default function KartustokScreen() {
     ReturPenjualan: 'Retur Jual',
     Booking: 'Booking',
     Gabungan: 'Gabungan',
+    StokOpname: 'Stok Opname',
   };
 
   const renderTable = () => {
@@ -172,6 +174,33 @@ export default function KartustokScreen() {
             <Text style={[tStyles.th, { flex: 0.6 }]}>Qty</Text>
             <Text style={[tStyles.th, { flex: 1.5 }]}>Harga Jual</Text>
             <Text style={[tStyles.th, { flex: 1.8 }]}>Keterangan</Text>
+          </View>
+          <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
+        </View>
+      );
+    }
+    if (tab === 'StokOpname') {
+      // Selisih qty hasil opname (bisa negatif). Backend menyembunyikan harga bila tanpa izin Show HPP.
+      const renderItem = ({ item, index }: any) => {
+        const q = Number(item.qty) || 0;
+        return (
+          <View style={[tStyles.row, index % 2 === 0 && tStyles.rowEven]}>
+            <Text style={[tStyles.td, { flex: 0.7 }]}>SO/{item.id_stokop ?? '-'}</Text>
+            <Text style={[tStyles.td, { flex: 1.1 }]}>{formatDate(item.tanggal)}</Text>
+            <Text style={[tStyles.td, { flex: 0.7, fontWeight: '700', color: q < 0 ? '#b91c1c' : '#166534' }]}>{q > 0 ? `+${q}` : q}</Text>
+            {showHpp && <Text style={[tStyles.td, { flex: 1.2 }]}>{item.harga == null ? '-' : formatCurrency(item.harga)}</Text>}
+            <Text style={[tStyles.td, { flex: 1.3 }]}>{item.keterangan || (item.warehouse_id ? (item.warehouse_nama || `Gudang #${item.warehouse_id}`) : '-')}</Text>
+          </View>
+        );
+      };
+      return (
+        <View style={[tStyles.container, { flex: 1 }]}>
+          <View style={tStyles.headerRow}>
+            <Text style={[tStyles.th, { flex: 0.7 }]}>ID</Text>
+            <Text style={[tStyles.th, { flex: 1.1 }]}>Tanggal</Text>
+            <Text style={[tStyles.th, { flex: 0.7 }]}>Selisih</Text>
+            {showHpp && <Text style={[tStyles.th, { flex: 1.2 }]}>Harga</Text>}
+            <Text style={[tStyles.th, { flex: 1.3 }]}>Keterangan</Text>
           </View>
           <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
         </View>
@@ -299,7 +328,7 @@ export default function KartustokScreen() {
         style={styles.tabs}
         contentContainerStyle={{ paddingHorizontal: 4 }}
       >
-        {(['Pembelian','ReturPembelian','Penjualan','ReturPenjualan','Booking','Gabungan'] as const).map(t => (
+        {(['Pembelian','ReturPembelian','Penjualan','ReturPenjualan','Booking','Gabungan','StokOpname'] as const).map(t => (
           <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
             <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>{TAB_LABELS[t]}</Text>
           </TouchableOpacity>
