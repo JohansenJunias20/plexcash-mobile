@@ -1393,9 +1393,9 @@ export default function DiskonScreen({ navigation, route }: any) {
                     const hargaNormal = Number(item.harga_asli || item.original_price || item.harga_normal || 0);
                     const editing = detailPromo?.status_api === 'ongoing' || detailPromo?.status_api === 'upcoming';
                     const promoNow = Number(editing ? (editPriceMap[`${item.item_id}:${item.model_id || ''}`] ?? item.harga_promo ?? 0) : (item.harga_promo || 0));
-                    return hargaNormal > 0 && promoNow > hargaNormal ? (
+                    return hargaNormal > 0 && promoNow >= hargaNormal ? (
                       <Text style={{ color: '#ef4444', fontSize: 11, fontWeight: 'bold', textAlign: 'right', marginTop: -8, marginBottom: 10 }}>
-                        Melebihi harga normal (Rp {hargaNormal.toLocaleString('id-ID')})
+                        {promoNow === hargaNormal ? 'Sama dengan' : 'Melebihi'} harga normal (Rp {hargaNormal.toLocaleString('id-ID')})
                       </Text>
                     ) : null;
                   })()}
