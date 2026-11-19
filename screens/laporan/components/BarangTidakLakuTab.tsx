@@ -50,7 +50,7 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'stok', label: 'Stok' },
   { key: 'preorder_pending_qty', label: 'Pre Order' },
   { key: 'hpp', label: 'HPP' },
-  { key: 'hargajual2', label: 'Harga Jual 2' },
+  { key: 'hargajual2', label: 'Harga Jual Online' },
   { key: 'umur_barang', label: 'Umur Barang' },
   { key: 'terakhir_terjual', label: 'Terakhir Terjual' },
   { key: 'nama', label: 'Nama Barang' },
@@ -313,7 +313,7 @@ export default function BarangTidakLakuTab() {
             </View>
           )}
           <View style={styles.row}>
-            <Text style={styles.label}>Harga Jual 2</Text>
+            <Text style={styles.label}>Harga Jual Online</Text>
             <Text style={styles.value}>{currency(Number(item.hargajual2) || 0)}</Text>
           </View>
           {canSeeHpp && (
@@ -538,7 +538,7 @@ export default function BarangTidakLakuTab() {
               <View style={styles.fieldRow}>{textField('kategori')}{textField('merk')}</View>
               {rangeRow(['stok_min', 'Stok min'], ['stok_max', 'Stok maks'])}
               {canSeeHpp && rangeRow(['hpp_min', 'HPP min'], ['hpp_max', 'HPP maks'])}
-              {rangeRow(['hj2_min', 'Harga Jual 2 min'], ['hj2_max', 'Harga Jual 2 maks'])}
+              {rangeRow(['hj2_min', 'Harga Jual Online min'], ['hj2_max', 'Harga Jual Online maks'])}
               {canSeeHpp && rangeRow(['markup_min', 'Markup min (%)'], ['markup_max', 'Markup maks (%)'])}
               {rangeRow(['preorder_min', 'Pre Order min'], ['preorder_max', 'Pre Order maks'])}
               {rangeRow(['hari_min', 'Tidak terjual ≥ (hari)'], ['hari_max', 'Tidak terjual ≤ (hari)'])}

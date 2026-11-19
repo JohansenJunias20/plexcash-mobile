@@ -1516,7 +1516,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             <View style={styles.radioGroup}>
               {[
                 { value: 'hpp', label: 'HPP (Cost Price)' },
-                { value: 'hargajual2', label: 'Harga Jual 2' },
+                { value: 'hargajual2', label: 'Harga Jual Online' },
               ].map((option) => (
                 <TouchableOpacity
                   key={option.value}
@@ -1599,7 +1599,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <View style={styles.infoBox}>
           <Text style={styles.infoTitle}>Default Pricing Mode</Text>
           <Text style={styles.infoText}>
-            Semua marketplace (SHOPEE, TOKOPEDIA, LAZADA, TIKTOK) memakai Harga Jual 2 standar tanpa penyesuaian.
+            Semua marketplace (SHOPEE, TOKOPEDIA, LAZADA, TIKTOK) memakai Harga Jual Online standar tanpa penyesuaian.
           </Text>
         </View>
       )}
