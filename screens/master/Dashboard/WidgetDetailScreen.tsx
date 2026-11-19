@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import moment from 'moment';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
+import TopJualItemMenu, { TopJualItem } from '../../../components/TopJualItemMenu';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { fetchKilatCardsByIds, fetchOrdersByIds, fetchWidgetDetail } from '../../../services/dashboardWidgets';
 import ApiService, { API_BASE_URL } from '../../../services/api';
@@ -88,12 +89,12 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
   );
 }
 
-function TopJualCard({ row, gambar }: { row: any; gambar?: string }) {
+function TopJualCard({ row, gambar, onPress }: { row: any; gambar?: string; onPress?: () => void }) {
   const hari: { tanggal: string; qty: number }[] = Array.isArray(row.hari) ? row.hari : [];
   // Rincian per toko (dari server; respons lama tanpa field ini tidak menampilkannya)
   const toko: { nama: string; platform: string; qty: number }[] = Array.isArray(row.toko) ? row.toko : [];
   return (
-    <View style={styles.returCard}>
+    <TouchableOpacity style={styles.returCard} activeOpacity={onPress ? 0.7 : 1} onPress={onPress} disabled={!onPress}>
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {gambar ? (
           <Image source={{ uri: gambar }} style={styles.packImg} resizeMode="cover" />
@@ -119,7 +120,8 @@ function TopJualCard({ row, gambar }: { row: any; gambar?: string }) {
       ) : null}
       {hari.length > 0 ? <Text style={styles.returLine}>{hari.map((h) => `${moment(h.tanggal).format('DD/MM')}: ${Number(h.qty).toLocaleString('id-ID')}`).join('  ·  ')}</Text> : null}
       {row.terikat === false ? <Text style={[styles.returLine, { color: '#92400E', fontWeight: '700' }]}>Belum terikat ke master barang (dihitung per SKU marketplace)</Text> : null}
-    </View>
+      {onPress ? <Text style={styles.linkHint}>Ketuk untuk pilihan barang ›</Text> : null}
+    </TouchableOpacity>
   );
 }
 
@@ -384,6 +386,8 @@ export default function WidgetDetailScreen() {
     for (const r of rows) { c[jenisCetakOf(r)]++; if (!r.hanya_cocok) c.semua++; }
     return c;
   }, [rows]);
+  // Top Penjualan Barang: menu pilihan barang saat kartu diketuk (hanya barang yang terikat ke master)
+  const [topMenuItem, setTopMenuItem] = useState<TopJualItem | null>(null);
   // Top Penjualan Barang: urutan daftar (bawaan jumlah terjual terbanyak, sama dengan urutan dari server)
   const [topSort, setTopSort] = useState<'qty_desc' | 'qty_asc' | 'nama' | 'stok'>('qty_desc');
   const rowsTampil = useMemo(() => {
@@ -657,7 +661,15 @@ export default function WidgetDetailScreen() {
   const openPo = (item: any) => navigation.navigate('PreOrder', { screen: 'PreOrderMain', params: { openPoId: item.id } });
 
   const renderItem = ({ item }: { item: any }) => {
-    if (kind === 'top_jual') return <TopJualCard row={item} gambar={item.sku ? skuGambar[item.sku] : undefined} />;
+    if (kind === 'top_jual') {
+      return (
+        <TopJualCard
+          row={item}
+          gambar={item.sku ? skuGambar[item.sku] : undefined}
+          onPress={item.id ? () => setTopMenuItem({ id: Number(item.id), nama: item.nama, sku: item.sku }) : undefined}
+        />
+      );
+    }
     if (kind === 'winning') return <WinningCard row={item} />;
     if (kind === 'karyawan') return <KaryawanCard row={item} />;
     if (kind === 'chat') return <ChatCard row={item} onPress={() => openChat(item)} />;
@@ -801,6 +813,7 @@ export default function WidgetDetailScreen() {
           ListFooterComponent={truncated ? <Text style={styles.empty}>Hanya {rows.length} data pertama dari {total} yang ditampilkan.</Text> : null}
         />
       )}
+      <TopJualItemMenu item={topMenuItem} onClose={() => setTopMenuItem(null)} />
       <Modal visible={packingOpen} animationType="slide" onRequestClose={() => setPackingOpen(false)}>
         <View style={[styles.packWrap, { paddingTop: insets.top }]}>
           <View style={styles.packHead}>
