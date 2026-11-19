@@ -52,7 +52,9 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
   const [dirty, setDirty] = useState(false);
   const [testMsg, setTestMsg] = useState('');
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ reply: string | null; dibalas: boolean } | null>(null);
+  const [testResult, setTestResult] = useState<{ reply: string | null; dibalas: boolean; catatan?: string } | null>(null);
+  // Alasan aturan ditolak pemeriksa SOP (daftar masalah terlalu panjang untuk toast).
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Anti respons usang (AGENTS.md #35)
   const loadGuard = useRequestGuard();
@@ -98,6 +100,7 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
   };
 
   const save = async () => {
+    setSaveError(null);
     setSaving(true);
     try {
       const res = await ApiService.authenticatedRequest('/update/ecommerce/chat/ai-reply', {
@@ -110,6 +113,9 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
       if (res?.status) {
         setDirty(false);
         showMessage({ message: 'Pengaturan Balas Otomatis AI disimpan', type: 'success' });
+      } else if (res?.masalah) {
+        setSaveError(res.reason);
+        showMessage({ message: 'Aturan tidak disimpan: ada bagian yang tidak sesuai SOP', type: 'danger' });
       } else {
         showMessage({ message: 'Gagal menyimpan', description: res?.reason, type: 'danger' });
       }
@@ -133,7 +139,8 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
         }),
       });
       if (!testGuard.isCurrent(requestId)) return;
-      if (res?.status) setTestResult({ reply: res.reply, dibalas: !!res.dibalas });
+      if (res?.status) setTestResult({ reply: res.reply, dibalas: !!res.dibalas, catatan: res.catatan });
+      else if (res?.masalah) setSaveError(res.reason);
       else showMessage({ message: res?.reason || 'Uji gagal', type: 'danger' });
     } catch (e: any) {
       if (testGuard.isCurrent(requestId)) showMessage({ message: e?.message || 'AI tidak dapat dihubungi', type: 'danger' });
@@ -232,7 +239,7 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
                         testResult.dibalas ? (
                           <View style={styles.replyBox}><Text style={styles.replyText}>{testResult.reply}</Text></View>
                         ) : (
-                          <View style={styles.warnBox}><Text style={styles.warnText}>AI memilih tidak membalas (diserahkan ke admin).</Text></View>
+                          <View style={styles.warnBox}><Text style={styles.warnText}>{testResult.catatan || 'AI memilih tidak membalas (diserahkan ke admin).'}</Text></View>
                         )
                       )}
                     </>
@@ -240,6 +247,12 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
                     <View style={styles.warnBox}>
                       <Text style={styles.warnText}>Aktifkan minimal satu toko untuk mulai menulis aturan.</Text>
                     </View>
+                  )}
+
+                  {!!saveError && (
+                    <TouchableOpacity activeOpacity={0.8} onPress={() => setSaveError(null)} style={styles.errBox}>
+                      <Text style={styles.errText}>{saveError}</Text>
+                    </TouchableOpacity>
                   )}
 
                   <TouchableOpacity style={[styles.saveBtn, (!dirty || saving) && styles.btnDisabled]} disabled={!dirty || saving} onPress={save}>
@@ -283,6 +296,8 @@ const styles = StyleSheet.create({
   infoText: { fontSize: 12, color: '#3730A3', lineHeight: 17 },
   warnBox: { backgroundColor: '#FFFBEB', borderRadius: 10, padding: 10, marginTop: 8 },
   warnText: { fontSize: 12, color: '#92400E' },
+  errBox: { backgroundColor: '#FEF2F2', borderRadius: 10, padding: 10, marginTop: 8, borderWidth: 1, borderColor: '#FECACA' },
+  errText: { fontSize: 12, color: '#991B1B' },
   label: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 6, marginTop: 4 },
   card: { borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 10, paddingHorizontal: 12 },
   shopRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E7EB' },
