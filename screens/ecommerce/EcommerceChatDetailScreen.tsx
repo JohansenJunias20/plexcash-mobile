@@ -24,6 +24,7 @@ import OrderListPanel from './chat/components/OrderListPanel';
 import OrderDetailSheet from './chat/components/OrderDetailSheet';
 import ProductListPanel from './chat/components/ProductListPanel';
 import ChatTemplatePanel from './chat/components/ChatTemplatePanel';
+import ChatAiSaran from './chat/components/ChatAiSaran';
 import {
   IChatBuyer,
   IChatTemplate,
@@ -585,6 +586,17 @@ export default function EcommerceChatDetailScreen() {
           onClose={() => setShowTemplatePanel(false)}
           onSelectTemplate={handleSelectTemplate}
           onRefresh={refreshTemplates}
+        />
+
+        {/* Saran balasan AI (draf; admin yang mengirim) */}
+        <ChatAiSaran
+          idEcommerce={idEcommerce}
+          msgId={msgId}
+          lastBuyerKey={(() => {
+            const last: any = messages[messages.length - 1];
+            return last && last.from !== 'seller' ? `${messages.length}:${last.id}:${last.timestamp}` : null;
+          })()}
+          onPick={(text) => setInsertedText(text)}
         />
 
         {/* Input */}

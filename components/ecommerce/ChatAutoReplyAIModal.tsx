@@ -29,6 +29,8 @@ interface IShopCfg {
   platform: string;
   enabled: boolean;
   aturan: string;
+  /** Saran balasan AI di layar chat (bawaan aktif). */
+  saran?: boolean;
 }
 
 interface Props {
@@ -46,6 +48,7 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [available, setAvailable] = useState(true);
+  const [saranAvailable, setSaranAvailable] = useState(false);
   const [model, setModel] = useState('');
   const [globalAturan, setGlobalAturan] = useState('');
   const [shops, setShops] = useState<IShopCfg[]>([]);
@@ -71,6 +74,7 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
         return;
       }
       setAvailable(res.available !== false);
+      setSaranAvailable(!!res.saran_available);
       setModel(res.model || '');
       setGlobalAturan(res.global_aturan || '');
       setShops(res.shops || []);
@@ -107,7 +111,12 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
         method: 'POST',
         body: JSON.stringify({
           global_aturan: globalAturan,
-          shops: shops.map((s) => ({ id_ecommerce: s.id, enabled: s.enabled, aturan: s.aturan })),
+          shops: shops.map((s) => ({
+            id_ecommerce: s.id,
+            enabled: s.enabled,
+            aturan: s.aturan,
+            ...(saranAvailable ? { saran: !!s.saran } : {}),
+          })),
         }),
       });
       if (res?.status) {
@@ -179,6 +188,9 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
                   pembeli. Jika pertanyaan tidak bisa dijawab dari aturan, atau soal komplain/refund/pembatalan, AI tidak
                   membalas dan chat dibiarkan untuk admin. AI berhenti bila admin sudah membalas (maks 5 balasan per
                   pembeli per hari). Fitur ini masih Beta — pantau balasannya.
+                  {saranAvailable
+                    ? '\n\nSaran balasan (bawaan aktif): saat Anda membuka chat yang belum dibalas, AI menyiapkan draf jawaban di atas kotak ketik, termasuk rekomendasi variasi dari produk yang dikirim pembeli. Ketuk saran untuk memasukkannya ke kotak ketik; Anda tetap yang mengirim.'
+                    : ''}
                 </Text>
               </View>
 
@@ -197,12 +209,26 @@ export default function ChatAutoReplyAIModal({ visible, onClose }: Props) {
                           <Text style={styles.shopName} numberOfLines={1}>{s.name}</Text>
                           <Text style={styles.muted}>{s.platform}</Text>
                         </View>
-                        <Switch
-                          value={s.enabled}
-                          onValueChange={(v) => updateShop(s.id, { enabled: v })}
-                          trackColor={{ true: '#818CF8', false: '#D1D5DB' }}
-                          thumbColor={s.enabled ? '#4F46E5' : '#F3F4F6'}
-                        />
+                        {saranAvailable && (
+                          <View style={styles.switchCol}>
+                            <Text style={styles.switchLabel}>Saran</Text>
+                            <Switch
+                              value={!!s.saran}
+                              onValueChange={(v) => updateShop(s.id, { saran: v })}
+                              trackColor={{ true: '#818CF8', false: '#D1D5DB' }}
+                              thumbColor={s.saran ? '#4F46E5' : '#F3F4F6'}
+                            />
+                          </View>
+                        )}
+                        <View style={styles.switchCol}>
+                          <Text style={styles.switchLabel}>Otomatis</Text>
+                          <Switch
+                            value={s.enabled}
+                            onValueChange={(v) => updateShop(s.id, { enabled: v })}
+                            trackColor={{ true: '#818CF8', false: '#D1D5DB' }}
+                            thumbColor={s.enabled ? '#4F46E5' : '#F3F4F6'}
+                          />
+                        </View>
                       </View>
                     ))}
                   </View>
@@ -302,6 +328,8 @@ const styles = StyleSheet.create({
   card: { borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 10, paddingHorizontal: 12 },
   shopRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E5E7EB' },
   shopName: { fontSize: 14, color: '#111827', fontWeight: '500' },
+  switchCol: { alignItems: 'center', marginLeft: 6 },
+  switchLabel: { fontSize: 10, color: '#6B7280' },
   muted: { fontSize: 11, color: '#6B7280', paddingVertical: 4 },
   rules: {
     borderWidth: 1,
