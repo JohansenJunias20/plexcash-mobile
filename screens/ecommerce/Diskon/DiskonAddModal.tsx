@@ -13,6 +13,12 @@ interface DiskonAddModalProps {
   initialShop?: any;
 }
 
+// Produk BUNDLING memakai tabel & ID sendiri (bundling.id) yang bisa kebetulan sama dengan masterbarang.id.
+// Kunci item/ikatan selalu menyertakan jenisnya supaya bundling tidak tertukar dengan master barang ber-ID sama.
+const keyOf = (id: any, isBundling?: boolean) => `${isBundling ? 'B' : 'M'}${id}`;
+const itemKey = (it: any) => keyOf(it.id_masterbarang, it.is_bundling);
+const mapKey = (m: any) => keyOf(m.id_masterbarang, m.is_bundling);
+
 export default function DiskonAddModal({ onClose, onSuccess, initialItems, initialShop }: DiskonAddModalProps) {
   const [namaPromo, setNamaPromo] = useState(`Promo ${moment().format('YYYY-MM-DD')}`);
   const [startTime, setStartTime] = useState(moment().add(5, 'minutes').toDate());
@@ -46,6 +52,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     if (initialItems && initialItems.length > 0) {
       const mapped = initialItems.map((it: any) => ({
         id_masterbarang: it.id_masterbarang || it.id || it.ID,
+        is_bundling: !!it.is_bundling,
         nama: it.nama || it.NAMA,
         hpp: Number(it.hpp || it.HPP || 0),
         harga_jual_2: Number(it.harga_jual_2 || it.hargajual2 || it.HARGAJUAL2 || 0),
@@ -104,7 +111,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       item.variants.forEach((v: any) => {
         // id dari endpoint analisis bisa item_id Shopee (belum ter-bind) -> hanya pakai id_masterbarang
         const vId = v.id_masterbarang;
-        if (vId && !selectedItems.find(i => i.id_masterbarang === vId)) {
+        if (vId && !selectedItems.find(i => itemKey(i) === keyOf(vId, v.is_bundling))) {
           const parentName = item.nama || item.NAMA || item.local_nama || '';
           const fullName = v.nama
             ? (v.nama.toLowerCase().includes(parentName.toLowerCase())
@@ -113,6 +120,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
             : parentName;
           newItemsToAdd.push({
             id_masterbarang: vId,
+            is_bundling: !!v.is_bundling,
             nama: fullName,
             hpp: Number(v.hpp || v.HPP || 0),
             harga_jual_2: Number(v.harga_jual_2 || v.hargajual2 || v.HARGAJUAL2 || 0),
@@ -141,12 +149,13 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
         Alert.alert('Info', 'Barang ini belum ter-bind ke master barang sehingga tidak bisa dipromokan.');
         return;
       }
-      if (selectedItems.find(i => i.id_masterbarang === currentId)) {
+      if (selectedItems.find(i => itemKey(i) === keyOf(currentId, item.is_bundling))) {
         Alert.alert('Info', 'Barang sudah ada di daftar');
         return;
       }
       const newItem = {
         id_masterbarang: currentId,
+        is_bundling: !!item.is_bundling,
         nama: item.nama || item.NAMA || item.local_nama,
         hpp: Number(item.hpp || item.HPP || 0),
         harga_jual_2: Number(item.harga_jual_2 || item.hargajual2 || item.HARGAJUAL2 || 0),
@@ -164,8 +173,8 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     }
   };
 
-  const handleRemoveItem = (id: number) => {
-    const newItems = selectedItems.filter(i => i.id_masterbarang !== id);
+  const handleRemoveItem = (key: string) => {
+    const newItems = selectedItems.filter(i => itemKey(i) !== key);
     setSelectedItems(newItems);
     checkPromoConflicts(selectedShop?.id || selectedShop?.ID, newItems);
   };
@@ -178,7 +187,8 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     setCheckingConflicts(true);
     try {
       const res = await ApiService.post('/check/promo_conflicts', {
-        id_masterbarang_list: items.map(i => i.id_masterbarang),
+        id_masterbarang_list: items.filter(i => !i.is_bundling).map(i => i.id_masterbarang),
+        id_bundling_list: items.filter(i => i.is_bundling).map(i => i.id_masterbarang),
         id_ecommerce: shopId
       });
       if (res.success) {
@@ -192,7 +202,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
         
         setSelectedItems(prevItems => prevItems.map(it => {
           const newMappings = res.mappings || [];
-          const m = newMappings.find((m: any) => String(m.id_masterbarang) === String(it.id_masterbarang));
+          const m = newMappings.find((m: any) => mapKey(m) === itemKey(it));
           if (m) {
             const p = m.harga_normal || m.original_price || m.harga_asli || m.price || m.harga || 0;
             if (Number(p) > 0) return { ...it, base_price_online: Number(p) };
@@ -236,9 +246,9 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     }));
   };
 
-  const updateItem = (id: number, field: string, value: any) => {
+  const updateItem = (key: string, field: string, value: any) => {
     setSelectedItems(prev => prev.map(item => {
-      if (item.id_masterbarang !== id) return item;
+      if (itemKey(item) !== key) return item;
       
       const basePrice = item.base_price_online || item.harga_jual_2;
       
@@ -287,7 +297,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       details: (() => {
         let flattened: any[] = [];
         selectedItems.forEach(i => {
-          const itemMappings = onlineMappings.filter(m => String(m.id_masterbarang) === String(i.id_masterbarang));
+          const itemMappings = onlineMappings.filter(m => mapKey(m) === itemKey(i));
           let includedIds = i.included_id_onlines;
           if (!includedIds || includedIds.length === 0) {
             includedIds = itemMappings.map(m => m.id_online);
@@ -334,28 +344,26 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
     }
   };
 
-  const hasConflictForItem = (id_masterbarang: number) => {
-    return promoConflicts.some((c: any) => String(c.id_masterbarang) === String(id_masterbarang));
-  };
+  // Konflik promo hanya tercatat per master barang; bundling tidak punya catatan itu (Shopee yang menolak bila bentrok).
+  const hasConflictForItem = (item: any) => getItemConflicts(item).length > 0;
 
-  const getItemConflicts = (id_masterbarang: number) =>
-    promoConflicts.filter((c: any) => String(c.id_masterbarang) === String(id_masterbarang));
+  const getItemConflicts = (item: any) =>
+    item.is_bundling ? [] : promoConflicts.filter((c: any) => String(c.id_masterbarang) === String(item.id_masterbarang));
 
-  const isNotInShop = (id_masterbarang: number) => {
-    // If the modal was opened from the Analisis tab (initialShop is provided), 
+  const isNotInShop = (item: any) => {
+    // If the modal was opened from the Analisis tab (initialShop is provided),
     // the products are already validated to be in the shop, so we bypass this check.
     if (!!initialShop) return false;
-    
+
     if (!selectedShop) return false;
-    const mappings = onlineMappings.filter((m: any) => String(m.id_masterbarang) === String(id_masterbarang));
-    return mappings.length === 0;
+    return getMappingsForItem(item).length === 0;
   };
 
-  const getMappingsForItem = (id_masterbarang: number) =>
-    onlineMappings.filter((m: any) => String(m.id_masterbarang) === String(id_masterbarang));
+  const getMappingsForItem = (item: any) =>
+    onlineMappings.filter((m: any) => mapKey(m) === itemKey(item));
 
-  const hasVariantConflict = (id_masterbarang: number, id_online: number) => {
-    return getItemConflicts(id_masterbarang).some((c: any) => {
+  const hasVariantConflict = (item: any, id_online: number) => {
+    return getItemConflicts(item).some((c: any) => {
       if (!c.included_id_onlines) return true;
       try {
         const ids = JSON.parse(c.included_id_onlines);
@@ -496,9 +504,10 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
           )}
 
           {selectedItems.map((item) => {
-            const notInShop = isNotInShop(item.id_masterbarang);
-            const conflict = hasConflictForItem(item.id_masterbarang);
-            const itemMappings = getMappingsForItem(item.id_masterbarang);
+            const ikey = itemKey(item);
+            const notInShop = isNotInShop(item);
+            const conflict = hasConflictForItem(item);
+            const itemMappings = getMappingsForItem(item);
             const cardOpacity = notInShop ? 0.45 : 1;
 
             const includedSet = new Set(
@@ -508,12 +517,12 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
             );
 
             return (
-              <View key={item.id_masterbarang} style={[styles.selectedCard, { opacity: cardOpacity }]}>
+              <View key={ikey} style={[styles.selectedCard, { opacity: cardOpacity }]}>
                 <View style={styles.selectedHeader}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1, marginRight: 8 }}>
                     <Text style={[styles.selectedTitle, { flex: 0, marginRight: 0 }]} numberOfLines={1}>{item.nama}</Text>
                   </ScrollView>
-                  <TouchableOpacity onPress={() => handleRemoveItem(item.id_masterbarang)} style={{ paddingLeft: 4 }}>
+                  <TouchableOpacity onPress={() => handleRemoveItem(ikey)} style={{ paddingLeft: 4 }}>
                     <Ionicons name="trash" size={20} color="#ef4444" />
                   </TouchableOpacity>
                 </View>
@@ -535,7 +544,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                   <View style={styles.variantContainer}>
                     <TouchableOpacity
                       style={styles.variantToggleBtn}
-                      onPress={() => updateItem(item.id_masterbarang, 'showMappings', !item.showMappings)}
+                      onPress={() => updateItem(ikey, 'showMappings', !item.showMappings)}
                     >
                       <Text style={styles.variantToggleText}>
                         {itemMappings.length} Varian Toko ({includedSet.size} dipilih)
@@ -547,7 +556,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                       <View style={styles.variantList}>
                         {itemMappings.map((m: any, idx: number) => {
                           const isIncluded = includedSet.has(m.id_online);
-                          const vConflict = hasVariantConflict(item.id_masterbarang, m.id_online);
+                          const vConflict = hasVariantConflict(item, m.id_online);
                           return (
                             <TouchableOpacity
                               key={idx}
@@ -556,7 +565,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                                 const newSet = new Set(includedSet);
                                 if (isIncluded) newSet.delete(m.id_online);
                                 else newSet.add(m.id_online);
-                                updateItem(item.id_masterbarang, 'included_id_onlines', Array.from(newSet));
+                                updateItem(ikey, 'included_id_onlines', Array.from(newSet));
                               }}
                             >
                               <Ionicons
@@ -591,7 +600,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                       style={[styles.numberInput, notInShop && styles.inputDisabled]}
                       keyboardType="numeric"
                       value={item.harga_promo}
-                      onChangeText={v => updateItem(item.id_masterbarang, 'harga_promo', v)}
+                      onChangeText={v => updateItem(ikey, 'harga_promo', v)}
                       placeholder="Rp"
                       editable={!notInShop && !conflict}
                     />
@@ -610,7 +619,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                       style={[styles.numberInput, notInShop && styles.inputDisabled]}
                       keyboardType="numeric"
                       value={item.persentase_promo}
-                      onChangeText={v => updateItem(item.id_masterbarang, 'persentase_promo', v)}
+                      onChangeText={v => updateItem(ikey, 'persentase_promo', v)}
                       placeholder="%"
                       editable={!notInShop && !conflict}
                     />
@@ -621,7 +630,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
                       style={[styles.numberInput, notInShop && styles.inputDisabled]}
                       keyboardType="numeric"
                       value={item.purchase_limit}
-                      onChangeText={v => updateItem(item.id_masterbarang, 'purchase_limit', v)}
+                      onChangeText={v => updateItem(ikey, 'purchase_limit', v)}
                       editable={!notInShop && !conflict}
                     />
                   </View>

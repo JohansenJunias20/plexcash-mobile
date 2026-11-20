@@ -1000,6 +1000,7 @@ export default function DiskonScreen({ navigation, route }: any) {
                 : i.nama;
               items.push({
                 id_masterbarang: v.id_masterbarang,
+                is_bundling: !!v.is_bundling,
                 nama: fullName,
                 sku: v.sku || i.sku,
                 merk: v.merk || i.merk,
@@ -1015,6 +1016,7 @@ export default function DiskonScreen({ navigation, route }: any) {
           } else {
             items.push({
               id_masterbarang: i.id_masterbarang,
+              is_bundling: !!i.is_bundling,
               nama: i.nama,
               sku: i.sku,
               merk: i.merk,
