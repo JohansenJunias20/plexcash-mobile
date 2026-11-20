@@ -27,6 +27,7 @@ export default function ChatAiSaran({ idEcommerce, msgId, lastBuyerKey, onPick }
   const [saran, setSaran] = useState<string | null>(null);
   const [alasan, setAlasan] = useState<string | null>(null);
   const [hidden, setHidden] = useState(false);
+  const [produk, setProduk] = useState<string[]>([]);
   // Anti respons usang (AGENTS.md #35): saran pesan lama tidak boleh menimpa saran pesan terbaru.
   const guard = useRequestGuard();
 
@@ -35,6 +36,7 @@ export default function ChatAiSaran({ idEcommerce, msgId, lastBuyerKey, onPick }
       const requestId = guard.begin();
       setLoading(true);
       setAlasan(null);
+      setProduk([]);
       if (ulang) setSaran(null);
       try {
         const res = await ApiService.authenticatedRequest(
@@ -44,6 +46,7 @@ export default function ChatAiSaran({ idEcommerce, msgId, lastBuyerKey, onPick }
         if (!guard.isCurrent(requestId)) return;
         if (res?.status) {
           setSaran(res.saran || null);
+          setProduk(Array.isArray(res.produk) ? res.produk : []);
           setAlasan(res.saran ? null : res.alasan || null);
         } else {
           setSaran(null);
@@ -65,6 +68,7 @@ export default function ChatAiSaran({ idEcommerce, msgId, lastBuyerKey, onPick }
     guard.invalidate();
     setSaran(null);
     setAlasan(null);
+    setProduk([]);
     setHidden(false);
     setLoading(false);
     if (!idEcommerce || !msgId || !lastBuyerKey) return;
@@ -111,6 +115,12 @@ export default function ChatAiSaran({ idEcommerce, msgId, lastBuyerKey, onPick }
       ) : (
         <Text style={styles.muted}>{alasan}</Text>
       )}
+      {!loading && produk.length > 0 && (
+        <View style={styles.produkRow}>
+          <Ionicons name="cube-outline" size={12} color="#6366F1" />
+          <Text style={styles.produkText}>AI membaca nama, deskripsi, dan variasi produk: {produk.join(', ')}</Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -142,4 +152,6 @@ const styles = StyleSheet.create({
   },
   saranText: { fontSize: 13, color: '#111827', lineHeight: 18 },
   pakai: { fontSize: 10, color: '#6366F1', marginTop: 4 },
+  produkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, marginTop: 6 },
+  produkText: { flex: 1, fontSize: 10, color: '#6366F1' },
 });
