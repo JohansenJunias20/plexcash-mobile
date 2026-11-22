@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
 import SearchOnlineModal from './SearchOnlineModal';
+import MarketplaceProductDetailModal from './MarketplaceProductDetailModal';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { useAccess } from '../../context/AccessContext';
 import { markupPct, fmtMarkup } from '../../services/ecommerce/onlinePrice';
@@ -75,6 +76,8 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
   const [currentIndex, setCurrentIndex] = useState(0);
   const [productData, setProductData] = useState<ProductData | null>(null);
   const [platformsData, setPlatformsData] = useState<any[]>([]);
+  // Detail produk marketplace (salinan data saat diketuk, jadi tidak bergeser bila daftar dimuat ulang)
+  const [productDetail, setProductDetail] = useState<{ data: any; shopName: string } | null>(null);
   const [syncingStock, setSyncingStock] = useState(false);
   // Shopee menahan stok Flash Sale: stok marketplace tak akan sama dengan stok lokal, Sync Stok percuma
   const [flashSaleReserve, setFlashSaleReserve] = useState<{ stock_allocated: number; start_time: string; end_time: string } | null>(null);
@@ -226,6 +229,15 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
   };
 
   const handlePlatformSelect = (index: number) => {
+    // Ketuk kartu yang sudah terpilih = buka detail produk di marketplace (seperti halaman Edit Produk Seller Center)
+    const tapped = platforms[index];
+    if (tapped?.check && !tapped.disconnected && platformsData[index]) {
+      setProductDetail({
+        data: platformsData[index],
+        shopName: tapped.shop_name || ecommerceList.find((e) => e.id === tapped.id_ecommerce)?.name || tapped.name || '',
+      });
+      return;
+    }
     const updated = platforms.map((p, i) => ({
       ...p,
       check: i === index,
@@ -647,6 +659,12 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
                 )}
               </View>
 
+              {platform.check && !platform.disconnected && (
+                <Text style={{ fontSize: 11, color: '#9ca3af', marginBottom: 6 }}>
+                  Ketuk kartu ini lagi untuk melihat detail produk (foto, deskripsi, variasi)
+                </Text>
+              )}
+
               {/* Unbind Button */}
               {platform.check && (
                 <TouchableOpacity
@@ -936,6 +954,13 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
         parentVariant={false}
         exclude_id={platforms.map((p) => p.id_online)}
         productName={productData?.nama}
+      />
+
+      <MarketplaceProductDetailModal
+        visible={!!productDetail}
+        onClose={() => setProductDetail(null)}
+        data={productDetail?.data}
+        shopName={productDetail?.shopName}
       />
     </ScrollView>
   );
