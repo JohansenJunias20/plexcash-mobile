@@ -62,6 +62,8 @@ export default function DiskonScreen({ navigation, route }: any) {
   const [analisisFilterEtalase, setAnalisisFilterEtalase] = useState<'all' | 'ada' | 'tidak'>('all');
   const [analisisFilterHpp, setAnalisisFilterHpp] = useState<'all' | 'ada' | 'tidak'>('all');
   const [analisisFilterBound, setAnalisisFilterBound] = useState<'all' | 'ada' | 'tidak'>('all');
+  // Urutan daftar Analisis (seperti kolom Stok di web): default = urutan dari server
+  const [analisisSort, setAnalisisSort] = useState<'default' | 'stok_desc' | 'stok_asc'>('default');
 
   // Cek Massal (bulk price check / auto-selection)
   const [selectedLivePromoIds, setSelectedLivePromoIds] = useState<Set<string>>(new Set());
@@ -968,6 +970,14 @@ export default function DiskonScreen({ navigation, route }: any) {
     if (analisisFilterBound === 'tidak') filtered = filtered.filter((i: any) => !(i.jumlah_shopee_bound > 0));
     if (analisisFilterEtalase === 'ada') filtered = filtered.filter((i: any) => i.jumlah_etalase_harga_coret > 0);
     if (analisisFilterEtalase === 'tidak') filtered = filtered.filter((i: any) => !(i.jumlah_etalase_harga_coret > 0));
+    // Urut stok: produk bervarian memakai total stok semua varian; varian di dalamnya ikut diurutkan
+    if (analisisSort !== 'default') {
+      const dir = analisisSort === 'stok_desc' ? -1 : 1;
+      const byStok = (a: any, b: any) => (Number(a.stok || 0) - Number(b.stok || 0)) * dir;
+      filtered = filtered
+        .map((i: any) => (i.variants && i.variants.length > 1 ? { ...i, variants: [...i.variants].sort(byStok) } : i))
+        .sort(byStok);
+    }
 
     const allIds = filtered.map((i: any) => i.id || i.id_masterbarang || i.id_produk);
     const allSelected = allIds.length > 0 && allIds.every((id: number) => analisisSelected.has(id));
@@ -1070,6 +1080,20 @@ export default function DiskonScreen({ navigation, route }: any) {
             </TouchableOpacity>
           ))}
         </View>
+        <View style={styles.filterRow}>
+          <Text style={styles.filterLabel}>Urut Stok:</Text>
+          {(['default', 'stok_desc', 'stok_asc'] as const).map(v => (
+            <TouchableOpacity
+              key={v}
+              style={[styles.filterChip, analisisSort === v && styles.filterChipActive]}
+              onPress={() => setAnalisisSort(v)}
+            >
+              <Text style={[styles.filterChipText, analisisSort === v && styles.filterChipTextActive]}>
+                {v === 'default' ? 'Default' : v === 'stok_desc' ? 'Terbanyak ↓' : 'Tersedikit ↑'}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
         {/* Select-all bar */}
         <View style={styles.selectAllBar}>
@@ -1124,7 +1148,12 @@ export default function DiskonScreen({ navigation, route }: any) {
                           </Text>
                         </View>
                       </View>
-                      <Text style={styles.cardDetail}>SKU: {item.sku}{item.merk ? ` · ${item.merk}` : ''}</Text>
+                      <View style={styles.rowBetween}>
+                        <Text style={[styles.cardDetail, { flex: 1 }]}>SKU: {item.sku}{item.merk ? ` · ${item.merk}` : ''}</Text>
+                        <Text style={[styles.cardDetail, { fontWeight: 'bold', color: Number(item.stok || 0) > 0 ? '#0f766e' : '#dc2626' }]}>
+                          Stok: {Number(item.stok || 0).toLocaleString('id-ID')}
+                        </Text>
+                      </View>
                       <View style={styles.rowBetween}>
                         <Text style={styles.cardDetail}>HPP: Rp {Number(item.hpp).toLocaleString('id-ID')}</Text>
                         <Text style={styles.cardDetail}>Harga Online: Rp {Number(item.harga_jual_2).toLocaleString('id-ID')}</Text>
@@ -1175,7 +1204,12 @@ export default function DiskonScreen({ navigation, route }: any) {
                               {item.variants.map((v: any, vIdx: number) => (
                                 <View key={vIdx} style={{ marginBottom: vIdx < item.variants.length - 1 ? 8 : 0, paddingBottom: vIdx < item.variants.length - 1 ? 8 : 0, borderBottomWidth: vIdx < item.variants.length - 1 ? 1 : 0, borderBottomColor: '#e2e8f0' }}>
                                   <Text style={{ fontSize: 13, fontWeight: '500', color: '#1e293b' }}>{v.nama}</Text>
-                                  <Text style={{ fontSize: 11, color: '#64748b' }}>{v.sku}</Text>
+                                  <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                    <Text style={{ fontSize: 11, color: '#64748b', flex: 1 }}>{v.sku}</Text>
+                                    <Text style={{ fontSize: 12, fontWeight: 'bold', color: Number(v.stok || 0) > 0 ? '#0f766e' : '#dc2626' }}>
+                                      Stok: {Number(v.stok || 0).toLocaleString('id-ID')}
+                                    </Text>
+                                  </View>
                                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 }}>
                                     <Text style={{ fontSize: 12, color: '#475569' }}>HPP: Rp {Number(v.hpp).toLocaleString('id-ID')}</Text>
                                     <Text style={{ fontSize: 12, color: '#475569' }}>Harga Online: Rp {Number(v.harga_jual_2).toLocaleString('id-ID')}</Text>
