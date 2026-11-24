@@ -23,6 +23,7 @@ import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangM
 import TambahBarangModal, { NewBarangData } from '../../../components/pembelian/TambahBarangModal';
 import EditItemModal, { ItemDetail } from '../../../components/pembelian/EditItemModal';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
+import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
 
 type RootStackParamList = {
   PembelianRincian: { id: number; returnTo?: ReturnTarget };
@@ -90,6 +91,9 @@ export default function PembelianRincianScreen() {
   const [ekspedisiLoaded, setEkspedisiLoaded] = useState(false);
   const [ekspedisiList, setEkspedisiList] = useState<EkspedisiItem[]>([]);
   const [showEkspedisiPicker, setShowEkspedisiPicker] = useState(false);
+  // Pre Order yang tertaut ke pembelian ini (hanya tampil; ketuk untuk membuka detail PO-nya)
+  const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
+  const [linkedPOs, setLinkedPOs] = useState<Array<{ id: number; tanggal_po: string }>>([]);
   const [showBaganAkunModal, setShowBaganAkunModal] = useState(false);
   const [showBarangModal, setShowBarangModal] = useState(false);
   const [showTambahBarangModal, setShowTambahBarangModal] = useState(false);
@@ -208,6 +212,21 @@ export default function PembelianRincianScreen() {
         }
       } catch (e) {
         console.error('Error loading ekspedisi:', e);
+      }
+
+      // Pre Order tertaut (gagal dimuat tidak boleh menggagalkan layar)
+      try {
+        const poRes = await fetch(
+          `${API_BASE_URL}/get/preorder/condition/and/id_pembelian:equal:${pembelianId}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        ).then(r => r.json());
+        setLinkedPOs(
+          poRes.status && Array.isArray(poRes.data)
+            ? poRes.data.map((po: any) => ({ id: po.id, tanggal_po: po.tanggal_po }))
+            : []
+        );
+      } catch (e) {
+        console.error('Error loading pre order tertaut:', e);
       }
 
       if (pembelianData.status && itemData.status) {
@@ -679,6 +698,29 @@ export default function PembelianRincianScreen() {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* Nomor PO tertaut - ketuk untuk membuka detail di menu Pre Order */}
+        {linkedPOs.length > 0 && (
+          <View style={styles.formGroup}>
+            <Text style={styles.formLabel}>Nomor PO</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {linkedPOs.map(po => (
+                <TouchableOpacity
+                  key={po.id}
+                  disabled={!canOpenPreOrder}
+                  onPress={() => openPreOrder(po.id)}
+                  activeOpacity={0.6}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#E3F2FD', borderRadius: 16, paddingHorizontal: 10, paddingVertical: 6 }}
+                >
+                  <Text style={{ color: '#1565C0', fontWeight: '600', fontSize: 13, textDecorationLine: canOpenPreOrder ? 'underline' : 'none' }}>
+                    PO #{po.id}{po.tanggal_po ? ` - ${String(po.tanggal_po).slice(0, 10).split('-').reverse().join('/')}` : ''}
+                  </Text>
+                  {canOpenPreOrder && <Ionicons name="open-outline" size={14} color="#1565C0" />}
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
 
         {/* Ekspedisi - boleh lebih dari satu, terkunci bila tertaut Pre Order */}
         <View style={styles.formGroup}>
