@@ -12,6 +12,12 @@ import { useRequestGuard } from '../../../hooks/useRequestGuard';
 export default function DiskonScreen({ navigation, route }: any) {
   const layout = useWindowDimensions();
   const analisisGuard = useRequestGuard();
+  const itemCampaignGuard = useRequestGuard();
+
+  // Dibuka dari detail pesanan untuk satu barang: cari kampanye Shopee yang memuat barang itu
+  const [findingCampaign, setFindingCampaign] = useState(false);
+  const [campaignPicker, setCampaignPicker] = useState<{ promos: any[]; itemName?: string } | null>(null);
+  useEffect(() => () => itemCampaignGuard.invalidate(), []);
 
   const [index, setIndex] = useState(0);
   const [routes] = useState([
@@ -225,12 +231,15 @@ export default function DiskonScreen({ navigation, route }: any) {
   }, [analisisActiveShopId, index]);
 
   // Dibuka dari detail pesanan ("Atur Diskon"): tampilkan promo Live Shopee milik toko pesanan tsb.
+  // Bila item_ids ikut dikirim (ID produk/varian marketplace barang yang diketuk), langsung buka rincian kampanye yang memuat barang itu.
   const targetShopId = route?.params?.id_ecommerce;
   const targetTs = route?.params?.ts;
+  const targetItemIds = route?.params?.item_ids;
+  const targetItemName = route?.params?.item_name;
   useEffect(() => {
     if (!targetShopId || shops.length === 0) return;
     const shop = shops.find((s: any) => Number(s.id ?? s.ID) === Number(targetShopId));
-    navigation.setParams({ id_ecommerce: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
+    navigation.setParams({ id_ecommerce: undefined, item_ids: undefined, item_name: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
     if (!shop) return;
     analisisGuard.invalidate();
     setAnalisisItems([]);
@@ -238,6 +247,7 @@ export default function DiskonScreen({ navigation, route }: any) {
     setIndex(0);
     setFilterShopName(shop.name);
     setAnalisisActiveShopId(Number(shop.id ?? shop.ID));
+    if (targetItemIds) openCampaignForItem(Number(shop.id ?? shop.ID), String(targetItemIds), targetItemName ? String(targetItemName) : undefined);
   }, [targetShopId, targetTs, shops]);
 
   const handleDeletePromo = (id: number) => {
@@ -326,6 +336,34 @@ export default function DiskonScreen({ navigation, route }: any) {
     } finally {
       setLoadingShopeeDetail(false);
     }
+  };
+
+  // Cari kampanye Live Shopee (berjalan/akan datang) di satu toko yang memuat produk/varian tertentu, lalu buka rinciannya.
+  // 1 kampanye = langsung dibuka; beberapa = pilihan; tidak ada = tetap di daftar toko dengan pemberitahuan.
+  const openCampaignForItem = async (idEcommerce: number, itemIds: string, itemName?: string) => {
+    const requestId = itemCampaignGuard.begin(); // pindah toko / permintaan baru: hasil lama diabaikan
+    setFindingCampaign(true);
+    try {
+      const res = await ApiService.get(`/get/live_promo_shopee?status=ongoing,upcoming&id_ecommerce=${idEcommerce}&item_id=${encodeURIComponent(itemIds)}`);
+      if (!itemCampaignGuard.isCurrent(requestId)) return;
+      const promos: any[] = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : [];
+      if (promos.length === 1) {
+        openShopeeDetail(promos[0]);
+      } else if (promos.length > 1) {
+        setCampaignPicker({ promos, itemName });
+      } else {
+        Alert.alert('Kampanye tidak ditemukan', `${itemName || 'Barang ini'} belum ada di kampanye diskon yang sedang berjalan atau akan datang di toko ini. Menampilkan semua promo toko.`);
+      }
+    } catch (e: any) {
+      if (itemCampaignGuard.isCurrent(requestId)) Alert.alert('Gagal mencari kampanye', e?.message || String(e));
+    } finally {
+      if (itemCampaignGuard.isCurrent(requestId)) setFindingCampaign(false);
+    }
+  };
+
+  const pickCampaign = (promo: any) => {
+    setCampaignPicker(null);
+    setTimeout(() => openShopeeDetail(promo), 350); // tunggu modal pilihan tertutup (iOS tidak bisa menampilkan dua modal bersamaan)
   };
 
   const performToggle = async (item: any, action: string) => {
@@ -1304,6 +1342,40 @@ export default function DiskonScreen({ navigation, route }: any) {
       )}
 
       {/* Modal Detail Live Shopee */}
+      {/* Mencari kampanye yang memuat barang dari detail pesanan (bukan Modal agar tidak bentrok dengan modal rincian di iOS) */}
+      {findingCampaign && (
+        <View style={styles.findingOverlay} pointerEvents="auto">
+          <View style={styles.findingBox}>
+            <ActivityIndicator size="large" color="#f59e0b" />
+            <Text style={styles.findingText}>Mencari kampanye yang memuat barang ini...</Text>
+          </View>
+        </View>
+      )}
+
+      {/* Beberapa kampanye memuat barang yang sama: pilih salah satu untuk dibuka rinciannya */}
+      <Modal visible={!!campaignPicker} transparent animationType="fade" onRequestClose={() => setCampaignPicker(null)} statusBarTranslucent>
+        <TouchableOpacity style={styles.pickerOverlay} activeOpacity={1} onPress={() => setCampaignPicker(null)}>
+          <TouchableOpacity activeOpacity={1} style={styles.pickerSheet} onPress={() => {}}>
+            <Text style={styles.pickerTitle}>Pilih Kampanye</Text>
+            <Text style={styles.pickerSub} numberOfLines={2}>{campaignPicker?.itemName || 'Barang ini'} ada di {campaignPicker?.promos.length || 0} kampanye</Text>
+            <ScrollView style={{ maxHeight: 360 }}>
+              {(campaignPicker?.promos || []).map((p: any) => (
+                <TouchableOpacity key={livePromoKey(p)} style={styles.pickerItem} onPress={() => pickCampaign(p)}>
+                  <Text style={styles.cardTitle}>{p.discount_name}</Text>
+                  <Text style={styles.cardDetail}>{moment(p.start_time * 1000).format('DD MMM YYYY')} sd {moment(p.end_time * 1000).format('DD MMM YYYY')}</Text>
+                  <View style={[styles.statusBadge, { alignSelf: 'flex-start', marginTop: 4 }, p.status_api === 'ongoing' ? styles.statusActive : styles.statusUpcoming]}>
+                    <Text style={styles.statusText}>{String(p.status_api || '').toUpperCase()}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.pickerCancel} onPress={() => setCampaignPicker(null)}>
+              <Text style={styles.pickerCancelText}>Tutup</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       <Modal visible={detailModalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setDetailModalVisible(false)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: '#f8fafc' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, backgroundColor: 'white', borderBottomWidth: 1, borderBottomColor: '#e2e8f0' }}>
@@ -1633,6 +1705,16 @@ const styles = StyleSheet.create({
   actionBtn: { flexDirection: 'row', alignItems: 'center', marginLeft: 16 },
   actionText: { marginLeft: 4, fontSize: 14, fontWeight: '600' },
   emptyText: { textAlign: 'center', marginTop: 40, color: '#9ca3af' },
+  findingOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.75)', alignItems: 'center', justifyContent: 'center', zIndex: 50 },
+  findingBox: { backgroundColor: '#fff', borderRadius: 12, paddingVertical: 20, paddingHorizontal: 24, alignItems: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  findingText: { marginTop: 10, fontSize: 13, color: '#4b5563' },
+  pickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  pickerSheet: { width: '100%', maxWidth: 520, backgroundColor: '#fff', borderRadius: 14, padding: 16 },
+  pickerTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  pickerSub: { fontSize: 13, color: '#6b7280', marginTop: 2, marginBottom: 10 },
+  pickerItem: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 8 },
+  pickerCancel: { marginTop: 4, paddingVertical: 10, alignItems: 'center' },
+  pickerCancelText: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
   fab: {
     position: 'absolute',
     bottom: 20,

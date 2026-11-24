@@ -246,14 +246,23 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   };
 
   // Pilihan di bawah item: Atur Diskon / Atur Flash Sale (keduanya khusus Shopee, langsung ke toko pesanan ini) / Kelola Online / Kartu Stok / Pre Order / Laporan Barang.
-  const [onlineMenuItem, setOnlineMenuItem] = useState<{ sku?: string; name?: string } | null>(null);
+  const [onlineMenuItem, setOnlineMenuItem] = useState<{ sku?: string; name?: string; id_online?: string; id_parent?: string } | null>(null);
   const isShopeeOrder = String(detail?.platform || route.params?.platform || '').toUpperCase() === 'SHOPEE';
   const isAdminUser = ctxRole === 'admin' || ADMIN_EMAILS.includes(String((authUser as any)?.email || ''));
   const canOpenDiskon = isAdminUser || !!(ctxAccess as any)?.ecommerce?.diskon;
   const canOpenFlashSale = isAdminUser || ((ctxAccess as any)?.ecommerce?.flash_sale ?? true) !== false;
   const openDiskonToko = () => {
+    // Kirim ID produk/varian marketplace item ini agar layar Diskon langsung membuka rincian kampanye yang memuatnya
+    // (tanpa ID, atau kampanye tidak ditemukan: hanya menampilkan promo toko pesanan ini seperti sebelumnya).
+    const item = onlineMenuItem;
+    const itemIds = [item?.id_parent, item?.id_online].map(v => String(v ?? '').trim()).filter(Boolean);
     setOnlineMenuItem(null);
-    (navigation as any).navigate('DiskonScreen', { id_ecommerce: detail?.id_ecommerce, ts: Date.now() });
+    (navigation as any).navigate('DiskonScreen', {
+      id_ecommerce: detail?.id_ecommerce,
+      item_ids: itemIds.length ? itemIds.join(',') : undefined,
+      item_name: item?.name,
+      ts: Date.now(),
+    });
   };
   const openFlashSaleToko = () => {
     setOnlineMenuItem(null);
@@ -2058,7 +2067,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 <Ionicons name="pricetag-outline" size={20} color="#d97706" />
                 <View style={styles.onlineMenuOptionBody}>
                   <Text style={styles.onlineMenuOptionTitle}>Atur Diskon</Text>
-                  <Text style={styles.onlineMenuOptionSub}>Buka menu Diskon untuk toko pesanan ini</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Buka rincian kampanye diskon yang memuat barang ini</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
               </TouchableOpacity>
