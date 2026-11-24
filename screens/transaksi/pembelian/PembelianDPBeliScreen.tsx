@@ -67,11 +67,12 @@ export default function PembelianDPBeliScreen() {
   const dpLinkGuard = useRequestGuard();
 
   // Dibuka dari layar lain (mis. daftar DP di Tambah Pembelian): muat DP yang dituju. Parameter dipakai sekali lalu dibersihkan.
+  // Pembersihan parameter HARUS setelah permintaan selesai: mengubah parameter menjalankan cleanup efek (invalidate),
+  // sehingga bila dibersihkan lebih dulu hasil permintaan yang sedang berjalan dibuang dan form tetap kosong.
   const linkId = route.params?.id;
   const linkTs = route.params?.ts;
   useEffect(() => {
     if (!linkId) return;
-    (navigation as any).setParams({ id: undefined, ts: undefined });
     const requestId = dpLinkGuard.begin();
     (async () => {
       try {
@@ -97,6 +98,8 @@ export default function PembelianDPBeliScreen() {
         setUploaderKey((k) => k + 1);
       } catch (e: any) {
         if (dpLinkGuard.isCurrent(requestId)) Alert.alert('Gagal memuat DP', e?.message || 'Tidak bisa memuat DP Beli yang dituju.');
+      } finally {
+        if (dpLinkGuard.isCurrent(requestId)) (navigation as any).setParams({ id: undefined, ts: undefined });
       }
     })();
     return () => dpLinkGuard.invalidate();
