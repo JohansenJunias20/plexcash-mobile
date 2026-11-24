@@ -265,8 +265,14 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     });
   };
   const openFlashSaleToko = () => {
+    // Sama seperti Atur Diskon: kirim ID produk/varian marketplace agar langsung membuka sesi Flash Sale yang memuat barang ini
+    const item = onlineMenuItem;
+    const itemIds = [item?.id_parent, item?.id_online].map(v => String(v ?? '').trim()).filter(Boolean);
     setOnlineMenuItem(null);
-    (navigation as any).navigate('FlashSale', { screen: 'FlashSaleMain', params: { id_ecommerce: detail?.id_ecommerce, ts: Date.now() } });
+    (navigation as any).navigate('FlashSale', {
+      screen: 'FlashSaleMain',
+      params: { id_ecommerce: detail?.id_ecommerce, item_ids: itemIds.length ? itemIds.join(',') : undefined, item_name: item?.name, ts: Date.now() },
+    });
   };
 
   // Kartu Stok & Pre Order barang: modal yang sama dengan menu barang di Laporan (endpoint yang sudah ada); butuh id Master Barang (dicari lewat SKU).
@@ -2077,7 +2083,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                 <Ionicons name="flash-outline" size={20} color="#d97706" />
                 <View style={styles.onlineMenuOptionBody}>
                   <Text style={styles.onlineMenuOptionTitle}>Atur Flash Sale</Text>
-                  <Text style={styles.onlineMenuOptionSub}>Buka menu Flash Sale untuk toko pesanan ini</Text>
+                  <Text style={styles.onlineMenuOptionSub}>Buka sesi Flash Sale yang memuat barang ini</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color="#9CA3AF" />
               </TouchableOpacity>

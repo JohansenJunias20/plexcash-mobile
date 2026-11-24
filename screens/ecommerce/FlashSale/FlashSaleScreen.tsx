@@ -8,6 +8,7 @@ import {
   Modal,
   FlatList,
   Alert,
+  ScrollView,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +21,7 @@ import {
   IFlashSaleShop,
   ISellerEligibilityResponse,
   IFlashSaleSession,
+  formatDateTime,
 } from '../../../services/ecommerce/flashSaleService';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import EligibilityBanner from './components/EligibilityBanner';
@@ -45,6 +47,12 @@ export default function FlashSaleScreen() {
 
   // Trigger Sync state
   const [triggeringSync, setTriggeringSync] = useState(false);
+
+  // Dibuka dari detail pesanan untuk satu barang: cari sesi Flash Sale (berjalan/akan datang) yang memuat barang itu
+  const itemSessionGuard = useRequestGuard();
+  const [findingSession, setFindingSession] = useState(false);
+  const [sessionPicker, setSessionPicker] = useState<{ sessions: IFlashSaleSession[]; itemName?: string } | null>(null);
+  useEffect(() => () => itemSessionGuard.invalidate(), []);
 
   // Detail Modal state
   const [detailModalVisible, setDetailModalVisible] = useState(false);
@@ -82,17 +90,61 @@ export default function FlashSaleScreen() {
   };
 
   // Dibuka dari detail pesanan ("Atur Flash Sale"): langsung pilih toko pesanan tsb.
+  // Bila item_ids ikut dikirim (ID produk/varian marketplace barang yang diketuk), langsung buka sesi Flash Sale yang memuat barang itu.
   const targetShopId = route.params?.id_ecommerce;
   const targetTs = route.params?.ts;
+  const targetItemIds = route.params?.item_ids;
+  const targetItemName = route.params?.item_name;
   useEffect(() => {
     if (!targetShopId || shops.length === 0) return;
     const shop = shops.find(s => Number(s.id) === Number(targetShopId));
-    navigation.setParams({ id_ecommerce: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
+    navigation.setParams({ id_ecommerce: undefined, item_ids: undefined, item_name: undefined, ts: undefined }); // pakai sekali, agar pilihan manual user tidak ditimpa lagi
     if (!shop) return;
     setSelectedShop(shop);
     setShowShopPicker(false);
     checkEligibility(shop.id);
+    if (targetItemIds) openSessionForItem(shop.id, String(targetItemIds), targetItemName ? String(targetItemName) : undefined);
   }, [targetShopId, targetTs, shops]);
+
+  // Cari sesi Flash Sale Shopee (berjalan + akan datang) di satu toko yang memuat produk/varian tertentu, lalu buka rinciannya.
+  // 1 sesi = langsung dibuka; beberapa = pilihan; tidak ada = tetap di daftar toko dengan pemberitahuan.
+  const openSessionForItem = async (idEcommerce: number, itemIds: string, itemName?: string) => {
+    const requestId = itemSessionGuard.begin(); // pindah toko / permintaan baru: hasil lama diabaikan
+    setFindingSession(true);
+    try {
+      const wanted = new Set(itemIds.split(',').map(s => s.trim()).filter(Boolean));
+      const sessions: IFlashSaleSession[] = [];
+      for (const type of ['active', 'draft'] as const) {
+        const list = await FlashSaleService.getFlashSaleList(idEcommerce, type, 0, 30);
+        if (!itemSessionGuard.isCurrent(requestId)) return;
+        sessions.push(...list.data);
+      }
+      const matched: IFlashSaleSession[] = [];
+      for (const session of sessions) {
+        const res = await FlashSaleService.getSessionItems(session.flash_sale_id, idEcommerce);
+        if (!itemSessionGuard.isCurrent(requestId)) return;
+        if ((res.data || []).some(it => wanted.has(String(it.item_id)) || (it.model_id !== undefined && wanted.has(String(it.model_id))))) matched.push(session);
+      }
+      if (matched.length === 1) {
+        setTabIndex(matched[0].status === 'draft' ? 3 : 2);
+        handleOpenDetailModal(matched[0]);
+      } else if (matched.length > 1) {
+        setSessionPicker({ sessions: matched, itemName });
+      } else {
+        Alert.alert('Sesi tidak ditemukan', `${itemName || 'Barang ini'} belum ada di sesi Flash Sale yang sedang berjalan atau akan datang di toko ini.`);
+      }
+    } catch (e: any) {
+      if (itemSessionGuard.isCurrent(requestId)) Alert.alert('Gagal mencari sesi Flash Sale', e?.message || String(e));
+    } finally {
+      if (itemSessionGuard.isCurrent(requestId)) setFindingSession(false);
+    }
+  };
+
+  const pickSession = (session: IFlashSaleSession) => {
+    setSessionPicker(null);
+    setTabIndex(session.status === 'draft' ? 3 : 2);
+    setTimeout(() => handleOpenDetailModal(session), 350); // tunggu modal pilihan tertutup (iOS tidak bisa menampilkan dua modal bersamaan)
+  };
 
   const checkEligibility = async (shopId: number) => {
     const requestId = eligibilityGuard.begin(); // hasil toko sebelumnya yang telat datang diabaikan
@@ -405,6 +457,37 @@ export default function FlashSaleScreen() {
         </View>
       </Modal>
 
+      {/* Mencari sesi yang memuat barang dari detail pesanan (bukan Modal agar tidak bentrok dengan modal rincian di iOS) */}
+      {findingSession && (
+        <View style={styles.findingOverlay} pointerEvents="auto">
+          <View style={styles.findingBox}>
+            <ActivityIndicator size="large" color="#EE4D2D" />
+            <Text style={styles.findingText}>Mencari sesi Flash Sale yang memuat barang ini...</Text>
+          </View>
+        </View>
+      )}
+
+      {/* Beberapa sesi memuat barang yang sama: pilih salah satu untuk dibuka rinciannya */}
+      <Modal visible={!!sessionPicker} transparent animationType="fade" onRequestClose={() => setSessionPicker(null)} statusBarTranslucent>
+        <TouchableOpacity style={styles.pickerOverlay} activeOpacity={1} onPress={() => setSessionPicker(null)}>
+          <TouchableOpacity activeOpacity={1} style={styles.pickerSheet} onPress={() => {}}>
+            <Text style={styles.pickerTitle}>Pilih Sesi Flash Sale</Text>
+            <Text style={styles.pickerSub} numberOfLines={2}>{sessionPicker?.itemName || 'Barang ini'} ada di {sessionPicker?.sessions.length || 0} sesi</Text>
+            <ScrollView style={{ maxHeight: 360 }}>
+              {(sessionPicker?.sessions || []).map(s => (
+                <TouchableOpacity key={String(s.flash_sale_id)} style={styles.pickerItem} onPress={() => pickSession(s)}>
+                  <Text style={styles.pickerItemTitle}>{formatDateTime(s.start_time)} ~ {formatDateTime(s.end_time)}</Text>
+                  <Text style={styles.pickerItemSub}>{s.status === 'draft' ? 'Akan datang' : 'Berjalan'}{s.item_count !== undefined ? ` · ${s.item_count} Produk / Varian` : ''}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={styles.pickerCancel} onPress={() => setSessionPicker(null)}>
+              <Text style={styles.pickerCancelText}>Tutup</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Detail / Edit Modal */}
       <FlashSaleDetailModal
         visible={detailModalVisible}
@@ -420,6 +503,18 @@ export default function FlashSaleScreen() {
 }
 
 const styles = StyleSheet.create({
+  findingOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.75)', alignItems: 'center', justifyContent: 'center', zIndex: 50 },
+  findingBox: { backgroundColor: '#fff', borderRadius: 12, paddingVertical: 20, paddingHorizontal: 24, alignItems: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 8, shadowOffset: { width: 0, height: 2 } },
+  findingText: { marginTop: 10, fontSize: 13, color: '#4b5563' },
+  pickerOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  pickerSheet: { width: '100%', maxWidth: 520, backgroundColor: '#fff', borderRadius: 14, padding: 16 },
+  pickerTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  pickerSub: { fontSize: 13, color: '#6b7280', marginTop: 2, marginBottom: 10 },
+  pickerItem: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, padding: 12, marginBottom: 8 },
+  pickerItemTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  pickerItemSub: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  pickerCancel: { marginTop: 4, paddingVertical: 10, alignItems: 'center' },
+  pickerCancelText: { fontSize: 14, fontWeight: '600', color: '#6b7280' },
   container: {
     flex: 1,
     backgroundColor: '#F3F4F6',
