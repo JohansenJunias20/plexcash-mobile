@@ -390,7 +390,14 @@ export default function WidgetDetailScreen() {
   const [topMenuItem, setTopMenuItem] = useState<TopJualItem | null>(null);
   // Top Penjualan Barang: urutan daftar (bawaan jumlah terjual terbanyak, sama dengan urutan dari server)
   const [topSort, setTopSort] = useState<'qty_desc' | 'qty_asc' | 'nama' | 'stok'>('qty_desc');
+  // Pesanan Belum Dicetak: urutan menurut tanggal order (bawaan terbaru; server mengirim terlama dulu, diurutkan ulang di sini)
+  const isBelumCetak = widgetId === 'pesanan_belum_dicetak';
+  const [urutBelumCetak, setUrutBelumCetak] = useState<'terbaru' | 'terlama'>('terbaru');
   const rowsTampil = useMemo(() => {
+    if (isBelumCetak) {
+      const arah = urutBelumCetak === 'terbaru' ? -1 : 1;
+      return [...rows].sort((a, b) => arah * String(a.tanggal_order || '').localeCompare(String(b.tanggal_order || '')) || String(a.id_online || '').localeCompare(String(b.id_online || '')));
+    }
     if (isBatal && pembatal !== 'semua') return rows.filter((r) => r.pembatal === pembatal);
     if (isCetak) return jenis === 'semua' ? rows.filter((r) => !r.hanya_cocok) : rows.filter((r) => jenisCetakOf(r) === jenis);
     if (kind === 'top_jual') {
@@ -403,7 +410,7 @@ export default function WidgetDetailScreen() {
       });
     }
     return rows;
-  }, [rows, isBatal, pembatal, isCetak, jenis, kind, topSort]);
+  }, [rows, isBatal, pembatal, isCetak, jenis, kind, topSort, isBelumCetak, urutBelumCetak]);
 
   // Resi Dicetak: pesanan yang dicentang (kunci = id_online)
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -760,6 +767,16 @@ export default function WidgetDetailScreen() {
           {PEMBATAL_OPSI.filter((o) => o.v !== 'tidak_diketahui' || (jumlahPembatal[o.v] || 0) > 0).map((o) => (
             <TouchableOpacity key={o.v} onPress={() => setPembatal(o.v)} style={[styles.hariChip, pembatal === o.v && styles.hariChipOn]}>
               <Text style={[styles.hariText, pembatal === o.v && styles.hariTextOn]}>{o.l} ({(jumlahPembatal[o.v] || 0).toLocaleString('id-ID')})</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      )}
+
+      {isBelumCetak && (
+        <View style={styles.hariRow}>
+          {([['terbaru', 'Terbaru'], ['terlama', 'Terlama']] as const).map(([key, label]) => (
+            <TouchableOpacity key={key} onPress={() => setUrutBelumCetak(key)} style={[styles.hariChip, urutBelumCetak === key && styles.hariChipOn]}>
+              <Text style={[styles.hariText, urutBelumCetak === key && styles.hariTextOn]}>{label}</Text>
             </TouchableOpacity>
           ))}
         </View>
