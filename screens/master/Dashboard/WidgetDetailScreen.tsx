@@ -230,6 +230,30 @@ function PoCard({ row, onPress }: { row: any; onPress: () => void }) {
   );
 }
 
+// Status booking Kilat menurut Shopee (booking_status)
+const KILAT_STATUS: Record<string, string> = { READY_TO_SHIP: 'Menunggu match', PROCESSED: 'Diproses', SHIPPED: 'Dikirim' };
+
+/** Kartu booking widget Kilat Belum Match (barang menunggu di gudang Shopee). */
+function KilatCard({ row }: { row: any }) {
+  const items: { sku: string; nama: string; qty: number }[] = Array.isArray(row.items) ? row.items : [];
+  return (
+    <View style={styles.returCard}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.booking_sn}</Text>
+        <Text style={[styles.marginBadge, { color: '#0E7490', backgroundColor: '#0E749018' }]}>{Number(row.umur_hari).toLocaleString('id-ID')} hari</Text>
+      </View>
+      <Text style={styles.returLine}>{row.shop_name || '-'} · booking {moment(String(row.tanggal).replace(' ', 'T')).format('DD MMM YYYY HH:mm')}</Text>
+      {items.length > 0
+        ? items.map((it, i) => <Text key={i} style={styles.returLine}>{it.nama} ({it.sku}) × {Number(it.qty || 1).toLocaleString('id-ID')}</Text>)
+        : <Text style={styles.returLine}>Barang tidak tercatat</Text>}
+      <Text style={styles.returLine}>Nilai {rupiah(row.total)}</Text>
+      <Text style={[styles.returLine, { fontWeight: '700', color: row.dicek ? '#0E7490' : '#B45309' }]}>
+        {row.dicek ? `Status Shopee: ${KILAT_STATUS[row.status_shopee] || row.status_shopee}` : 'Status Shopee belum bisa dicek'}
+      </Text>
+    </View>
+  );
+}
+
 /** Kartu per toko widget Saldo Belum Ditarik. */
 function SaldoCard({ row }: { row: any }) {
   const note = row.catatan || (row.tanpa_penjualan > 0 ? `${row.tanpa_penjualan} transaksi (${rupiah(row.nominal_tanpa_penjualan)}) belum punya penjualan, tidak ikut angka` : '');
@@ -683,6 +707,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'saldo') return <SaldoCard row={item} />;
     if (kind === 'dp') return <DpCard row={item} onPress={() => openDp(item)} />;
     if (kind === 'po') return <PoCard row={item} onPress={() => openPo(item)} />;
+    if (kind === 'kilat') return <KilatCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
@@ -817,6 +842,12 @@ export default function WidgetDetailScreen() {
             <View style={[styles.strip, { backgroundColor: '#7C3AED14', borderColor: '#7C3AED55' }]}>
               <Text style={[styles.stripText, { color: '#7C3AED' }]}>
                 {rows.length.toLocaleString('id-ID')} Pre Order · nilai {rupiah(rows.reduce((a, r) => a + Number(r.total || 0), 0))}
+              </Text>
+            </View>
+          ) : kind === 'kilat' && rows.length > 0 ? (
+            <View style={[styles.strip, { backgroundColor: '#0E749014', borderColor: '#0E749055' }]}>
+              <Text style={[styles.stripText, { color: '#0E7490' }]}>
+                {rows.length.toLocaleString('id-ID')} booking · nilai {rupiah(rows.reduce((a, r) => a + Number(r.total || 0), 0))}
               </Text>
             </View>
           ) : kind === 'saldo' && rows.length > 0 ? (

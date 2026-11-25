@@ -15,7 +15,7 @@ export interface CatalogItem {
   description: string;
   group: 'bawaan' | 'monitoring';
   platforms: ('web' | 'mobile')[];
-  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
+  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
   settings?: WidgetSetting[];
 }
 
@@ -34,7 +34,7 @@ export interface BucketData {
 
 export interface WidgetData {
   widget: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
   total: number;
   preview?: { key: string; label: string; items: { title: string; value: string }[] }[] | null;
   buckets: BucketData[];
@@ -53,7 +53,7 @@ export interface WidgetData {
 export interface WidgetDetail {
   widget: string;
   title: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
   bucket: string;
   total: number;
   truncated: boolean;
