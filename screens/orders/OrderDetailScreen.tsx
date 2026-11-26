@@ -225,12 +225,16 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     }
     if (openingSku) return;
     setOpeningSku(sku);
+    const startedAt = Date.now();
     try {
       const res = await ApiService.get(
         `/get/masterbarang/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`
       );
       const found = res?.status && Array.isArray(res.data) ? res.data[0] : null;
       if (found?.id) {
+        // iOS: navigasi saat menu pilihan (Modal) masih beranimasi menutup bisa hilang tanpa pesan
+        // (tombol terasa tidak bereaksi). Tunggu animasi selesai dulu, sama seperti Kartu Stok/Pre Order.
+        await new Promise<void>(resolve => setTimeout(resolve, Math.max(0, 400 - (Date.now() - startedAt))));
         navigation.navigate('NewOnline', { id: Number(found.id) });
       } else {
         Alert.alert(
@@ -327,6 +331,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           Alert.alert('Barang Tidak Ditemukan', `SKU ${sku} tidak ada di Master Barang maupun Bundling.`);
           return;
         }
+        // iOS: tunggu animasi tutup menu pilihan selesai sebelum pindah layar (lihat openProductOnline).
+        await new Promise<void>(resolve => setTimeout(resolve, Math.max(0, 400 - (Date.now() - startedAt))));
+        if (!itemLookupGuard.isCurrent(requestId)) return;
         (navigation as any).navigate('LaporanBarang', { barang, ts: Date.now() });
         return;
       }
