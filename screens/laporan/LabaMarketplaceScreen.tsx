@@ -81,6 +81,8 @@ interface ITokoBelumCair {
   estimasi_dana_tanpa_hpp?: number;
   jumlah_dikecualikan?: number;
   estimasi_dana_dikecualikan?: number;
+  jumlah_tanpa_tanggal?: number;
+  estimasi_dana_tanpa_tanggal?: number;
   pesanan: IPesananBelumCair[];
 }
 
@@ -122,6 +124,8 @@ export default function LabaMarketplaceScreen() {
   const [loadingIklan, setLoadingIklan] = useState(false);
   const [iklan, setIklan] = useState<IIklanToko[]>([]);
   const [filterToko, setFilterToko] = useState<number | null>(null);
+  // "periode" = pesanan yang dibuat pada rentang tanggal laporan; "semua" = semua yang sedang pending.
+  const [modeBelum, setModeBelum] = useState<'periode' | 'semua'>('periode');
   const [limit, setLimit] = useState(PAGE);
 
   // Penjaga respons usang terpisah untuk tiap permintaan.
@@ -192,7 +196,12 @@ export default function LabaMarketplaceScreen() {
     const id = belumGuard.begin();
     setLoadingBelum(true);
     try {
-      const res: any = await ApiService.get(`/get/laporan/labamarketplace/belumcair${refresh ? '?refresh=1' : ''}`);
+      const q: string[] = [];
+      if (refresh) q.push('refresh=1');
+      if (modeBelum === 'periode') {
+        q.push(`start=${moment(dateStart).format('YYYY-MM-DD')}`, `end=${moment(dateEnd).format('YYYY-MM-DD')}`);
+      }
+      const res: any = await ApiService.get(`/get/laporan/labamarketplace/belumcair?${q.join('&')}`);
       if (!belumGuard.isCurrent(id)) return;
       setBelumCair(res?.status && Array.isArray(res.data) ? res.data : []);
     } catch (e) {
@@ -202,7 +211,7 @@ export default function LabaMarketplaceScreen() {
     } finally {
       if (belumGuard.isCurrent(id)) setLoadingBelum(false);
     }
-  }, [belumGuard]);
+  }, [belumGuard, modeBelum, dateStart, dateEnd]);
 
   useEffect(() => {
     fetchCairDanIklan();
@@ -250,6 +259,8 @@ export default function LabaMarketplaceScreen() {
       danaTanpaHpp: ok.reduce((a, t) => a + num(t.estimasi_dana_tanpa_hpp), 0),
       dikecualikan: ok.reduce((a, t) => a + num(t.jumlah_dikecualikan), 0),
       danaDikecualikan: ok.reduce((a, t) => a + num(t.estimasi_dana_dikecualikan), 0),
+      tanpaTanggal: ok.reduce((a, t) => a + num(t.jumlah_tanpa_tanggal), 0),
+      danaTanpaTanggal: ok.reduce((a, t) => a + num(t.estimasi_dana_tanpa_tanggal), 0),
       gagal: belumCair.filter(t => t.error),
       diambil: ok.reduce((a, t) => Math.max(a, num(t.diambil_pada)), 0),
     };
@@ -334,7 +345,7 @@ export default function LabaMarketplaceScreen() {
   const kartuBelum = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <View style={styles.cardHead}>
-        <Text style={styles.cardTitle}>Belum Cair (estimasi saat ini)</Text>
+        <Text style={styles.cardTitle}>{modeBelum === 'periode' ? `Belum Cair (pesanan ${moment(dateStart).format('DD MMM')} - ${moment(dateEnd).format('DD MMM YYYY')})` : 'Belum Cair (semua yang pending)'}</Text>
         <TouchableOpacity style={styles.refreshBtn} disabled={loadingBelum} onPress={() => fetchBelumCair(true)}>
           {loadingBelum ? <ActivityIndicator size="small" color="#f97316" /> : <Ionicons name="refresh" size={16} color="#374151" />}
           <Text style={styles.refreshText}>Muat ulang</Text>
@@ -353,8 +364,20 @@ export default function LabaMarketplaceScreen() {
           {belum.dikecualikan} pesanan (estimasi dana {rupiah(belum.danaDikecualikan)}) sudah batal/diretur atau sedang proses pengembalian, jadi tidak dihitung.
         </Text>
       )}
+      {modeBelum === 'periode' && belum.tanpaTanggal > 0 && (
+        <Text style={styles.warnText}>
+          {belum.tanpaTanggal} pesanan pending (estimasi dana {rupiah(belum.danaTanpaTanggal)}) tanggal pesanannya tidak diketahui, jadi tidak masuk periode ini.
+        </Text>
+      )}
+      <View style={styles.modeRow}>
+        {([['periode', 'Pesanan periode ini'], ['semua', 'Semua yang pending']] as const).map(([v, label]) => (
+          <TouchableOpacity key={v} style={[styles.chip, modeBelum === v && styles.chipActive]} onPress={() => setModeBelum(v)}>
+            <Text style={[styles.chipText, modeBelum === v && styles.chipTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
       <Text style={styles.mutedText}>
-        Semua pesanan yang sedang menunggu pencairan (tidak mengikuti filter tanggal). Hanya Shopee & TikTok.
+        {modeBelum === 'periode' ? 'Pesanan yang dibuat pada periode laporan dan dananya belum cair.' : 'Semua pesanan yang sedang menunggu pencairan, tidak mengikuti filter tanggal.'} Hanya Shopee & TikTok.
         {belum.diambil ? ` Diambil ${moment(belum.diambil).format('HH:mm')}.` : ''}
       </Text>
     </View>
@@ -625,6 +648,7 @@ const styles = StyleSheet.create({
   orderCard: { borderTopWidth: 1, borderTopColor: '#f0f1f3', paddingVertical: 8 },
   orderNo: { fontSize: 13, fontWeight: '700', color: '#111827' },
   orderDana: { fontSize: 13.5, fontWeight: '700', color: '#111827' },
+  modeRow: { flexDirection: 'row', gap: 8, marginTop: 8, flexWrap: 'wrap' },
   moreBtn: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#d1d5db' },
   moreText: { fontSize: 13, fontWeight: '600', color: '#374151' },
 });
