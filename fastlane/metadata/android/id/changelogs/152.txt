@@ -1,0 +1,1 @@
+﻿Widget dashboard baru Retur Online Pending (jumlah retur per status), Kilat Belum Match, ubah Min. Jumlah Pembelian Shopee dari layar Online, perbaikan tombol Kelola Online & Harga di Detail Pesanan, dan penyempurnaan lainnya.
