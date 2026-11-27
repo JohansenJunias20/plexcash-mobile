@@ -78,6 +78,8 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
         <Text style={styles.returId}>{row.id_online}</Text>
         {row.platform ? <Text style={styles.returPlat}>{row.platform}</Text> : null}
       </View>
+      {/* Grup status (widget Retur Online Pending); respons widget retur lain tidak punya field ini */}
+      {row.grup ? <Text style={[styles.returLine, { fontWeight: '700', color: '#0F766E' }]}>{row.grup}</Text> : null}
       <Text style={styles.returLine}>{row.shop_name || '-'}</Text>
       <Text style={styles.returLine}>No. Retur: {row.id_retur || '-'}</Text>
       <Text style={styles.returLine}>{row.solution}</Text>
@@ -679,8 +681,8 @@ export default function WidgetDetailScreen() {
   };
 
   const subtitle = useMemo(
-    () => `${isCetak ? `${bucket === 'all' ? 'Semua marketplace' : bucketLabel}${tanggal ? ` · dicetak ${tanggal}` : ''}` : bucket === 'all' ? 'Semua tanggal' : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
-    [bucket, bucketLabel, loading, total, isCetak, tanggal]
+    () => `${isCetak ? `${bucket === 'all' ? 'Semua marketplace' : bucketLabel}${tanggal ? ` · dicetak ${tanggal}` : ''}` : bucket === 'all' ? (widgetId === 'retur_pending' ? 'Semua status' : 'Semua tanggal') : bucketLabel} · ${loading ? 'memuat…' : `${total.toLocaleString('id-ID')} data`}`,
+    [bucket, bucketLabel, loading, total, isCetak, tanggal, widgetId]
   );
 
   // Ketuk DP: DP Beli membuka DP itu di menu DP Beli; DP Beli Valas membuka tab Pembayaran DP di Konversi Valas (sama dengan Tambah Pembelian)

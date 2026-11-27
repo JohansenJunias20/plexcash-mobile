@@ -32,6 +32,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   laba_tipis: { color: '#D97706', icon: 'cash-outline' }, // gabungan laba tipis + minus
   retur_sampai_seller: { color: '#0284C7', icon: 'return-down-back-outline' },
   retur_refund_menunggu: { color: '#7C3AED', icon: 'card-outline' },
+  retur_pending: { color: '#0F766E', icon: 'file-tray-stacked-outline' },
   cetak_berulang: { color: '#0D9488', icon: 'print-outline' },
   margin_barang: { color: '#0891B2', icon: 'pricetag-outline' },
   chat_belum_dibalas: { color: '#E11D48', icon: 'chatbubble-ellipses-outline' },
