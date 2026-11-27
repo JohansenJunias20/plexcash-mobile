@@ -44,6 +44,19 @@ const PROMO_COLORS: Record<string, { bg: string; fg: string }> = {
   normal: { bg: '#F3F4F6', fg: '#6B7280' },
 };
 
+/** Kalimat penjelas asal harga barang: harga normal, harga coret Diskon Toko, Flash Sale, atau promo Shopee lain. */
+const explainItemPrice = (promos: OrderItemPromo[]): string => {
+  if (promos.length === 0) return 'Pembeli membayar harga normal, tanpa harga coret atau promo.';
+  const flash = promos.find(p => p.kind === 'flash_sale');
+  if (flash) return `Harga mengikuti ${flash.label}, bukan harga coret Diskon Toko.`;
+  const lain = promos.find(p => p.kind !== 'diskon');
+  if (lain) {
+    const sumber = lain.kind === 'kampanye' || lain.kind === 'ghb' ? ' (diatur dari promo Shopee)' : '';
+    return `Harga mengikuti ${lain.label}${sumber}, bukan harga coret Diskon Toko.`;
+  }
+  return 'Harga mengikuti harga coret dari Diskon Toko.';
+};
+
 export type OrderDetail = {
   id: string;
   id_ecommerce: number;
@@ -1846,6 +1859,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                             </View>
                           </View>
                         )}
+                        {!!it.promo && (
+                          <Text style={styles.itemPromoExplain}>{explainItemPrice(promos)}</Text>
+                        )}
                       </>
                     );
                   })()}
@@ -2729,6 +2745,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
+  },
+  itemPromoExplain: {
+    fontSize: 12,
+    color: '#6B7280',
+    fontStyle: 'italic',
+    textAlign: 'right',
   },
   itemPromoText: {
     fontSize: 12,
