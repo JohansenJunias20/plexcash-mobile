@@ -26,6 +26,7 @@ import SearchBarangModal, { BarangItem } from '../../components/SearchBarangModa
 import NewOnlineModal from '../../components/NewOnlineModal';
 import PlatformPriceModal, { PlatformPriceTarget } from '../../components/online/PlatformPriceModal';
 import ItemVariantsModal, { ItemVariantsTarget, VariantPromos } from '../../components/online/ItemVariantsModal';
+import MinPurchaseModal, { MinPurchaseTarget } from '../../components/online/MinPurchaseModal';
 import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import * as ImagePicker from 'expo-image-picker';
@@ -72,6 +73,8 @@ interface PlatformItem {
   tiktok_status?: string;
   images?: string[];
   image_url?: string;
+  /** Shopee: Min. Jumlah Pembelian di level produk (null = belum terbaca). */
+  min_purchase?: number | null;
 }
 
 export default function NewOnlineScreen(): JSX.Element {
@@ -103,6 +106,8 @@ export default function NewOnlineScreen(): JSX.Element {
   const [syncPriceEnabled, setSyncPriceEnabled] = useState<boolean | null>(null);
   // Semua varian satu produk Shopee di satu toko + status Flash Sale/Diskon per varian (kunci: id_ecommerce:model_id)
   const [variantsTarget, setVariantsTarget] = useState<ItemVariantsTarget | null>(null);
+  // Ubah Min. Jumlah Pembelian produk Shopee (level produk). Disimpan langsung ke Shopee lewat modalnya sendiri.
+  const [minTarget, setMinTarget] = useState<MinPurchaseTarget | null>(null);
   const [promoBadges, setPromoBadges] = useState<Record<string, VariantPromos>>({});
   const { begin, isCurrent, invalidate } = useRequestGuard();
 
@@ -620,6 +625,11 @@ export default function NewOnlineScreen(): JSX.Element {
                           Terjual: <Text style={[styles.platformDetailBold, { color: '#ea580c' }]}>{Number(p.sold).toLocaleString('id-ID')}</Text>
                         </Text>
                       ) : null}
+                      {p.platform === 'SHOPEE' && !p.disconnected && p.id_ecommerce ? (
+                        <Text style={styles.platformDetailText}>
+                          Min. Pembelian: <Text style={styles.platformDetailBold}>{p.min_purchase ?? '-'}</Text>
+                        </Text>
+                      ) : null}
                     </View>
 
                     {(() => {
@@ -670,6 +680,27 @@ export default function NewOnlineScreen(): JSX.Element {
                         >
                           <Ionicons name="layers-outline" size={14} color="#d97706" />
                           <Text style={styles.editPriceBtnText}>Semua Varian</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {p.platform === 'SHOPEE' && !p.disconnected && p.id_ecommerce ? (
+                        <TouchableOpacity
+                          style={styles.editPriceBtn}
+                          onPress={() =>
+                            setMinTarget({
+                              id_ecommerce: p.id_ecommerce as number,
+                              item_id: String(p.isVariant ? p.id_parent : p.id),
+                              shop_name: p.shop_name,
+                              product_name: p.product_name,
+                              current: p.min_purchase ?? null,
+                              // Saran & peringatan stok hanya untuk produk tanpa varian (harga/stok per varian berbeda)
+                              harga: p.isVariant ? null : (p.original_price_marketplace ?? p.price_marketplace ?? null),
+                              stok: p.isVariant ? null : (p.stok_platform ?? null),
+                              isVariant: !!p.isVariant,
+                            })
+                          }
+                        >
+                          <Ionicons name="basket-outline" size={14} color="#d97706" />
+                          <Text style={styles.editPriceBtnText}>Min. Beli</Text>
                         </TouchableOpacity>
                       ) : null}
                     </View>
@@ -741,6 +772,24 @@ export default function NewOnlineScreen(): JSX.Element {
         onOpenFlashSale={() => {
           setVariantsTarget(null);
           navigation.navigate('FlashSale');
+        }}
+      />
+
+      <MinPurchaseModal
+        visible={!!minTarget}
+        target={minTarget}
+        onClose={() => setMinTarget(null)}
+        onSaved={(t, value) => {
+          // Perbarui semua kartu toko/produk yang sama (varian satu produk berbagi nilai yang sama)
+          setPlatforms((prev) =>
+            prev.map((q) =>
+              q.platform === 'SHOPEE' &&
+              q.id_ecommerce === t.id_ecommerce &&
+              String(q.isVariant ? q.id_parent : q.id) === t.item_id
+                ? { ...q, min_purchase: value }
+                : q
+            )
+          );
         }}
       />
 
