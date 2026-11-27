@@ -100,6 +100,8 @@ export default function EcommerceChatDetailScreen() {
 
   // Product list state (data fetching/pagination is handled inside ProductListPanel)
   const [showProductList, setShowProductList] = useState(false);
+  const [sendingProductId, setSendingProductId] = useState<string | null>(null);
+  const sendingProductRef = useRef(false);
 
   // Loading time estimation state
   const [loadingEstimate, setLoadingEstimate] = useState<LoadingEstimate | null>(null);
@@ -491,6 +493,8 @@ export default function EcommerceChatDetailScreen() {
 
   // Handle product press - send product message
   const handleProductPress = async (product: IProduct) => {
+    // Cegah kirim ganda: pengiriman + muat ulang pesan butuh beberapa detik, tap berikutnya diabaikan sampai selesai
+    if (sendingProductRef.current) return;
     console.log('📦 [ChatDetail] Product selected:', {
       id: product.id,
       product_id: product.product_id,
@@ -500,13 +504,21 @@ export default function EcommerceChatDetailScreen() {
     // Use product_id if available, otherwise use id
     const productId = product.product_id || product.id.toString();
 
-    // Send product message
-    await sendProduct(productId);
-
-    console.log('✅ [ChatDetail] Product message sent, panel will close');
+    sendingProductRef.current = true;
+    setSendingProductId(productId);
+    try {
+      await sendProduct(productId);
+      console.log('✅ [ChatDetail] Product message sent, panel will close');
+    } finally {
+      sendingProductRef.current = false;
+      setSendingProductId(null);
+    }
 
     // Close product panel
     setShowProductList(false);
+    setTimeout(() => {
+      flatListRef.current?.scrollToEnd({ animated: true });
+    }, 100);
   };
 
   // Render empty state
@@ -574,6 +586,7 @@ export default function EcommerceChatDetailScreen() {
           idEcommerce={idEcommerce}
           onClose={() => setShowProductList(false)}
           onProductPress={handleProductPress}
+          sendingProductId={sendingProductId}
         />
 
         {/* Chat Template Panel */}

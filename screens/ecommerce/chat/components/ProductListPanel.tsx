@@ -33,6 +33,8 @@ interface IProductListPanelProps {
   idEcommerce: number;
   onClose: () => void;
   onProductPress: (product: IProduct) => void;
+  /** Produk yang sedang dikirim; selama terisi semua kartu dinonaktifkan agar tidak terkirim berkali-kali. */
+  sendingProductId?: string | null;
 }
 
 const ProductListPanel: React.FC<IProductListPanelProps> = ({
@@ -40,6 +42,7 @@ const ProductListPanel: React.FC<IProductListPanelProps> = ({
   idEcommerce,
   onClose,
   onProductPress,
+  sendingProductId = null,
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -120,10 +123,13 @@ const ProductListPanel: React.FC<IProductListPanelProps> = ({
   if (!visible) return null;
 
   // Render product card
-  const renderProductCard = ({ item }: { item: IProduct }) => (
+  const renderProductCard = ({ item }: { item: IProduct }) => {
+    const isSendingThis = !!sendingProductId && sendingProductId === String(item.product_id || item.id);
+    return (
     <TouchableOpacity
-      style={styles.productCard}
+      style={[styles.productCard, !!sendingProductId && !isSendingThis && styles.productCardDisabled]}
       onPress={() => onProductPress(item)}
+      disabled={!!sendingProductId}
       activeOpacity={0.7}
     >
       {/* Product Image */}
@@ -173,10 +179,18 @@ const ProductListPanel: React.FC<IProductListPanelProps> = ({
 
       {/* Send Icon */}
       <View style={styles.sendIconContainer}>
-        <Ionicons name="send" size={20} color="#f59e0b" />
+        {isSendingThis ? (
+          <>
+            <ActivityIndicator size="small" color="#f59e0b" />
+            <Text style={styles.sendingText}>Mengirim…</Text>
+          </>
+        ) : (
+          <Ionicons name="send" size={20} color="#f59e0b" />
+        )}
       </View>
     </TouchableOpacity>
-  );
+    );
+  };
 
   return (
     <View style={styles.container}>
@@ -444,6 +458,15 @@ const styles = StyleSheet.create({
   },
   sendIconContainer: {
     padding: 8,
+    alignItems: 'center',
+  },
+  sendingText: {
+    fontSize: 10,
+    color: '#f59e0b',
+    marginTop: 2,
+  },
+  productCardDisabled: {
+    opacity: 0.5,
   },
 });
 
