@@ -25,6 +25,25 @@ const SHOW_IMAGES_KEY = '@order_detail_show_images';
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
+/** Promo yang membentuk harga barang di pesanan (dikirim backend untuk Shopee). */
+export type OrderItemPromo = {
+  kind: 'flash_sale' | 'diskon' | 'kampanye' | 'ghb' | 'paket' | 'kombo' | 'lain';
+  label: string;
+  tipe: string;
+  promotion_id: string | null;
+};
+
+const PROMO_COLORS: Record<string, { bg: string; fg: string }> = {
+  flash_sale: { bg: '#FEE2E2', fg: '#B91C1C' },
+  diskon: { bg: '#DCFCE7', fg: '#15803D' },
+  kampanye: { bg: '#EDE9FE', fg: '#6D28D9' },
+  ghb: { bg: '#DBEAFE', fg: '#1D4ED8' },
+  paket: { bg: '#FEF3C7', fg: '#B45309' },
+  kombo: { bg: '#FEF3C7', fg: '#B45309' },
+  lain: { bg: '#F3F4F6', fg: '#374151' },
+  normal: { bg: '#F3F4F6', fg: '#6B7280' },
+};
+
 export type OrderDetail = {
   id: string;
   id_ecommerce: number;
@@ -35,7 +54,7 @@ export type OrderDetail = {
   status?: string;
   total_price?: string | number;
   ekspedisi?: string;
-  items?: { sku: string; name: string; qty: number; price?: number; hpp?: number | null; id_online?: string; id_parent?: string; image_url?: string; variasi?: string }[];
+  items?: { sku: string; name: string; qty: number; price?: number; hpp?: number | null; id_online?: string; id_parent?: string; image_url?: string; variasi?: string; harga_normal?: number; promo?: OrderItemPromo[] }[];
   orderType?: string;
   booking_sn_ref?: string;
   booking_sn?: string;
@@ -604,6 +623,11 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             name: it.name,
             qty: it.qty,
             price: it.price_after_discount ?? it.price,
+            // Harga normal + promo yang dipakai (Shopee: Flash Sale / Diskon Toko / kampanye). Backend lama tidak mengirim promo.
+            harga_normal: it.harga_normal != null
+              ? Number(it.harga_normal)
+              : (it.price_after_discount != null && Number(it.price) > Number(it.price_after_discount) ? Number(it.price) : undefined),
+            promo: Array.isArray(it.promo) ? it.promo : undefined,
             id_online: it.id_online,
             id_parent: it.id_parent,
             image_url: it.image_url || it.image || '',
@@ -1782,6 +1806,49 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                       </Text>
                     </View>
                   )}
+                  {(() => {
+                    const unit = Number(it.price || 0);
+                    const normal = Number(it.harga_normal || 0);
+                    const promos = it.promo || [];
+                    const hasCoret = normal > unit && unit > 0;
+                    if (!hasCoret && !it.promo) return null;
+                    return (
+                      <>
+                        <View style={styles.itemDetailRow}>
+                          <Text style={styles.itemDetailLabel}>Harga satuan:</Text>
+                          <View style={styles.itemPriceUnitWrap}>
+                            {hasCoret && (
+                              <Text style={styles.itemPriceNormal}>Rp {normal.toLocaleString('id-ID')}</Text>
+                            )}
+                            <Text style={styles.itemDetailValue}>Rp {unit.toLocaleString('id-ID')}</Text>
+                            {hasCoret && (
+                              <Text style={styles.itemPriceCut}>-{Math.round((1 - unit / normal) * 100)}%</Text>
+                            )}
+                          </View>
+                        </View>
+                        {!!it.promo && (
+                          <View style={styles.itemDetailRow}>
+                            <Text style={styles.itemDetailLabel}>Harga dari:</Text>
+                            <View style={styles.itemPromoWrap}>
+                              {promos.length === 0 ? (
+                                <View style={[styles.itemPromoBadge, { backgroundColor: PROMO_COLORS.normal.bg }]}>
+                                  <Text style={[styles.itemPromoText, { color: PROMO_COLORS.normal.fg }]}>Harga Normal</Text>
+                                </View>
+                              ) : promos.map((p, pi) => {
+                                const c = PROMO_COLORS[p.kind] || PROMO_COLORS.lain;
+                                return (
+                                  <View key={`${p.tipe}_${p.promotion_id || pi}`} style={[styles.itemPromoBadge, { backgroundColor: c.bg }]}>
+                                    {p.kind === 'flash_sale' && <Ionicons name="flash" size={11} color={c.fg} />}
+                                    <Text style={[styles.itemPromoText, { color: c.fg }]}>{p.label}</Text>
+                                  </View>
+                                );
+                              })}
+                            </View>
+                          </View>
+                        )}
+                      </>
+                    );
+                  })()}
                   {showHpp && (() => {
                     const itemHpp = resolveItemHpp(it);
                     return (
@@ -2630,6 +2697,42 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#374151',
     fontWeight: '600',
+  },
+  itemPriceUnitWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  itemPriceNormal: {
+    fontSize: 12,
+    color: '#9CA3AF',
+    textDecorationLine: 'line-through',
+  },
+  itemPriceCut: {
+    fontSize: 11,
+    color: '#DC2626',
+    fontWeight: '700',
+  },
+  itemPromoWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: 4,
+    flexShrink: 1,
+    marginLeft: 8,
+  },
+  itemPromoBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  itemPromoText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   itemQtyBadge: {
     fontSize: 14,
