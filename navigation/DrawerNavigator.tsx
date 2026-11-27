@@ -109,6 +109,7 @@ import CreateFlashSaleScreen from '../screens/ecommerce/FlashSale/CreateFlashSal
 // LAPORAN Section
 import NeracaScreen from '../screens/laporan/NeracaScreen';
 import LabaRugiScreen from '../screens/laporan/LabaRugiScreen';
+import LabaMarketplaceScreen from '../screens/laporan/LabaMarketplaceScreen';
 import LaporanBarangScreen from '../screens/laporan/LaporanBarangScreen';
 import IklanScreen from '../screens/laporan/IklanScreen';
 import PerangkatListScreen from '../screens/perangkat/PerangkatListScreen';
@@ -546,6 +547,7 @@ const DrawerNavigatorContent = () => {
       {/* LAPORAN Section - Using Stack Navigator for Perangkat */}
       <Drawer.Screen name="Neraca" component={NeracaScreen} />
       <Drawer.Screen name="LabaRugi" component={LabaRugiScreen} />
+      <Drawer.Screen name="LabaMarketplace" component={LabaMarketplaceScreen} />
       <Drawer.Screen name="LaporanBarang" component={LaporanBarangScreen} />
       <Drawer.Screen name="Iklan" component={IklanScreen} />
       <Drawer.Screen name="PerangkatList" component={PerangkatStackScreen} />

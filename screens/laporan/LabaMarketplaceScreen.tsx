@@ -1,0 +1,630 @@
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  useWindowDimensions,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import DateTimePicker from '../../components/AppDateTimePicker';
+import moment from 'moment';
+import ApiService from '../../services/api';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
+
+// Laba Marketplace (sama dengan web /laba_marketplace):
+// - Sudah Cair: penarikan sudah dicatat + dana sudah dilepas marketplace (per periode tanggal pesanan)
+// - Belum Cair: estimasi dari Shopee/TikTok untuk semua pesanan yang sedang menunggu pencairan
+// - Biaya iklan Shopee Ads per toko untuk periode laporan
+// Di iPad/landscape tata letaknya mengikuti web (3 kotak sejajar + tabel), di HP ditumpuk.
+
+const rupiah = (n: number | null | undefined) =>
+  new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(Number(n || 0));
+const num = (v: any) => Number(v || 0);
+
+interface IPlatformCair {
+  platform: string;
+  omset_cair: number;
+  hpp_cair: number;
+  total_biaya: number;
+  biaya_iklan: number;
+  biaya_ekspedisi: number;
+  biaya_platform: number;
+  jumlah_pesanan: number;
+  jumlah_dilepas: number;
+  omset_dilepas: number;
+  hpp_dilepas: number;
+  dana_dilepas: number;
+}
+
+interface ITokoCair {
+  platform: string;
+  id_ecommerce: number;
+  nama_toko: string;
+  omset_cair: number;
+  hpp_cair: number;
+  total_biaya: number;
+  jumlah_dilepas?: number;
+  omset_dilepas?: number;
+  hpp_dilepas?: number;
+  dana_dilepas?: number;
+}
+
+interface IPesananBelumCair {
+  id_online: string;
+  status: string;
+  tanggal_order: number | null;
+  omset: number | null;
+  estimasi_dana: number;
+  hpp: number | null;
+  laba: number | null;
+  estimasi_cair: number | null;
+  estimasi_cair_text: string;
+  dikecualikan?: string | null;
+}
+
+interface ITokoBelumCair {
+  id_ecommerce: number;
+  nama_toko: string;
+  platform: string;
+  error?: string;
+  diambil_pada?: number;
+  jumlah_pesanan?: number;
+  estimasi_dana?: number;
+  hpp?: number;
+  laba?: number;
+  jumlah_tanpa_hpp?: number;
+  estimasi_dana_tanpa_hpp?: number;
+  jumlah_dikecualikan?: number;
+  estimasi_dana_dikecualikan?: number;
+  pesanan: IPesananBelumCair[];
+}
+
+interface IIklanToko {
+  id_ecommerce: number;
+  nama_toko: string;
+  platform: string;
+  status: 'ok' | 'belum_integrasi' | 'kedaluwarsa' | 'error' | 'tidak_didukung';
+  biaya_iklan: number;
+  pesan?: string;
+}
+
+const IKLAN_LABEL: Record<string, string> = {
+  kedaluwarsa: 'Ads kedaluwarsa',
+  belum_integrasi: 'Belum integrasi Ads',
+  tidak_didukung: 'Belum didukung',
+  error: 'Gagal diambil',
+};
+
+const PAGE = 50;
+
+export default function LabaMarketplaceScreen() {
+  const navigation = useNavigation();
+  const { width, height } = useWindowDimensions();
+  // iPad / tablet landscape: tampil seperti web.
+  const wide = width >= 900 || (width > height && width >= 700);
+
+  const [dateStart, setDateStart] = useState(moment().startOf('month').toDate());
+  const [dateEnd, setDateEnd] = useState(moment().endOf('month').toDate());
+  const [showStartPicker, setShowStartPicker] = useState(false);
+  const [showEndPicker, setShowEndPicker] = useState(false);
+  const [activeShortcut, setActiveShortcut] = useState<string | null>('this_month');
+
+  const [loadingCair, setLoadingCair] = useState(false);
+  const [platformCair, setPlatformCair] = useState<IPlatformCair[]>([]);
+  const [tokoCair, setTokoCair] = useState<ITokoCair[]>([]);
+  const [loadingBelum, setLoadingBelum] = useState(false);
+  const [belumCair, setBelumCair] = useState<ITokoBelumCair[]>([]);
+  const [loadingIklan, setLoadingIklan] = useState(false);
+  const [iklan, setIklan] = useState<IIklanToko[]>([]);
+  const [filterToko, setFilterToko] = useState<number | null>(null);
+  const [limit, setLimit] = useState(PAGE);
+
+  // Penjaga respons usang terpisah untuk tiap permintaan.
+  const cairGuard = useRequestGuard();
+  const belumGuard = useRequestGuard();
+  const iklanGuard = useRequestGuard();
+
+  const shortcuts = [
+    { id: 'this_month', label: 'Bulan Ini', range: () => [moment().startOf('month'), moment().endOf('month')] },
+    { id: 'last_month', label: 'Bulan Lalu', range: () => [moment().subtract(1, 'month').startOf('month'), moment().subtract(1, 'month').endOf('month')] },
+    { id: '30d', label: '30 Hari', range: () => [moment().subtract(30, 'days'), moment()] },
+    { id: '7d', label: '7 Hari', range: () => [moment().subtract(7, 'days'), moment()] },
+  ];
+
+  const fetchCairDanIklan = useCallback(async () => {
+    const start = moment(dateStart).format('YYYY-MM-DD');
+    const end = moment(dateEnd).format('YYYY-MM-DD');
+
+    const cairId = cairGuard.begin();
+    const iklanId = iklanGuard.begin();
+    setLoadingCair(true);
+    setLoadingIklan(true);
+    setIklan([]);
+
+    ApiService.get(`/get/laporan/labamarketplace/iklan?start=${start}&end=${end}`)
+      .then((res: any) => {
+        if (!iklanGuard.isCurrent(iklanId)) return;
+        setIklan(res?.status && Array.isArray(res.data) ? res.data : []);
+      })
+      .catch((e: any) => {
+        if (!iklanGuard.isCurrent(iklanId)) return;
+        console.error('Error fetching biaya iklan:', e);
+        setIklan([]);
+      })
+      .finally(() => {
+        if (iklanGuard.isCurrent(iklanId)) setLoadingIklan(false);
+      });
+
+    try {
+      const res: any = await ApiService.get(`/get/laporan/labamarketplace?start=${start}&end=${end}`);
+      if (!cairGuard.isCurrent(cairId)) return;
+      setPlatformCair(res?.status && Array.isArray(res.data) ? res.data.map((d: any) => ({
+        platform: d.platform,
+        omset_cair: num(d.omset_cair),
+        hpp_cair: num(d.hpp_cair),
+        total_biaya: num(d.total_biaya),
+        biaya_iklan: num(d.biaya_iklan),
+        biaya_ekspedisi: num(d.biaya_ekspedisi),
+        biaya_platform: num(d.biaya_platform),
+        jumlah_pesanan: num(d.jumlah_pesanan),
+        jumlah_dilepas: num(d.jumlah_dilepas),
+        omset_dilepas: num(d.omset_dilepas),
+        hpp_dilepas: num(d.hpp_dilepas),
+        dana_dilepas: num(d.dana_dilepas),
+      })) : []);
+      setTokoCair(res?.status && Array.isArray(res.per_toko) ? res.per_toko : []);
+    } catch (e) {
+      if (!cairGuard.isCurrent(cairId)) return;
+      console.error('Error fetching laba marketplace:', e);
+      setPlatformCair([]);
+      setTokoCair([]);
+    } finally {
+      if (cairGuard.isCurrent(cairId)) setLoadingCair(false);
+    }
+  }, [dateStart, dateEnd, cairGuard, iklanGuard]);
+
+  const fetchBelumCair = useCallback(async (refresh = false) => {
+    const id = belumGuard.begin();
+    setLoadingBelum(true);
+    try {
+      const res: any = await ApiService.get(`/get/laporan/labamarketplace/belumcair${refresh ? '?refresh=1' : ''}`);
+      if (!belumGuard.isCurrent(id)) return;
+      setBelumCair(res?.status && Array.isArray(res.data) ? res.data : []);
+    } catch (e) {
+      if (!belumGuard.isCurrent(id)) return;
+      console.error('Error fetching belum cair:', e);
+      setBelumCair([]);
+    } finally {
+      if (belumGuard.isCurrent(id)) setLoadingBelum(false);
+    }
+  }, [belumGuard]);
+
+  useEffect(() => {
+    fetchCairDanIklan();
+  }, [fetchCairDanIklan]);
+
+  useEffect(() => {
+    fetchBelumCair();
+  }, [fetchBelumCair]);
+
+  // ---- Perhitungan (sama dengan web) ----
+  const iklanInfo = useMemo(() => {
+    const ok = iklan.filter(t => t.status === 'ok');
+    return {
+      total: ok.reduce((a, t) => a + num(t.biaya_iklan), 0),
+      platformApi: new Set(ok.map(t => t.platform)),
+      peringatan: iklan.filter(t => t.status !== 'ok'),
+    };
+  }, [iklan]);
+
+  const cair = useMemo(() => {
+    const sum = (f: (b: IPlatformCair) => number) => platformCair.reduce((a, b) => a + f(b), 0);
+    const omset = sum(b => b.omset_cair + b.omset_dilepas);
+    const hpp = sum(b => b.hpp_cair + b.hpp_dilepas);
+    const dana = sum(b => b.omset_cair + b.total_biaya + b.dana_dilepas);
+    const biayaLain = sum(b => (iklanInfo.platformApi.has(b.platform) ? 0 : Math.abs(b.biaya_iklan)) + Math.abs(b.biaya_ekspedisi) + Math.abs(b.biaya_platform));
+    return {
+      omset, hpp, dana, biayaLain,
+      potongan: omset - dana,
+      biayaIklan: iklanInfo.total,
+      pesanan: sum(b => b.jumlah_pesanan + b.jumlah_dilepas),
+      belumDicatat: sum(b => b.jumlah_dilepas),
+      danaBelumDicatat: sum(b => b.dana_dilepas),
+      laba: dana - hpp - biayaLain - iklanInfo.total,
+    };
+  }, [platformCair, iklanInfo]);
+
+  const belum = useMemo(() => {
+    const ok = belumCair.filter(t => !t.error);
+    return {
+      dana: ok.reduce((a, t) => a + num(t.estimasi_dana), 0),
+      hpp: ok.reduce((a, t) => a + num(t.hpp), 0),
+      laba: ok.reduce((a, t) => a + num(t.laba), 0),
+      pesanan: ok.reduce((a, t) => a + num(t.jumlah_pesanan), 0),
+      tanpaHpp: ok.reduce((a, t) => a + num(t.jumlah_tanpa_hpp), 0),
+      danaTanpaHpp: ok.reduce((a, t) => a + num(t.estimasi_dana_tanpa_hpp), 0),
+      dikecualikan: ok.reduce((a, t) => a + num(t.jumlah_dikecualikan), 0),
+      danaDikecualikan: ok.reduce((a, t) => a + num(t.estimasi_dana_dikecualikan), 0),
+      gagal: belumCair.filter(t => t.error),
+      diambil: ok.reduce((a, t) => Math.max(a, num(t.diambil_pada)), 0),
+    };
+  }, [belumCair]);
+
+  const tokoRows = useMemo(() => {
+    const map = new Map<number, any>();
+    const get = (id: number, nama: string, platform: string) => {
+      if (!map.has(id)) map.set(id, { id, nama, platform, omset: 0, potongan: 0, hpp: 0, labaCair: 0, belumDicatat: 0, danaBelum: null, labaBelum: null, tanpaHpp: 0, iklan: null, iklanStatus: null });
+      return map.get(id);
+    };
+    for (const t of tokoCair) {
+      const r = get(t.id_ecommerce, t.nama_toko, t.platform);
+      r.omset = num(t.omset_cair) + num(t.omset_dilepas);
+      const dana = num(t.omset_cair) + num(t.total_biaya) + num(t.dana_dilepas);
+      r.potongan = r.omset - dana;
+      r.hpp = num(t.hpp_cair) + num(t.hpp_dilepas);
+      r.labaCair = dana - r.hpp;
+      r.belumDicatat = num(t.jumlah_dilepas);
+    }
+    for (const t of belumCair) {
+      if (t.error) continue;
+      const r = get(t.id_ecommerce, t.nama_toko, t.platform);
+      r.danaBelum = num(t.estimasi_dana);
+      r.labaBelum = num(t.laba);
+      r.tanpaHpp = num(t.jumlah_tanpa_hpp);
+    }
+    for (const t of iklan) {
+      const r = get(t.id_ecommerce, t.nama_toko, t.platform);
+      r.iklanStatus = t.status;
+      r.iklan = t.status === 'ok' ? num(t.biaya_iklan) : null;
+    }
+    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaBelum) - num(r.iklan) }));
+  }, [tokoCair, belumCair, iklan]);
+
+  const pesananRows = useMemo(() => belumCair
+    .filter(t => filterToko == null || t.id_ecommerce === filterToko)
+    .flatMap(t => t.pesanan.map(p => ({ ...p, nama_toko: t.nama_toko })))
+    .sort((a, b) => b.estimasi_dana - a.estimasi_dana),
+  [belumCair, filterToko]);
+
+  useEffect(() => { setLimit(PAGE); }, [filterToko, belumCair]);
+
+  // ---- Render bantuan ----
+  const labaColor = (v: number | null) => (v == null ? '#6b7280' : v >= 0 ? '#16a34a' : '#dc2626');
+
+  const Row = ({ label, value, color, strong }: { label: string; value: string; color?: string; strong?: boolean }) => (
+    <View style={styles.sumRow}>
+      <Text style={[styles.sumLabel, strong && styles.sumLabelStrong]}>{label}</Text>
+      <Text style={[styles.sumValue, strong && styles.sumValueStrong, color ? { color } : null]}>{value}</Text>
+    </View>
+  );
+
+  const pickShortcut = (s: typeof shortcuts[0]) => {
+    const [a, b] = s.range();
+    setActiveShortcut(s.id);
+    setDateStart(a.toDate());
+    setDateEnd(b.toDate());
+  };
+
+  const kartuCair = (
+    <View style={[styles.card, wide && styles.cardWide]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.cardTitle}>Sudah Cair ({moment(dateStart).format('DD MMM')} - {moment(dateEnd).format('DD MMM YYYY')})</Text>
+        {loadingCair && <ActivityIndicator size="small" color="#f97316" />}
+      </View>
+      <Row label={`Omset (${cair.pesanan} pesanan)`} value={rupiah(cair.omset)} />
+      <Row label="Potongan marketplace" value={rupiah(-cair.potongan)} color="#dc2626" />
+      <Row label="Dana diterima" value={rupiah(cair.dana)} />
+      <Row label="HPP" value={rupiah(-cair.hpp)} color="#dc2626" />
+      <Row label={loadingIklan ? 'Biaya iklan Shopee Ads (memuat...)' : 'Biaya iklan Shopee Ads'} value={rupiah(-cair.biayaIklan)} color="#dc2626" />
+      <Row label="Biaya lain (ekspedisi, platform, iklan tercatat)" value={rupiah(-cair.biayaLain)} color="#dc2626" />
+      <Row label="Laba bersih" value={rupiah(cair.laba)} strong color={labaColor(cair.laba)} />
+      {cair.belumDicatat > 0 && (
+        <Text style={styles.warnText}>
+          Termasuk {cair.belumDicatat} pesanan (dana {rupiah(cair.danaBelumDicatat)}) yang sudah dilepas marketplace tetapi belum dicatat di menu Penarikan.
+        </Text>
+      )}
+    </View>
+  );
+
+  const kartuBelum = (
+    <View style={[styles.card, wide && styles.cardWide]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.cardTitle}>Belum Cair (estimasi saat ini)</Text>
+        <TouchableOpacity style={styles.refreshBtn} disabled={loadingBelum} onPress={() => fetchBelumCair(true)}>
+          {loadingBelum ? <ActivityIndicator size="small" color="#f97316" /> : <Ionicons name="refresh" size={16} color="#374151" />}
+          <Text style={styles.refreshText}>Muat ulang</Text>
+        </TouchableOpacity>
+      </View>
+      <Row label={`Estimasi dana akan cair (${belum.pesanan} pesanan)`} value={rupiah(belum.dana)} />
+      <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-belum.hpp)} color="#dc2626" />
+      <Row label="Estimasi laba bersih" value={rupiah(belum.laba)} strong color={labaColor(belum.laba)} />
+      {belum.tanpaHpp > 0 && (
+        <Text style={styles.warnText}>
+          {belum.tanpaHpp} pesanan (estimasi dana {rupiah(belum.danaTanpaHpp)}) belum punya HPP di PlexSeller, jadi tidak dihitung ke laba.
+        </Text>
+      )}
+      {belum.dikecualikan > 0 && (
+        <Text style={styles.warnText}>
+          {belum.dikecualikan} pesanan (estimasi dana {rupiah(belum.danaDikecualikan)}) sudah batal/diretur atau sedang proses pengembalian, jadi tidak dihitung.
+        </Text>
+      )}
+      <Text style={styles.mutedText}>
+        Semua pesanan yang sedang menunggu pencairan (tidak mengikuti filter tanggal). Hanya Shopee & TikTok.
+        {belum.diambil ? ` Diambil ${moment(belum.diambil).format('HH:mm')}.` : ''}
+      </Text>
+    </View>
+  );
+
+  const kartuTotal = (
+    <View style={[styles.card, wide && styles.cardWide]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.cardTitle}>Total Perkiraan</Text>
+      </View>
+      <Row label="Laba sudah cair" value={rupiah(cair.laba)} />
+      <Row label="Estimasi laba belum cair" value={rupiah(belum.laba)} />
+      <Row label="Total laba bersih" value={rupiah(cair.laba + belum.laba)} strong color={labaColor(cair.laba + belum.laba)} />
+      <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace.</Text>
+    </View>
+  );
+
+  const iklanSel = (r: any) => (r.iklan != null
+    ? <Text style={[styles.td, styles.tdNum, { color: '#dc2626' }]}>{rupiah(-r.iklan)}</Text>
+    : <Text style={[styles.td, styles.tdNum, styles.tdWarn]}>{r.iklanStatus ? IKLAN_LABEL[r.iklanStatus] || '-' : '-'}</Text>);
+
+  const tabelToko = wide ? (
+    <ScrollView horizontal showsHorizontalScrollIndicator>
+      <View>
+        <View style={[styles.tr, styles.trHead]}>
+          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
+            <Text key={h} style={[styles.th, i === 0 ? styles.colToko : styles.colNum]}>{h}</Text>
+          ))}
+        </View>
+        {tokoRows.map(r => (
+          <View key={r.id} style={styles.tr}>
+            <View style={styles.colToko}>
+              <Text style={[styles.td, { fontWeight: '700' }]} numberOfLines={1}>{r.nama}</Text>
+              <Text style={styles.tdSub}>{r.platform}</Text>
+            </View>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{rupiah(r.omset)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{rupiah(r.potongan)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{rupiah(r.hpp)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaCair), fontWeight: '700' }]}>{rupiah(r.labaCair)}</Text>
+            <View style={styles.colNum}>{iklanSel(r)}</View>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.belumDicatat}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.danaBelum == null ? '-' : rupiah(r.danaBelum)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaBelum), fontWeight: '700' }]}>{r.labaBelum == null ? '-' : rupiah(r.labaBelum)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.tanpaHpp}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.total), fontWeight: '800' }]}>{rupiah(r.total)}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  ) : (
+    <View>
+      {tokoRows.map(r => (
+        <View key={r.id} style={styles.tokoCard}>
+          <View style={styles.cardHead}>
+            <Text style={styles.tokoName} numberOfLines={1}>{r.nama}</Text>
+            <Text style={styles.tdSub}>{r.platform}</Text>
+          </View>
+          <Row label="Laba cair" value={rupiah(r.labaCair)} color={labaColor(r.labaCair)} />
+          <Row label="Biaya iklan" value={r.iklan != null ? rupiah(-r.iklan) : (r.iklanStatus ? IKLAN_LABEL[r.iklanStatus] || '-' : '-')} color={r.iklan != null ? '#dc2626' : '#b45309'} />
+          <Row label="Est. laba belum cair" value={r.labaBelum == null ? '-' : rupiah(r.labaBelum)} color={labaColor(r.labaBelum)} />
+          <Row label="Total laba bersih" value={rupiah(r.total)} strong color={labaColor(r.total)} />
+          <Text style={styles.mutedText}>
+            Omset cair {rupiah(r.omset)} · potongan {rupiah(r.potongan)} · HPP {rupiah(r.hpp)}
+            {r.danaBelum != null ? ` · est. dana belum cair ${rupiah(r.danaBelum)}` : ''}
+            {r.belumDicatat > 0 ? ` · ${r.belumDicatat} belum dicatat Penarikan` : ''}
+            {r.tanpaHpp > 0 ? ` · ${r.tanpaHpp} tanpa HPP` : ''}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+
+  const catatan = (p: any) => (p.dikecualikan ? `Tidak dihitung: ${p.dikecualikan}` : p.hpp == null ? 'HPP belum ada, tidak dihitung ke laba' : '');
+  const perkiraan = (p: any) => (p.estimasi_cair ? moment.unix(p.estimasi_cair).format('DD MMM YYYY') : (p.estimasi_cair_text || 'Setelah pesanan selesai'));
+  const tampil = pesananRows.slice(0, limit);
+
+  const tabelPesanan = wide ? (
+    <ScrollView horizontal showsHorizontalScrollIndicator>
+      <View>
+        <View style={[styles.tr, styles.trHead]}>
+          {['Toko', 'No. Pesanan', 'Tanggal', 'Status Dana', 'Omset', 'Est. Dana Cair', 'HPP', 'Est. Laba', 'Catatan', 'Perkiraan Cair'].map((h, i) => (
+            <Text key={h} style={[styles.th, [0, 1, 3, 8].includes(i) ? styles.colText : styles.colNum]}>{h}</Text>
+          ))}
+        </View>
+        {tampil.map(p => (
+          <View key={`${p.nama_toko}-${p.id_online}`} style={styles.tr}>
+            <Text style={[styles.td, styles.colText]} numberOfLines={1}>{p.nama_toko}</Text>
+            <Text style={[styles.td, styles.colText]} numberOfLines={1}>{p.id_online}</Text>
+            <Text style={[styles.td, styles.colNum]}>{p.tanggal_order ? moment.unix(p.tanggal_order).format('DD MMM HH:mm') : '-'}</Text>
+            <Text style={[styles.td, styles.colText]} numberOfLines={2}>{p.status}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{p.omset == null ? '-' : rupiah(p.omset)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { fontWeight: '700' }]}>{rupiah(p.estimasi_dana)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, p.hpp == null && styles.tdWarn]}>{p.hpp == null ? 'HPP belum ada' : rupiah(p.hpp)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(p.laba), fontWeight: '700' }]}>{p.laba == null ? '-' : rupiah(p.laba)}</Text>
+            <Text style={[styles.td, styles.colText, styles.tdWarn]} numberOfLines={2}>{catatan(p)}</Text>
+            <Text style={[styles.td, styles.colNum]}>{perkiraan(p)}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  ) : (
+    <View>
+      {tampil.map(p => (
+        <View key={`${p.nama_toko}-${p.id_online}`} style={styles.orderCard}>
+          <View style={styles.cardHead}>
+            <Text style={styles.orderNo}>{p.id_online}</Text>
+            <Text style={[styles.orderDana]}>{rupiah(p.estimasi_dana)}</Text>
+          </View>
+          <Text style={styles.tdSub}>{p.nama_toko} · {p.status}</Text>
+          <Text style={styles.tdSub}>
+            HPP {p.hpp == null ? 'belum ada' : rupiah(p.hpp)} · Est. laba{' '}
+            <Text style={{ color: labaColor(p.laba), fontWeight: '700' }}>{p.laba == null ? '-' : rupiah(p.laba)}</Text>
+            {' '}· Cair {perkiraan(p)}
+          </Text>
+          {!!catatan(p) && <Text style={styles.warnText}>{catatan(p)}</Text>}
+        </View>
+      ))}
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Ionicons name="arrow-back" size={24} color="#1f2937" />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Laba Marketplace</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <ScrollView style={styles.content} contentContainerStyle={{ paddingBottom: 32 }}>
+        {/* Filter periode */}
+        <View style={styles.card}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+            {shortcuts.map(s => (
+              <TouchableOpacity key={s.id} style={[styles.chip, activeShortcut === s.id && styles.chipActive]} onPress={() => pickShortcut(s)}>
+                <Text style={[styles.chipText, activeShortcut === s.id && styles.chipTextActive]}>{s.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          <View style={styles.dateRow}>
+            <TouchableOpacity onPress={() => setShowStartPicker(true)} style={styles.dateBtn}>
+              <Ionicons name="calendar-outline" size={18} color="#4b5563" />
+              <Text style={styles.dateText}>{moment(dateStart).format('DD MMM YYYY')}</Text>
+            </TouchableOpacity>
+            <Text style={styles.dateDivider}>-</Text>
+            <TouchableOpacity onPress={() => setShowEndPicker(true)} style={styles.dateBtn}>
+              <Ionicons name="calendar-outline" size={18} color="#4b5563" />
+              <Text style={styles.dateText}>{moment(dateEnd).format('DD MMM YYYY')}</Text>
+            </TouchableOpacity>
+          </View>
+          {showStartPicker && (
+            <DateTimePicker value={dateStart} mode="date" display="default" onChange={(e: any, d?: Date) => {
+              setShowStartPicker(false);
+              if (e?.type !== 'dismissed' && d) { setDateStart(d); setActiveShortcut(null); }
+            }} />
+          )}
+          {showEndPicker && (
+            <DateTimePicker value={dateEnd} mode="date" display="default" onChange={(e: any, d?: Date) => {
+              setShowEndPicker(false);
+              if (e?.type !== 'dismissed' && d) { setDateEnd(d); setActiveShortcut(null); }
+            }} />
+          )}
+        </View>
+
+        {/* Ringkasan */}
+        <View style={wide ? styles.rowWide : undefined}>
+          {kartuCair}
+          {kartuBelum}
+          {kartuTotal}
+        </View>
+
+        {iklanInfo.peringatan.length > 0 && (
+          <View style={styles.alert}>
+            <Ionicons name="warning" size={16} color="#b45309" />
+            <Text style={styles.alertText}>
+              Biaya iklan belum termasuk untuk: {iklanInfo.peringatan.map(t => `${t.nama_toko} (${t.pesan || t.status})`).join('; ')}. Laba bersih toko tersebut bisa lebih kecil dari yang tampil.
+            </Text>
+          </View>
+        )}
+        {belum.gagal.map(t => (
+          <View key={t.id_ecommerce} style={styles.alert}>
+            <Ionicons name="warning" size={16} color="#b45309" />
+            <Text style={styles.alertText}>{t.nama_toko}: estimasi belum cair gagal diambil ({t.error}).</Text>
+          </View>
+        ))}
+
+        {/* Per toko */}
+        <View style={styles.card}>
+          <Text style={[styles.cardTitle, { marginBottom: 8 }]}>Rincian Per Toko</Text>
+          {tokoRows.length === 0 && !loadingCair && <Text style={styles.mutedText}>Belum ada data.</Text>}
+          {tabelToko}
+          <Text style={styles.mutedText}>Biaya ekspedisi dan platform hanya tercatat per platform, jadi tidak ikut di laba per toko (sudah termasuk di ringkasan atas).</Text>
+        </View>
+
+        {/* Pesanan belum cair */}
+        <View style={styles.card}>
+          <View style={styles.cardHead}>
+            <Text style={styles.cardTitle}>Pesanan Belum Cair</Text>
+            <Text style={styles.mutedText}>{pesananRows.length} pesanan</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
+            <TouchableOpacity style={[styles.chip, filterToko == null && styles.chipActive]} onPress={() => setFilterToko(null)}>
+              <Text style={[styles.chipText, filterToko == null && styles.chipTextActive]}>Semua toko</Text>
+            </TouchableOpacity>
+            {belumCair.map(t => (
+              <TouchableOpacity key={t.id_ecommerce} style={[styles.chip, filterToko === t.id_ecommerce && styles.chipActive]} onPress={() => setFilterToko(t.id_ecommerce)}>
+                <Text style={[styles.chipText, filterToko === t.id_ecommerce && styles.chipTextActive]}>{t.nama_toko}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          {loadingBelum && pesananRows.length === 0 && <ActivityIndicator style={{ marginVertical: 16 }} color="#f97316" />}
+          {!loadingBelum && pesananRows.length === 0 && <Text style={styles.mutedText}>Tidak ada pesanan yang menunggu pencairan.</Text>}
+          {tabelPesanan}
+          {pesananRows.length > limit && (
+            <TouchableOpacity style={styles.moreBtn} onPress={() => setLimit(l => l + PAGE)}>
+              <Text style={styles.moreText}>Tampilkan {Math.min(PAGE, pesananRows.length - limit)} lagi</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#f4f6f9' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
+  backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
+  content: { flex: 1, padding: 12 },
+  card: { backgroundColor: '#fff', borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', padding: 14, marginBottom: 12 },
+  cardWide: { flex: 1, marginHorizontal: 6 },
+  rowWide: { flexDirection: 'row', alignItems: 'stretch', marginHorizontal: -6 },
+  cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8 },
+  cardTitle: { fontSize: 14, fontWeight: '700', color: '#111827', flexShrink: 1 },
+  sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 4, gap: 12 },
+  sumLabel: { fontSize: 13, color: '#6b7280', flexShrink: 1 },
+  sumLabelStrong: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  sumValue: { fontSize: 13.5, fontWeight: '600', color: '#111827' },
+  sumValueStrong: { fontSize: 17, fontWeight: '800' },
+  warnText: { fontSize: 12, color: '#b45309', marginTop: 6 },
+  mutedText: { fontSize: 11.5, color: '#6b7280', marginTop: 6 },
+  refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  refreshText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#d1d5db', backgroundColor: '#fff' },
+  chipActive: { backgroundColor: '#fff4ec', borderColor: '#f97316' },
+  chipText: { fontSize: 12.5, color: '#374151', fontWeight: '600' },
+  chipTextActive: { color: '#ea580c' },
+  dateRow: { flexDirection: 'row', alignItems: 'center', marginTop: 10, gap: 8 },
+  dateBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: '#d1d5db', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  dateText: { fontSize: 13.5, color: '#111827' },
+  dateDivider: { fontSize: 16, color: '#6b7280' },
+  alert: { flexDirection: 'row', gap: 6, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', borderRadius: 8, padding: 10, marginBottom: 12 },
+  alertText: { flex: 1, fontSize: 12.5, color: '#92400e' },
+  tr: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#f0f1f3', paddingVertical: 8 },
+  trHead: { backgroundColor: '#f9fafb', borderBottomColor: '#e5e7eb' },
+  th: { fontSize: 11, fontWeight: '700', color: '#374151', textTransform: 'uppercase', paddingHorizontal: 6 },
+  td: { fontSize: 12.5, color: '#111827', paddingHorizontal: 6 },
+  tdNum: { textAlign: 'right' },
+  tdSub: { fontSize: 11.5, color: '#6b7280', paddingHorizontal: 6, marginTop: 2 },
+  tdWarn: { color: '#b45309', fontStyle: 'italic', fontSize: 11.5 },
+  colToko: { width: 170 },
+  colNum: { width: 130 },
+  colText: { width: 170 },
+  tokoCard: { borderTopWidth: 1, borderTopColor: '#f0f1f3', paddingVertical: 10 },
+  tokoName: { fontSize: 14, fontWeight: '700', color: '#111827', flexShrink: 1 },
+  orderCard: { borderTopWidth: 1, borderTopColor: '#f0f1f3', paddingVertical: 8 },
+  orderNo: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  orderDana: { fontSize: 13.5, fontWeight: '700', color: '#111827' },
+  moreBtn: { alignSelf: 'center', marginTop: 10, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: '#d1d5db' },
+  moreText: { fontSize: 13, fontWeight: '600', color: '#374151' },
+});

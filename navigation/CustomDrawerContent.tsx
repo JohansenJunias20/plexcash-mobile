@@ -407,6 +407,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {hasAnyTrue(a?.laporan) && <SectionHeader title="LAPORAN" />}
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.laporan?.neraca) &&<DrawerItem label="Neraca" icon="stats-chart" onPress={() => navigation.navigate('Neraca')} active={currentRoute === 'Neraca'} />}
       {checkAccess(a?.laporan?.labarugi) && <DrawerItem label="Laba Rugi" icon="trending-up" onPress={() => navigation.navigate('LabaRugi')} active={currentRoute === 'LabaRugi'} />}
+      {checkAccess(a?.laporan?.labarugi_online) && <DrawerItem label="Laba Marketplace" icon="storefront" onPress={() => navigation.navigate('LabaMarketplace')} active={currentRoute === 'LabaMarketplace'} />}
       {checkAccess(a?.laporan?.laporanbarang) && <DrawerItem label="Laporan Barang" icon="bar-chart" onPress={() => navigation.navigate('LaporanBarang')} active={currentRoute === 'LaporanBarang'} />}
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.laporan?.iklan) &&<DrawerItem label="Iklan" icon="megaphone" onPress={() => navigation.navigate('Iklan')} active={currentRoute === 'Iklan'} />}
       {checkAccess(a?.laporan?.perangkat) && <DrawerItem label="Perangkat WinForms" icon="desktop-outline" onPress={() => navigation.navigate('PerangkatList')} active={currentRoute === 'PerangkatList'} />}
