@@ -8,12 +8,25 @@ import {
   FlatList,
   ActivityIndicator,
   TextInput,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import moment from 'moment';
 import { API_BASE_URL } from '../../services/api';
 import { getTokenAuth } from '../../services/token';
 import IntervalDatePicker from './IntervalDatePicker';
+import { useRequestGuard } from '../../hooks/useRequestGuard';
+
+type StatusDP = 'belum' | 'sebagian' | 'habis';
+/** Status pemakaian DP: belum terpakai, sebagian terpakai, atau habis (sama dengan web). */
+const statusDP = (item: { dp: string | number; terpakai: string | number }): StatusDP => {
+  const dp = Number(item.dp) || 0;
+  const terpakai = Number(item.terpakai) || 0;
+  if (terpakai <= 0) return 'belum';
+  if (terpakai < dp) return 'sebagian';
+  return 'habis';
+};
+const STATUS_OPSI: ['semua' | StatusDP, string][] = [['semua', 'Semua'], ['belum', 'Belum terpakai'], ['sebagian', 'Sebagian terpakai'], ['habis', 'Habis terpakai']];
 
 export interface DPBeliItem {
   id: string;
@@ -61,6 +74,9 @@ export default function SearchDPBeliModal({
 
   const [dateStart, setDateStart] = useState('');
   const [dateEnd, setDateEnd] = useState('');
+  const [filterSupplier, setFilterSupplier] = useState<number | null>(null);
+  const [filterStatus, setFilterStatus] = useState<'semua' | StatusDP>('semua');
+  const guard = useRequestGuard();
 
   // Reset to step 1 every time modal opens (so user picks fresh date range)
   useEffect(() => {
@@ -69,29 +85,38 @@ export default function SearchDPBeliModal({
       setItems([]);
       setFilteredItems([]);
       setSearch('');
+      setFilterSupplier(null);
+      setFilterStatus('semua');
       setDateStart('');
       setDateEnd('');
     }
   }, [visible]);
 
-  // Re-filter whenever search text or items change — filter by nama only (R8)
+  // Re-filter: nama supplier (R8) + filter supplier + status pemakaian DP (sama dengan web)
   useEffect(() => {
-    if (search.trim() === '') {
-      setFilteredItems(items);
-    } else {
-      const lower = search.toLowerCase();
-      setFilteredItems(
-        items.filter((item) =>
-          item.nama.toLowerCase().includes(lower)
-        )
-      );
-    }
-  }, [search, items]);
+    const lower = search.trim().toLowerCase();
+    setFilteredItems(
+      items.filter((item) =>
+        (!lower || String(item.nama || '').toLowerCase().includes(lower)) &&
+        (filterSupplier == null || Number(item.id_supplier) === filterSupplier) &&
+        (filterStatus === 'semua' || statusDP(item) === filterStatus)
+      )
+    );
+  }, [search, items, filterSupplier, filterStatus]);
+
+  const suppliers = React.useMemo(
+    () => Array.from(new Map(items.map((it) => [Number(it.id_supplier), String(it.nama || `Supplier #${it.id_supplier}`)])).entries())
+      .sort((a, b) => a[1].localeCompare(b[1])),
+    [items]
+  );
 
   const fetchData = useCallback(async (start: string, end: string) => {
+    // Penjaga respons usang: hasil rentang tanggal lama tidak boleh menimpa rentang yang baru.
+    const requestId = guard.begin();
     try {
       setLoading(true);
       const token = await getTokenAuth();
+      if (!guard.isCurrent(requestId)) return;
       if (!token) return;
 
       const res = await fetch(
@@ -99,18 +124,20 @@ export default function SearchDPBeliModal({
         { headers: { Authorization: `Bearer ${token}` } }
       );
       const data = await res.json();
+      if (!guard.isCurrent(requestId)) return;
       if (data.status && data.data) {
         setItems(data.data);
       } else {
         setItems([]);
       }
     } catch (error) {
+      if (!guard.isCurrent(requestId)) return;
       console.error('Error fetching dp beli:', error);
       setItems([]);
     } finally {
-      setLoading(false);
+      if (guard.isCurrent(requestId)) setLoading(false);
     }
-  }, []);
+  }, [guard]);
 
   // Called when user confirms date range in IntervalDatePicker
   const handleDateRangeOK = (start: string, end: string) => {
@@ -169,6 +196,12 @@ export default function SearchDPBeliModal({
         <Text style={styles.itemLabel}>  Terpakai:</Text>
         <Text style={styles.itemValue}>
           Rp {Number(item.terpakai).toLocaleString('id-ID')}
+        </Text>
+      </View>
+      <View style={styles.itemRow}>
+        <Text style={styles.itemLabel}>Sisa:</Text>
+        <Text style={[styles.itemValue, { fontWeight: '700' }]}>
+          Rp {((Number(item.dp) || 0) - (Number(item.terpakai) || 0)).toLocaleString('id-ID')}
         </Text>
       </View>
       <View style={styles.itemRow}>
@@ -263,6 +296,29 @@ export default function SearchDPBeliModal({
               )}
             </View>
 
+            {/* Filter status pemakaian & supplier */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow} contentContainerStyle={styles.chipRowContent}>
+              {STATUS_OPSI.map(([v, label]) => (
+                <TouchableOpacity key={v} style={[styles.chip, filterStatus === v && styles.chipActive]} onPress={() => setFilterStatus(v)}>
+                  <Text style={[styles.chipText, filterStatus === v && styles.chipTextActive]}>
+                    {label} ({v === 'semua' ? items.length : items.filter((it) => statusDP(it) === v).length})
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {suppliers.length > 1 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow} contentContainerStyle={styles.chipRowContent}>
+                <TouchableOpacity style={[styles.chip, filterSupplier == null && styles.chipActive]} onPress={() => setFilterSupplier(null)}>
+                  <Text style={[styles.chipText, filterSupplier == null && styles.chipTextActive]}>Semua supplier</Text>
+                </TouchableOpacity>
+                {suppliers.map(([id, nama]) => (
+                  <TouchableOpacity key={id} style={[styles.chip, filterSupplier === id && styles.chipActive]} onPress={() => setFilterSupplier(id)}>
+                    <Text style={[styles.chipText, filterSupplier === id && styles.chipTextActive]}>{nama}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
             {/* List */}
             {loading ? (
               <ActivityIndicator
@@ -305,6 +361,12 @@ export default function SearchDPBeliModal({
 }
 
 const styles = StyleSheet.create({
+  chipRow: { flexGrow: 0, marginBottom: 8 },
+  chipRowContent: { paddingHorizontal: 16, gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#fff' },
+  chipActive: { backgroundColor: '#FEF3C7', borderColor: '#f59e0b' },
+  chipText: { fontSize: 12.5, color: '#374151', fontWeight: '600' },
+  chipTextActive: { color: '#B45309' },
   modalOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.5)',
