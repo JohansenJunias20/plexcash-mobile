@@ -412,6 +412,8 @@ export default function ReturOnlineScreen() {
   const [filterPack, setFilterPack] = useState<TriFilter>('ALL');
   const [filterShopeeStatus, setFilterShopeeStatus] = useState<string>('ALL');
   const [filterSolusi, setFilterSolusi] = useState<string>('ALL');
+  // Status sinkron retur ke DealPOS; BELUM = belum terkirim + gagal (sama dengan web)
+  const [filterDealpos, setFilterDealpos] = useState<'ALL' | 'BELUM' | 'PENDING' | 'FAILED' | 'SYNCED' | 'NA'>('ALL');
   const [showFilterModal, setShowFilterModal] = useState(false);
 
   // Settings & Modes
@@ -1674,7 +1676,11 @@ export default function ReturOnlineScreen() {
     (filterScanout !== 'ALL' ? 1 : 0) +
     (filterPack !== 'ALL' ? 1 : 0) +
     (filterShopeeStatus !== 'ALL' ? 1 : 0) +
-    (Tipe === 'komplain' && filterSolusi !== 'ALL' ? 1 : 0);
+    (Tipe === 'komplain' && filterSolusi !== 'ALL' ? 1 : 0) +
+    (Tipe === 'komplain' && filterDealpos !== 'ALL' ? 1 : 0);
+
+  // Pilihan Status DealPOS hanya muncul untuk tenant yang terhubung DealPOS (retur disetujui membawa dealpos_status)
+  const adaDealpos = data.some((dt) => !!dt.dealpos_status);
 
   const resetFilters = () => {
     setFilterStatus('ALL');
@@ -1685,6 +1691,7 @@ export default function ReturOnlineScreen() {
     setFilterPack('ALL');
     setFilterShopeeStatus('ALL');
     setFilterSolusi('ALL');
+    setFilterDealpos('ALL');
     setSelectedRowIds(new Set());
   };
 
@@ -1754,6 +1761,11 @@ export default function ReturOnlineScreen() {
         if (opt && !solText.includes(opt.match)) return false;
       }
 
+      if (Tipe === 'komplain' && filterDealpos !== 'ALL') {
+        const dpSt = String(dt.dealpos_status || '');
+        if (filterDealpos === 'BELUM' ? dpSt !== 'PENDING' && dpSt !== 'FAILED' : dpSt !== filterDealpos) return false;
+      }
+
       return true;
     });
   };
@@ -1813,7 +1825,7 @@ export default function ReturOnlineScreen() {
       SYNCED: { label: 'DealPOS: Tersinkron', color: '#2e7d32' },
       FAILED: { label: 'DealPOS: Gagal — ketuk untuk kirim ulang', color: '#c62828' },
       PENDING: { label: 'DealPOS: Belum terkirim — ketuk untuk kirim', color: '#ed6c02' },
-      NA: { label: 'DealPOS: Tidak perlu', color: '#757575' },
+      NA: { label: 'DealPOS: Tidak dikirim PlexSeller', color: '#757575' },
     };
     const dealpos = item.dealpos_status ? dealposMeta[item.dealpos_status] || { label: `DealPOS: ${item.dealpos_status}`, color: '#757575' } : null;
 
@@ -2620,6 +2632,21 @@ export default function ReturOnlineScreen() {
                   <FilterChip label="Semua Solusi" active={filterSolusi === 'ALL'} onPress={() => setFilterSolusi('ALL')} />
                   {FILTER_SOLUSI.map((s) => (
                     <FilterChip key={s.value} label={s.label} active={filterSolusi === s.value} onPress={() => setFilterSolusi(s.value)} />
+                  ))}
+                </FilterSection>
+              )}
+
+              {Tipe === 'komplain' && (adaDealpos || filterDealpos !== 'ALL') && (
+                <FilterSection title="Status DealPOS">
+                  {([
+                    ['ALL', 'Semua'],
+                    ['BELUM', 'Belum sinkron'],
+                    ['PENDING', 'Belum terkirim'],
+                    ['FAILED', 'Gagal'],
+                    ['SYNCED', 'Tersinkron'],
+                    ['NA', 'Tidak dikirim PlexSeller'],
+                  ] as const).map(([value, label]) => (
+                    <FilterChip key={value} label={label} active={filterDealpos === value} onPress={() => setFilterDealpos(value)} />
                   ))}
                 </FilterSection>
               )}
