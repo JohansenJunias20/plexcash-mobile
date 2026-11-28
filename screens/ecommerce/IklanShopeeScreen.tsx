@@ -20,6 +20,24 @@ import { useRequestGuard } from '../../hooks/useRequestGuard';
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
 // Endpoint (sudah ada di backend, hanya dibaca): /get/shopee/ads/{balance,report,list,gms_detail}
 
+// Diagnosis corong Traffic -> CTR -> CVR. Aturan & ambang dihitung di backend
+// (Server/API/ShopeeAdsDiagnosis.ts, backend v1.12.156+) dan dikirim bersama data; di sini hanya ditampilkan.
+// Backend lama belum mengirim field ini: semua bagian diagnosis disembunyikan dengan sendirinya.
+type DiagKey = 'traffic' | 'ctr' | 'cvr' | 'sedikit' | 'sehat';
+
+interface DiagThresholds {
+  min_ctr: number;
+  min_cvr: number;
+  min_impression: number;
+  min_clicks: number;
+}
+
+interface DiagInfo {
+  period_days?: number;
+  short_period?: boolean;
+  diagnosis_thresholds?: DiagThresholds;
+}
+
 interface Metrics {
   impression: number;
   clicks: number;
@@ -29,6 +47,8 @@ interface Metrics {
   orders: number;
   items_sold?: number;
   roas: number;
+  cvr?: number;
+  aov?: number;
 }
 
 interface AdRow {
@@ -41,6 +61,7 @@ interface AdRow {
   modal: string;
   item_count: number;
   metrics: Metrics;
+  diagnosis?: DiagKey[];
 }
 
 interface GmsItemRow {
@@ -49,9 +70,10 @@ interface GmsItemRow {
   is_deleted?: boolean;
   status?: string;
   metrics: Metrics;
+  diagnosis?: DiagKey[];
 }
 
-interface GmsAdDetail {
+interface GmsAdDetail extends DiagInfo {
   has_campaign: boolean;
   campaign: null | {
     id: number;
@@ -112,6 +134,57 @@ const dec = (n: number) =>
   (Number(n) || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (ratio: number) => `${dec((Number(ratio) || 0) * 100)}%`;
 
+// Urutan, warna dan penjelasan lencana diagnosis (sama dengan web).
+const DIAG_ORDER: DiagKey[] = ['traffic', 'ctr', 'cvr', 'sedikit', 'sehat'];
+const DIAG_META: Record<DiagKey, { label: string; color: string; bg: string; hint: string }> = {
+  traffic: { label: 'Traffic rendah', color: '#1565c0', bg: '#e3f2fd', hint: 'Iklan terlalu jarang dilihat. Butuh traffic: iklan, campaign, video atau live.' },
+  ctr: { label: 'CTR rendah', color: '#e65100', bg: '#fff3e0', hint: 'Sudah dilihat tetapi jarang diklik. Periksa foto cover, judul, dan harga dibanding pesaing.' },
+  cvr: { label: 'CVR rendah', color: '#c62828', bg: '#ffebee', hint: 'Diklik tetapi jarang dibeli. Periksa harga, variasi/stok, rating, dan deskripsi.' },
+  sedikit: { label: 'Data klik sedikit', color: '#616161', bg: '#f5f5f5', hint: 'CTR bagus tetapi klik belum cukup untuk menilai CVR.' },
+  sehat: { label: 'Sehat', color: '#2e7d32', bg: '#f1f8e9', hint: 'Traffic, CTR dan CVR sesuai patokan.' },
+};
+
+const cvrOf = (m: Metrics): number =>
+  typeof m.cvr === 'number' ? m.cvr : (m.clicks || 0) > 0 ? (m.orders || 0) / m.clicks : 0;
+const aovOf = (m: Metrics): number =>
+  typeof m.aov === 'number' ? m.aov : (m.orders || 0) > 0 ? (m.gmv || 0) / m.orders : 0;
+
+const countDiag = (rows: { diagnosis?: DiagKey[] }[]): Record<DiagKey, number> => {
+  const out: Record<DiagKey, number> = { traffic: 0, ctr: 0, cvr: 0, sedikit: 0, sehat: 0 };
+  rows.forEach((r) => (r.diagnosis || []).forEach((k) => { if (k in out) out[k] += 1; }));
+  return out;
+};
+
+// Legenda rumus + ambang (dari backend, jadi selalu sama dengan perhitungan).
+const diagLegendText = (info?: DiagInfo | null): string => {
+  const t = info?.diagnosis_thresholds;
+  if (!t) return 'CTR = klik ÷ tayangan. CVR = pesanan ÷ klik.';
+  return (
+    `CTR = klik ÷ tayangan (patokan ≥ ${num(t.min_ctr * 100)}%). ` +
+    `CVR = pesanan ÷ klik (patokan ≥ ${num(t.min_cvr * 100)}%, barang mahal wajar lebih rendah). ` +
+    `Periode ${info?.period_days || 1} hari: traffic rendah bila tayangan < ${num(t.min_impression)}; ` +
+    `CVR dinilai bila klik ≥ ${num(t.min_clicks)}.` +
+    (info?.short_period ? ' Periode pendek: diagnosis kurang akurat, pakai 7 atau 30 hari.' : '')
+  );
+};
+
+type SortKey = 'expense' | 'impression' | 'clicks' | 'ctr' | 'orders' | 'cvr' | 'gmv' | 'roas';
+const SORT_OPTIONS: { key: SortKey; label: string }[] = [
+  { key: 'expense', label: 'Biaya' },
+  { key: 'impression', label: 'Dilihat' },
+  { key: 'clicks', label: 'Klik' },
+  { key: 'ctr', label: 'CTR' },
+  { key: 'orders', label: 'Konversi' },
+  { key: 'cvr', label: 'CVR' },
+  { key: 'gmv', label: 'Penjualan' },
+  { key: 'roas', label: 'ROAS' },
+];
+const sortValue = (m: Metrics | undefined, key: SortKey): number => {
+  if (!m) return 0;
+  if (key === 'cvr') return cvrOf(m);
+  return Number((m as any)[key]) || 0;
+};
+
 // Tanggal GMT+7 (sama dengan web) agar "Hari Ini" tidak bergeser mengikuti zona waktu HP.
 const getGmt7DateStr = (daysAgo = 0): string => {
   const now = new Date();
@@ -162,6 +235,11 @@ export default function IklanShopeeScreen() {
   const [gmsLoading, setGmsLoading] = useState(false);
   const [gmsError, setGmsError] = useState('');
 
+  const [adInfo, setAdInfo] = useState<DiagInfo | null>(null);
+  const [adDiagFilter, setAdDiagFilter] = useState<DiagKey | ''>('');
+  const [gmsDiagFilter, setGmsDiagFilter] = useState<DiagKey | ''>('');
+  const [sortKey, setSortKey] = useState<SortKey>('expense');
+
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
 
@@ -181,6 +259,9 @@ export default function IklanShopeeScreen() {
     setError('');
     setExpired(false);
     setAdList([]);
+    setAdInfo(null);
+    setAdDiagFilter('');
+    setGmsDiagFilter('');
     setAdListError('');
     setAdListLoading(false);
     setGms(null);
@@ -218,6 +299,7 @@ export default function IklanShopeeScreen() {
       setAdListLoading(true);
       setAdListError('');
       setAdList([]);
+      setAdInfo(null);
       try {
         const res = await ApiService.get(
           `/get/shopee/ads/list?id_ecommerce=${id}&days=${days}&start_date=${start}&end_date=${end}`
@@ -225,6 +307,9 @@ export default function IklanShopeeScreen() {
         if (!listGuard.isCurrent(requestId)) return;
         const data = unwrap(res, 'Gagal memuat daftar iklan');
         setAdList(Array.isArray(data?.response) ? data.response : []);
+        setAdInfo(data?.diagnosis_thresholds
+          ? { period_days: data.period_days, short_period: !!data.short_period, diagnosis_thresholds: data.diagnosis_thresholds }
+          : null);
       } catch (e: any) {
         if (!listGuard.isCurrent(requestId)) return;
         setAdListError(String(e?.message || e));
@@ -301,20 +386,55 @@ export default function IklanShopeeScreen() {
     fetchAll();
   }, [shopId, periodKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const filteredAds = useMemo(() => {
+  // Daftar sesudah filter status + pencarian (hitungan lencana diagnosis diambil dari sini, sebelum filter diagnosis).
+  const baseAds = useMemo(() => {
     const q = search.trim().toLowerCase();
     return adList
       .filter((a) => statusFilter === 'all' || a.status_key === statusFilter)
-      .filter((a) => !q || String(a.name || '').toLowerCase().includes(q))
-      .sort((a, b) => (b.metrics?.expense || 0) - (a.metrics?.expense || 0));
+      .filter((a) => !q || String(a.name || '').toLowerCase().includes(q));
   }, [adList, statusFilter, search]);
 
-  const gmsItems = useMemo(() => {
+  const filteredAds = useMemo(
+    () =>
+      baseAds
+        .filter((a) => !adDiagFilter || (a.diagnosis || []).includes(adDiagFilter))
+        .sort((a, b) => sortValue(b.metrics, sortKey) - sortValue(a.metrics, sortKey) || (b.metrics?.expense || 0) - (a.metrics?.expense || 0)),
+    [baseAds, adDiagFilter, sortKey]
+  );
+
+  const baseGmsItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (gms?.items || [])
-      .filter((i) => !q || String(i.name || '').toLowerCase().includes(q))
-      .sort((a, b) => (b.metrics?.expense || 0) - (a.metrics?.expense || 0));
+    return (gms?.items || []).filter((i) => !q || String(i.name || '').toLowerCase().includes(q));
   }, [gms, search]);
+
+  const gmsItems = useMemo(
+    () =>
+      baseGmsItems
+        .filter((i) => !gmsDiagFilter || (i.diagnosis || []).includes(gmsDiagFilter))
+        .sort((a, b) => sortValue(b.metrics, sortKey) - sortValue(a.metrics, sortKey) || (b.metrics?.expense || 0) - (a.metrics?.expense || 0)),
+    [baseGmsItems, gmsDiagFilter, sortKey]
+  );
+
+  const adDiagCounts = useMemo(() => countDiag(baseAds), [baseAds]);
+  const gmsDiagCounts = useMemo(() => countDiag(baseGmsItems), [baseGmsItems]);
+  const hasAdDiagnosis = useMemo(() => adList.some((a) => Array.isArray(a.diagnosis)), [adList]);
+  const hasGmsDiagnosis = useMemo(() => (gms?.items || []).some((i) => Array.isArray(i.diagnosis)), [gms]);
+
+  // Total corong semua iklan individual (jumlah metrik per iklan yang berjalan / punya tayangan).
+  const adTotals = useMemo<Metrics>(() => {
+    const t: Metrics = { impression: 0, clicks: 0, ctr: 0, expense: 0, gmv: 0, orders: 0, roas: 0 };
+    adList
+      .filter((a) => a.status_key === 'ongoing' || (a.metrics?.impression || 0) > 0)
+      .forEach((a) => {
+        t.impression += a.metrics?.impression || 0;
+        t.clicks += a.metrics?.clicks || 0;
+        t.orders += a.metrics?.orders || 0;
+        t.gmv += a.metrics?.gmv || 0;
+        t.expense += a.metrics?.expense || 0;
+      });
+    t.ctr = t.impression > 0 ? t.clicks / t.impression : 0;
+    return t;
+  }, [adList]);
 
   const renderStat = (label: string, value: string, tone?: string) => (
     <View style={styles.statBox} key={label}>
@@ -332,14 +452,129 @@ export default function IklanShopeeScreen() {
         ['Penjualan', rupiah(m.gmv)],
         ['ROAS', dec(m.roas)],
         ['Dilihat', num(m.impression)],
-        ['Klik', `${num(m.clicks)} (${pct(m.ctr)})`],
-        [withSold ? 'Terjual' : 'Konversi', num(withSold ? m.items_sold || 0 : m.orders)],
+        ['Klik', num(m.clicks)],
+        ['CTR', pct(m.ctr)],
+        ['Konversi', num(m.orders)],
+        ['CVR', pct(cvrOf(m))],
+        ['Nilai/Pesanan', aovOf(m) > 0 ? rupiah(aovOf(m)) : '-'],
+        ...(withSold ? [['Terjual', num(m.items_sold || 0)]] : []),
       ].map(([k, v]) => (
         <View key={k} style={styles.metricCell}>
           <Text style={styles.metricKey}>{k}</Text>
           <Text style={styles.metricVal} numberOfLines={1}>{v}</Text>
         </View>
       ))}
+    </View>
+  );
+
+  // Lencana diagnosis per produk/iklan.
+  const renderDiagBadges = (diagnosis?: DiagKey[]) => {
+    if (!diagnosis || diagnosis.length === 0) return null;
+    return (
+      <View style={styles.diagBadgeRow}>
+        {diagnosis.map((k) => {
+          const meta = DIAG_META[k];
+          if (!meta) return null;
+          return (
+            <View key={k} style={[styles.diagBadge, { backgroundColor: meta.bg, borderColor: meta.color + '55' }]}>
+              <Text style={[styles.diagBadgeText, { color: meta.color }]}>{meta.label}</Text>
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
+  // Corong Traffic -> CTR -> CVR (warna hijau/merah menurut patokan dari backend: CTR >= 3%, CVR >= 5%).
+  const renderFunnel = (title: string, m: Metrics, info: DiagInfo | null) => {
+    const t = info?.diagnosis_thresholds;
+    const days = info?.period_days || 1;
+    const ctr = m.impression > 0 ? m.clicks / m.impression : 0;
+    const cvr = cvrOf(m);
+    const aov = aovOf(m);
+    const ok = '#2e7d32';
+    const bad = '#c62828';
+    const steps = [
+      {
+        key: 'traffic', label: '1. Traffic (Dilihat)', value: num(m.impression),
+        sub: `≈ ${num(Math.round(m.impression / days))} / hari`,
+        color: t ? (m.impression >= t.min_impression ? ok : bad) : '#111827',
+      },
+      {
+        key: 'ctr', label: '2. CTR (klik ÷ tayangan)', value: pct(ctr),
+        sub: `${num(m.clicks)} klik • patokan ≥ ${num((t?.min_ctr ?? 0.03) * 100)}%`,
+        color: ctr >= (t?.min_ctr ?? 0.03) ? ok : bad,
+      },
+      {
+        key: 'cvr', label: '3. CVR (pesanan ÷ klik)', value: pct(cvr),
+        sub: `${num(m.orders)} pesanan • ${aov > 0 ? `${rupiah(aov)}/pesanan` : 'belum ada pesanan'}`,
+        color: cvr >= (t?.min_cvr ?? 0.05) ? ok : bad,
+      },
+    ];
+    return (
+      <View style={styles.funnelBox}>
+        <Text style={styles.funnelTitle}>{title}</Text>
+        {steps.map((s) => (
+          <View key={s.key} style={[styles.funnelStep, { borderLeftColor: s.color }]}>
+            <Text style={styles.funnelLabel}>{s.label}</Text>
+            <Text style={[styles.funnelValue, { color: s.color }]}>{s.value}</Text>
+            <Text style={styles.funnelSub}>{s.sub}</Text>
+          </View>
+        ))}
+      </View>
+    );
+  };
+
+  // Ringkasan jumlah per lencana diagnosis (ketuk untuk memfilter) + legenda rumus/ambang.
+  const renderDiagFilter = (
+    counts: Record<DiagKey, number>,
+    selected: DiagKey | '',
+    onSelect: (k: DiagKey | '') => void,
+    info: DiagInfo | null
+  ) => (
+    <View style={{ marginBottom: 8 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 4 }}>
+        <TouchableOpacity
+          style={[styles.filterBtn, selected === '' && styles.filterBtnActive]}
+          onPress={() => onSelect('')}
+        >
+          <Text style={[styles.filterText, selected === '' && styles.filterTextActive]}>Tanpa filter</Text>
+        </TouchableOpacity>
+        {DIAG_ORDER.map((k) => {
+          const meta = DIAG_META[k];
+          const isSel = selected === k;
+          return (
+            <TouchableOpacity
+              key={k}
+              style={[styles.filterBtn, { borderColor: meta.color + '88' }, isSel && { backgroundColor: meta.color, borderColor: meta.color }]}
+              onPress={() => onSelect(isSel ? '' : k)}
+            >
+              <Text style={[styles.filterText, { color: meta.color }, isSel && styles.filterTextActive]}>
+                {`${meta.label} (${counts[k]})`}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+      <Text style={styles.legendText}>{diagLegendText(info)}</Text>
+    </View>
+  );
+
+  // Pilihan urutan (mirip urut per kolom di website).
+  const renderSortChips = () => (
+    <View style={{ marginBottom: 8 }}>
+      <Text style={styles.sortLabel}>Urutkan (terbesar dulu):</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        {SORT_OPTIONS.map((o) => (
+          <TouchableOpacity
+            key={o.key}
+            style={[styles.filterBtn, sortKey === o.key && styles.filterBtnActive]}
+            onPress={() => setSortKey(o.key)}
+          >
+            <Text style={[styles.filterText, sortKey === o.key && styles.filterTextActive]}>{o.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </ScrollView>
     </View>
   );
 
@@ -435,6 +670,10 @@ export default function IklanShopeeScreen() {
                 {renderStat('Produk Terjual', num(report.items_sold))}
                 {renderStat('Biaya / Konversi', report.orders > 0 ? rupiah(report.cost / report.orders) : '-')}
               </View>
+              <View style={styles.statRow}>
+                {renderStat('CVR (pesanan ÷ klik)', pct(report.clicks > 0 ? report.orders / report.clicks : 0))}
+                {renderStat('Nilai / Pesanan', report.orders > 0 ? rupiah(report.gmv / report.orders) : '-')}
+              </View>
             </>
           )}
         </View>
@@ -496,8 +735,17 @@ export default function IklanShopeeScreen() {
               </ScrollView>
               {adListLoading && <ActivityIndicator style={{ marginVertical: 16 }} color="#4f46e5" />}
               {!!adListError && <Text style={styles.errText}>{adListError}</Text>}
+              {!adListLoading && !adListError && adList.length > 0 && hasAdDiagnosis && (
+                <>
+                  {renderFunnel('Corong Iklan Individual (Traffic → CTR → CVR)', adTotals, adInfo)}
+                  {renderDiagFilter(adDiagCounts, adDiagFilter, setAdDiagFilter, adInfo)}
+                </>
+              )}
+              {!adListLoading && !adListError && adList.length > 0 && renderSortChips()}
               {!adListLoading && !adListError && filteredAds.length === 0 && (
-                <Text style={styles.muted}>Tidak ada iklan pada periode ini.</Text>
+                <Text style={styles.muted}>
+                  {adList.length > 0 && adDiagFilter ? 'Tidak ada iklan dengan diagnosis ini.' : 'Tidak ada iklan pada periode ini.'}
+                </Text>
               )}
               {filteredAds.map((ad) => (
                 <View key={ad.id} style={styles.adCard}>
@@ -510,6 +758,7 @@ export default function IklanShopeeScreen() {
                       .filter(Boolean)
                       .join(' • ')}
                   </Text>
+                  {renderDiagBadges(ad.diagnosis)}
                   {renderMetricRow(ad.metrics)}
                 </View>
               ))}
@@ -534,12 +783,23 @@ export default function IklanShopeeScreen() {
                   {renderMetricRow(gms.campaign.metrics, true)}
                 </View>
               )}
+              {gms?.campaign && hasGmsDiagnosis && (
+                <>
+                  {renderFunnel('Corong Iklan Produk Otomatis (Traffic → CTR → CVR)', gms.campaign.metrics, gms)}
+                  {renderDiagFilter(gmsDiagCounts, gmsDiagFilter, setGmsDiagFilter, gms)}
+                </>
+              )}
+              {gms?.campaign && (gms.items || []).length > 0 && renderSortChips()}
+              {gms?.campaign && gmsDiagFilter && gmsItems.length === 0 && (
+                <Text style={styles.muted}>Tidak ada produk dengan diagnosis ini.</Text>
+              )}
               {gmsItems.map((it) => (
                 <View key={it.item_id} style={styles.adCard}>
                   <View style={styles.adHead}>
                     <Text style={styles.adName} numberOfLines={2}>{it.name}</Text>
                     {it.is_deleted ? statusChip('ended', 'Dihapus') : null}
                   </View>
+                  {renderDiagBadges(it.diagnosis)}
                   {renderMetricRow(it.metrics, true)}
                 </View>
               ))}
@@ -615,4 +875,15 @@ const styles = StyleSheet.create({
   metricCell: { width: '33.33%', paddingVertical: 4, paddingRight: 4 },
   metricKey: { fontSize: 10, color: '#6b7280' },
   metricVal: { fontSize: 12, fontWeight: '600', color: '#111827' },
+  diagBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 6 },
+  diagBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 10, borderWidth: 1 },
+  diagBadgeText: { fontSize: 10, fontWeight: '700' },
+  funnelBox: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, padding: 10, marginBottom: 10, backgroundColor: '#fff' },
+  funnelTitle: { fontSize: 13, fontWeight: 'bold', color: '#1f2937', marginBottom: 6 },
+  funnelStep: { borderLeftWidth: 4, paddingLeft: 8, marginBottom: 6 },
+  funnelLabel: { fontSize: 11, color: '#6b7280' },
+  funnelValue: { fontSize: 17, fontWeight: 'bold' },
+  funnelSub: { fontSize: 11, color: '#6b7280' },
+  legendText: { fontSize: 10.5, color: '#6b7280', lineHeight: 15 },
+  sortLabel: { fontSize: 11, color: '#6b7280', marginBottom: 4 },
 });
