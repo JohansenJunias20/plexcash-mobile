@@ -8,6 +8,9 @@ import {
   ActivityIndicator,
   RefreshControl,
   TextInput,
+  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,10 +18,17 @@ import { useNavigation, DrawerActions } from '@react-navigation/native';
 
 import ApiService from '../../services/api';
 import AppPicker from '../../components/AppPicker';
+import { useAuth } from '../../context/AuthContext';
+import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
-// Endpoint (sudah ada di backend, hanya dibaca): /get/shopee/ads/{balance,report,list,gms_detail}
+// Baca: /get/shopee/ads/{balance,report,list,gms_detail}
+// Aksi ubah (butuh backend v1.12.157+; backend lama membalas 404 -> pesan gagal tampil di dialog):
+//   POST /post/shopee/ads/manual_ad_action        (jeda/lanjutkan/hentikan/hapus/ubah modal/ubah target ROAS iklan individual)
+//   POST /post/shopee/ads/gms_campaign_action     (jeda/lanjutkan Iklan Produk Otomatis)
+//   POST /post/shopee/ads/edit_gms_item_product_campaign (Hapus/Tambah produk di Iklan Produk Otomatis; route lama)
+// Semua aksi lewat dialog konfirmasi yang menyebut nilai lama -> baru; aksi permanen butuh centang pengaman.
 
 // Diagnosis corong Traffic -> CTR -> CVR. Aturan & ambang dihitung di backend
 // (Server/API/ShopeeAdsDiagnosis.ts, backend v1.12.156+) dan dikirim bersama data; di sini hanya ditampilkan.
@@ -59,6 +69,10 @@ interface AdRow {
   status_key: string;
   status: string;
   modal: string;
+  // Field tambahan dari backend baru (aksi ubah iklan); backend lama tidak mengirimnya.
+  budget_total?: number;
+  bidding_method?: string;
+  roas_target?: number | null;
   item_count: number;
   metrics: Metrics;
   diagnosis?: DiagKey[];
@@ -72,6 +86,58 @@ interface GmsItemRow {
   metrics: Metrics;
   diagnosis?: DiagKey[];
 }
+
+// ===== Aksi ubah iklan (cermin web; pagar status juga dicek ulang di backend API/ShopeeAdsActions.ts) =====
+type ActionKind =
+  | 'pause' | 'resume' | 'stop' | 'delete' | 'change_budget' | 'change_roas_target'
+  | 'gms_pause' | 'gms_resume' | 'gms_item_remove' | 'gms_item_add';
+
+interface ActionDlg {
+  kind: ActionKind;
+  targetId: number; // campaign_id (iklan) atau item_id (produk otomatis)
+  name: string;
+  shopId: number;
+  oldText: string;
+  input: string;
+  unlimited: boolean;
+  ack: boolean;
+  submitting: boolean;
+  error: string;
+}
+
+const ACTION_META: Record<ActionKind, { title: string; confirm: string; permanent: boolean; done: string }> = {
+  pause: { title: 'Jeda iklan?', confirm: 'Jeda iklan', permanent: false, done: 'dijeda' },
+  resume: { title: 'Lanjutkan iklan?', confirm: 'Lanjutkan iklan', permanent: false, done: 'dilanjutkan' },
+  stop: { title: 'Hentikan iklan secara permanen?', confirm: 'Hentikan permanen', permanent: true, done: 'dihentikan' },
+  delete: { title: 'Hapus iklan secara permanen?', confirm: 'Hapus permanen', permanent: true, done: 'dihapus' },
+  change_budget: { title: 'Ubah modal iklan', confirm: 'Simpan modal', permanent: false, done: 'diubah modalnya' },
+  change_roas_target: { title: 'Ubah target ROAS', confirm: 'Simpan target ROAS', permanent: false, done: 'diubah target ROAS-nya' },
+  gms_pause: { title: 'Jeda Iklan Produk Otomatis?', confirm: 'Jeda kampanye', permanent: false, done: 'dijeda' },
+  gms_resume: { title: 'Lanjutkan Iklan Produk Otomatis?', confirm: 'Lanjutkan kampanye', permanent: false, done: 'dilanjutkan' },
+  gms_item_remove: { title: 'Hapus produk dari iklan otomatis?', confirm: 'Hapus produk', permanent: false, done: 'dihapus dari iklan otomatis' },
+  gms_item_add: { title: 'Tambah produk ke iklan otomatis?', confirm: 'Tambah produk', permanent: false, done: 'ditambahkan ke iklan otomatis' },
+};
+
+// Parse angka isian ("6,5" / "25.000" / "Rp 25000") menjadi number; NaN bila tidak valid.
+const parseNumberInput = (raw: string, allowDecimal: boolean): number => {
+  let s = String(raw || '').replace(/[Rp\s]/gi, '');
+  if (!s) return NaN;
+  if (allowDecimal) {
+    s = s.replace(/\./g, '').replace(',', '.');
+    if (!/^\d+(\.\d+)?$/.test(s)) return NaN;
+  } else {
+    s = s.replace(/[.,]/g, '');
+    if (!/^\d+$/.test(s)) return NaN;
+  }
+  return Number(s);
+};
+
+const adCanPause = (a: { status_key: string }) => a.status_key === 'ongoing';
+const adCanResume = (a: { status_key: string }) => a.status_key === 'paused';
+const adIsLive = (a: { status_key: string }) => ['ongoing', 'paused', 'scheduled'].includes(a.status_key);
+const adCanDelete = (a: { status_key: string }) => ['closed', 'ended'].includes(a.status_key);
+
+const ADMIN_EMAILS = ['johansen.junias17@gmail.com'];
 
 interface GmsAdDetail extends DiagInfo {
   has_campaign: boolean;
@@ -216,6 +282,14 @@ const unwrap = (res: any, fallback: string) => {
 export default function IklanShopeeScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const { access, role } = useAccess();
+  // Tombol aksi ubah hanya untuk akun berizin update (backend tetap memeriksa ulang: izin update + menu iklan_shopee).
+  const isAdminRole = ADMIN_EMAILS.includes(((user as any)?.email || '').toLowerCase()) || role === 'admin';
+  const canEdit = isAdminRole || !(access as any)?.actions || !!(access as any).actions.update;
+
+  const [actionDlg, setActionDlg] = useState<ActionDlg | null>(null);
+  const [notice, setNotice] = useState('');
 
   const [shops, setShops] = useState<any[]>([]);
   const [shopId, setShopId] = useState<number>(0);
@@ -247,6 +321,7 @@ export default function IklanShopeeScreen() {
   const reportGuard = useRequestGuard();
   const listGuard = useRequestGuard();
   const gmsGuard = useRequestGuard();
+  const actionGuard = useRequestGuard();
 
   const period = useMemo(() => PERIOD_OPTIONS.find((p) => p.key === periodKey) || PERIOD_OPTIONS[0], [periodKey]);
 
@@ -254,6 +329,10 @@ export default function IklanShopeeScreen() {
     reportGuard.invalidate();
     listGuard.invalidate();
     gmsGuard.invalidate();
+    // Aksi ubah yang masih berjalan untuk toko lama tidak boleh menyentuh state toko baru (aturan 35).
+    actionGuard.invalidate();
+    setActionDlg(null);
+    setNotice('');
     setSaldo(0);
     setReport(EMPTY_REPORT);
     setError('');
@@ -268,7 +347,7 @@ export default function IklanShopeeScreen() {
     setGmsError('');
     setGmsLoading(false);
     setLoading(false);
-  }, [reportGuard, listGuard, gmsGuard]);
+  }, [reportGuard, listGuard, gmsGuard, actionGuard]);
 
   // Daftar toko Shopee
   useEffect(() => {
@@ -379,6 +458,150 @@ export default function IklanShopeeScreen() {
       if (reportGuard.isCurrent(requestId)) setLoading(false);
     }
   }, [shopId, period, reportGuard, fetchAdList, fetchGms]);
+
+  // ===== Aksi ubah iklan: dialog konfirmasi -> kirim -> perbarui baris tanpa muat ulang =====
+  const openAction = useCallback(
+    (kind: ActionKind, targetId: number, name: string, oldText: string, input = '') => {
+      if (!shopId) return;
+      setNotice('');
+      setActionDlg({ kind, targetId, name, shopId, oldText, input, unlimited: false, ack: false, submitting: false, error: '' });
+    },
+    [shopId]
+  );
+
+  const closeAction = useCallback(() => {
+    setActionDlg((d) => (d && !d.submitting ? null : d));
+  }, []);
+
+  const patchAction = useCallback((patch: Partial<ActionDlg>) => {
+    setActionDlg((d) => (d ? { ...d, ...patch, error: '' } : d));
+  }, []);
+
+  const submitAction = useCallback(async () => {
+    const dlg = actionDlg;
+    if (!dlg || dlg.submitting) return;
+    const meta = ACTION_META[dlg.kind];
+    const fail = (error: string) => setActionDlg({ ...dlg, error });
+    if (meta.permanent && !dlg.ack) return fail('Centang pernyataan di atas terlebih dahulu.');
+
+    let url = '/post/shopee/ads/manual_ad_action';
+    const body: any = { id_ecommerce: dlg.shopId };
+    if (dlg.kind === 'gms_pause' || dlg.kind === 'gms_resume') {
+      url = '/post/shopee/ads/gms_campaign_action';
+      body.campaign_id = dlg.targetId;
+      body.edit_action = dlg.kind === 'gms_pause' ? 'pause' : 'resume';
+    } else if (dlg.kind === 'gms_item_remove' || dlg.kind === 'gms_item_add') {
+      url = '/post/shopee/ads/edit_gms_item_product_campaign';
+      const cid = Number(gms?.campaign?.id) || 0;
+      if (cid > 0) body.campaign_id = cid;
+      body.edit_action = dlg.kind === 'gms_item_remove' ? 'remove' : 'add';
+      body.item_id_list = [dlg.targetId];
+    } else {
+      body.campaign_id = dlg.targetId;
+      body.edit_action = dlg.kind;
+      if (dlg.kind === 'change_budget') {
+        if (dlg.unlimited) {
+          body.unlimited = true;
+        } else {
+          const n = parseNumberInput(dlg.input, false);
+          if (!(n > 0)) return fail('Isi modal dengan angka rupiah lebih dari 0, atau pilih Tak Terbatas.');
+          body.budget = n;
+        }
+      }
+      if (dlg.kind === 'change_roas_target') {
+        const n = parseNumberInput(dlg.input, true);
+        if (!Number.isFinite(n) || n < 1 || n > 100) return fail('Target ROAS harus berupa angka antara 1 dan 100.');
+        body.roas_target = n;
+      }
+    }
+
+    // Aturan 35: pindah toko saat aksi berjalan -> resetData() meng-invalidate penjaga ini dan hasil lama diabaikan.
+    const requestId = actionGuard.begin();
+    setActionDlg({ ...dlg, submitting: true, error: '' });
+    try {
+      const res = await ApiService.post(url, body);
+      if (!actionGuard.isCurrent(requestId)) return;
+      if (!res || typeof res !== 'object' || !res.status || res.data?.error) {
+        throw new Error(
+          (res && typeof res === 'object' && (res.message || res.data?.message || res.data?.error)) ||
+            'Gagal mengubah iklan di Shopee'
+        );
+      }
+      const data = res.data || {};
+      const verifiedNote =
+        data.verified === false
+          ? ' Shopee menerima perubahan, tetapi statusnya belum terbaca; tarik layar untuk memuat ulang beberapa detik lagi.'
+          : '';
+      setNotice(
+        data.no_change
+          ? `"${dlg.name}" sudah dalam kondisi tersebut (tidak ada yang diubah).`
+          : `"${dlg.name}" berhasil ${meta.done}.${verifiedNote}`
+      );
+
+      if (dlg.kind === 'gms_pause' || dlg.kind === 'gms_resume') {
+        const statusKey: string = data.status_key || (dlg.kind === 'gms_pause' ? 'paused' : 'ongoing');
+        setGms((prev) =>
+          prev && prev.campaign
+            ? {
+                ...prev,
+                campaign: {
+                  ...prev.campaign,
+                  status_key: statusKey,
+                  status: statusKey === 'paused' ? 'Dijeda' : statusKey === 'ongoing' ? 'Berjalan' : prev.campaign.status,
+                },
+              }
+            : prev
+        );
+      } else if (dlg.kind === 'gms_item_remove' || dlg.kind === 'gms_item_add') {
+        const nextDeleted = dlg.kind === 'gms_item_remove';
+        setGms((prev) => {
+          if (!prev || !prev.campaign) return prev;
+          const existing = prev.items.find((x) => x.item_id === dlg.targetId);
+          const changed = Boolean(existing?.is_deleted) !== nextDeleted;
+          return {
+            ...prev,
+            campaign: changed
+              ? {
+                  ...prev.campaign,
+                  deleted_item_count: Math.max(0, (prev.campaign.deleted_item_count || 0) + (nextDeleted ? 1 : -1)),
+                  selected_item_count: Math.max(0, (prev.campaign.selected_item_count || 0) + (nextDeleted ? -1 : 1)),
+                }
+              : prev.campaign,
+            items: prev.items.map((x) =>
+              x.item_id === dlg.targetId
+                ? { ...x, is_deleted: nextDeleted, status: nextDeleted ? 'Terhapus' : 'Aktif', diagnosis: nextDeleted ? [] : x.diagnosis }
+                : x
+            ),
+          };
+        });
+      } else if (dlg.kind === 'delete') {
+        setAdList((prev) => prev.filter((a) => a.id !== dlg.targetId));
+      } else {
+        const ad = data.ad || {};
+        setAdList((prev) =>
+          prev.map((a) =>
+            a.id !== dlg.targetId
+              ? a
+              : {
+                  ...a,
+                  status_key: ad.status_key || a.status_key,
+                  status: ad.status || a.status,
+                  modal: ad.modal ?? a.modal,
+                  budget_total: ad.budget_total ?? a.budget_total,
+                  roas_target: ad.roas_target !== undefined ? ad.roas_target : a.roas_target,
+                }
+          )
+        );
+      }
+      setActionDlg(null);
+    } catch (e: any) {
+      if (!actionGuard.isCurrent(requestId)) return;
+      let msg = String(e?.message || e);
+      if (msg === 'Unauthorized') msg = 'Akun ini tidak punya izin mengubah iklan (butuh izin ubah/update dan menu Iklan Shopee).';
+      if (isAdsAuthExpired(msg)) setExpired(true);
+      setActionDlg((d) => (d ? { ...d, submitting: false, error: msg } : d));
+    }
+  }, [actionDlg, actionGuard, gms]);
 
   // Ganti toko / periode: kosongkan data lama lalu muat ulang.
   useEffect(() => {
@@ -584,6 +807,67 @@ export default function IklanShopeeScreen() {
     </View>
   );
 
+  // Tombol aksi kecil (sama gaya dengan chip filter).
+  const actBtn = (label: string, onPress: () => void, tone: 'default' | 'primary' | 'danger' = 'default') => (
+    <TouchableOpacity
+      key={label}
+      style={[styles.actBtn, tone === 'primary' && styles.actBtnPrimary, tone === 'danger' && styles.actBtnDanger]}
+      onPress={onPress}
+    >
+      <Text style={[styles.actBtnText, tone === 'primary' && { color: '#4f46e5' }, tone === 'danger' && { color: '#b91c1c' }]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
+  // Aksi per iklan individual sesuai status (cermin web): Jeda/Lanjutkan, Ubah Modal, Target ROAS, Hentikan, Hapus.
+  const renderAdActions = (ad: AdRow) => {
+    if (!canEdit) return null;
+    const btns: React.ReactNode[] = [];
+    if (adCanPause(ad)) btns.push(actBtn('Jeda', () => openAction('pause', ad.id, ad.name, `Status: ${ad.status}`)));
+    if (adCanResume(ad)) btns.push(actBtn('Lanjutkan', () => openAction('resume', ad.id, ad.name, `Status: ${ad.status}`), 'primary'));
+    if (adIsLive(ad)) {
+      btns.push(
+        actBtn('Ubah Modal', () =>
+          openAction('change_budget', ad.id, ad.name, `Modal sekarang: ${ad.modal}`, (ad.budget_total || 0) > 0 ? String(ad.budget_total) : '')
+        )
+      );
+      if (typeof ad.roas_target === 'number') {
+        btns.push(
+          actBtn('Target ROAS', () =>
+            openAction('change_roas_target', ad.id, ad.name, `Target ROAS sekarang: ${dec(ad.roas_target as number)}`, String(ad.roas_target).replace('.', ','))
+          )
+        );
+      }
+      btns.push(actBtn('Hentikan', () => openAction('stop', ad.id, ad.name, `Status: ${ad.status}`), 'danger'));
+    }
+    if (adCanDelete(ad)) btns.push(actBtn('Hapus', () => openAction('delete', ad.id, ad.name, `Status: ${ad.status}`), 'danger'));
+    return btns.length > 0 ? <View style={styles.actionRow}>{btns}</View> : null;
+  };
+
+  // Teks perubahan di dialog konfirmasi (nilai lama -> baru).
+  const dialogChangeText = (d: ActionDlg): string => {
+    switch (d.kind) {
+      case 'pause': return 'Status: Berjalan → Dijeda. Iklan berhenti tayang dan biaya berhenti terpakai sampai dilanjutkan.';
+      case 'resume': return 'Status: Dijeda → Berjalan. Iklan tayang lagi dan biaya iklan mulai terpakai kembali.';
+      case 'stop': return 'Status: → Dihentikan. Iklan berhenti tayang dan TIDAK bisa dilanjutkan lagi (harus membuat iklan baru).';
+      case 'delete': return 'Iklan dihapus dari daftar dan TIDAK bisa dikembalikan.';
+      case 'change_budget': {
+        const n = parseNumberInput(d.input, false);
+        return `${d.oldText} → ${d.unlimited ? 'Tak Terbatas' : n > 0 ? rupiah(n) : '(isi angka)'}. Modal berpengaruh ke jumlah biaya yang boleh terpakai.`;
+      }
+      case 'change_roas_target': {
+        const n = parseNumberInput(d.input, true);
+        return `${d.oldText} → ${Number.isFinite(n) ? dec(n) : '(isi angka)'}. Shopee akan belajar ulang untuk target baru; hindari mengubah lebih dari sekali dalam 7 hari.`;
+      }
+      case 'gms_pause': return 'Status: Berjalan → Dijeda. Seluruh produk di Iklan Produk Otomatis berhenti tayang dan biaya berhenti terpakai sampai dilanjutkan.';
+      case 'gms_resume': return 'Status: Dijeda → Berjalan. Iklan Produk Otomatis tayang lagi dan biaya iklan mulai terpakai kembali.';
+      case 'gms_item_remove': return `${d.oldText} → Terhapus. Produk dikeluarkan dari Iklan Produk Otomatis (tidak lagi diiklankan); bisa ditambahkan kembali lewat tombol Tambah.`;
+      case 'gms_item_add': return `${d.oldText} → Aktif. Produk dimasukkan kembali ke Iklan Produk Otomatis dan mulai diiklankan.`;
+      default: return '';
+    }
+  };
+
   const dailyRows = period.days > 1 ? [...report.daily].sort((a, b) => String(b.date).localeCompare(String(a.date))) : [];
 
   return (
@@ -641,6 +925,12 @@ export default function IklanShopeeScreen() {
           <View style={[styles.banner, { backgroundColor: '#fee2e2', borderColor: '#ef4444' }]}>
             <Ionicons name="alert-circle-outline" size={18} color="#b91c1c" />
             <Text style={[styles.bannerText, { color: '#991b1b' }]}>{error}</Text>
+          </View>
+        )}
+        {!!notice && (
+          <View style={[styles.banner, { backgroundColor: '#dcfce7', borderColor: '#16a34a' }]}>
+            <Ionicons name="checkmark-circle-outline" size={18} color="#166534" />
+            <Text style={[styles.bannerText, { color: '#166534' }]}>{notice}</Text>
           </View>
         )}
 
@@ -754,12 +1044,19 @@ export default function IklanShopeeScreen() {
                     {statusChip(ad.status_key, ad.status)}
                   </View>
                   <Text style={styles.adSub}>
-                    {[ad.type, ad.placement, ad.modal ? `Modal ${ad.modal}` : '', `${ad.item_count || 0} produk`]
+                    {[
+                      ad.type,
+                      ad.placement,
+                      ad.modal ? `Modal ${ad.modal}` : '',
+                      typeof ad.roas_target === 'number' ? `Target ROAS ${dec(ad.roas_target)}` : '',
+                      `${ad.item_count || 0} produk`,
+                    ]
                       .filter(Boolean)
                       .join(' • ')}
                   </Text>
                   {renderDiagBadges(ad.diagnosis)}
                   {renderMetricRow(ad.metrics)}
+                  {renderAdActions(ad)}
                 </View>
               ))}
             </>
@@ -781,6 +1078,19 @@ export default function IklanShopeeScreen() {
                     {gms.campaign.deleted_item_count ? ` • ${gms.campaign.deleted_item_count} dihapus` : ''}
                   </Text>
                   {renderMetricRow(gms.campaign.metrics, true)}
+                  {canEdit && (gms.campaign.status_key === 'ongoing' || gms.campaign.status_key === 'paused') && (
+                    <View style={styles.actionRow}>
+                      {gms.campaign.status_key === 'ongoing'
+                        ? actBtn('Jeda kampanye', () =>
+                            openAction('gms_pause', Number(gms.campaign?.id) || 0, gms.campaign?.name || 'Iklan Produk Otomatis', `Status: ${gms.campaign?.status}`)
+                          )
+                        : actBtn(
+                            'Lanjutkan kampanye',
+                            () => openAction('gms_resume', Number(gms.campaign?.id) || 0, gms.campaign?.name || 'Iklan Produk Otomatis', `Status: ${gms.campaign?.status}`),
+                            'primary'
+                          )}
+                    </View>
+                  )}
                 </View>
               )}
               {gms?.campaign && hasGmsDiagnosis && (
@@ -801,6 +1111,13 @@ export default function IklanShopeeScreen() {
                   </View>
                   {renderDiagBadges(it.diagnosis)}
                   {renderMetricRow(it.metrics, true)}
+                  {canEdit && gms?.campaign && (
+                    <View style={styles.actionRow}>
+                      {it.is_deleted
+                        ? actBtn('Tambah', () => openAction('gms_item_add', it.item_id, it.name, 'Status: Terhapus'), 'primary')
+                        : actBtn('Hapus', () => openAction('gms_item_remove', it.item_id, it.name, 'Status: Aktif'), 'danger')}
+                    </View>
+                  )}
                 </View>
               ))}
             </>
@@ -808,6 +1125,87 @@ export default function IklanShopeeScreen() {
         </View>
         <View style={{ height: 24 }} />
       </ScrollView>
+
+      {/* Dialog konfirmasi aksi ubah iklan */}
+      <Modal visible={!!actionDlg} transparent animationType="fade" onRequestClose={closeAction}>
+        <KeyboardAvoidingView style={styles.dlgOverlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          {actionDlg && (
+            <View style={styles.dlgCard}>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                <Text style={styles.dlgTitle}>{ACTION_META[actionDlg.kind].title}</Text>
+                <Text style={styles.dlgName}>{actionDlg.name}</Text>
+                <Text style={styles.dlgText}>{dialogChangeText(actionDlg)}</Text>
+
+                {actionDlg.kind === 'change_budget' && (
+                  <>
+                    <TextInput
+                      style={[styles.dlgInput, actionDlg.unlimited && { backgroundColor: '#f3f4f6' }]}
+                      placeholder="Modal baru (Rp)"
+                      placeholderTextColor="#9ca3af"
+                      keyboardType="number-pad"
+                      editable={!actionDlg.unlimited && !actionDlg.submitting}
+                      value={actionDlg.input}
+                      onChangeText={(v) => patchAction({ input: v })}
+                    />
+                    <TouchableOpacity
+                      style={styles.dlgCheckRow}
+                      disabled={actionDlg.submitting}
+                      onPress={() => patchAction({ unlimited: !actionDlg.unlimited })}
+                    >
+                      <Ionicons name={actionDlg.unlimited ? 'checkbox' : 'square-outline'} size={22} color="#4f46e5" />
+                      <Text style={styles.dlgCheckText}>Tak Terbatas</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+                {actionDlg.kind === 'change_roas_target' && (
+                  <TextInput
+                    style={styles.dlgInput}
+                    placeholder="Target ROAS baru"
+                    placeholderTextColor="#9ca3af"
+                    keyboardType="decimal-pad"
+                    editable={!actionDlg.submitting}
+                    value={actionDlg.input}
+                    onChangeText={(v) => patchAction({ input: v })}
+                  />
+                )}
+                {ACTION_META[actionDlg.kind].permanent && (
+                  <TouchableOpacity
+                    style={styles.dlgCheckRow}
+                    disabled={actionDlg.submitting}
+                    onPress={() => patchAction({ ack: !actionDlg.ack })}
+                  >
+                    <Ionicons name={actionDlg.ack ? 'checkbox' : 'square-outline'} size={22} color="#b91c1c" />
+                    <Text style={[styles.dlgCheckText, { color: '#b91c1c' }]}>Saya mengerti aksi ini permanen dan tidak bisa dibatalkan.</Text>
+                  </TouchableOpacity>
+                )}
+                {!!actionDlg.error && <Text style={styles.dlgErr}>{actionDlg.error}</Text>}
+              </ScrollView>
+
+              <View style={styles.dlgBtnRow}>
+                <TouchableOpacity style={styles.dlgBtn} onPress={closeAction} disabled={actionDlg.submitting}>
+                  <Text style={styles.dlgBtnText}>Batal</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.dlgBtn,
+                    styles.dlgBtnPrimary,
+                    ACTION_META[actionDlg.kind].permanent && { backgroundColor: '#c62828' },
+                    (actionDlg.submitting || (ACTION_META[actionDlg.kind].permanent && !actionDlg.ack)) && { opacity: 0.5 },
+                  ]}
+                  onPress={submitAction}
+                  disabled={actionDlg.submitting || (ACTION_META[actionDlg.kind].permanent && !actionDlg.ack)}
+                >
+                  {actionDlg.submitting ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={[styles.dlgBtnText, { color: '#fff' }]}>{ACTION_META[actionDlg.kind].confirm}</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -886,4 +1284,22 @@ const styles = StyleSheet.create({
   funnelSub: { fontSize: 11, color: '#6b7280' },
   legendText: { fontSize: 10.5, color: '#6b7280', lineHeight: 15 },
   sortLabel: { fontSize: 11, color: '#6b7280', marginBottom: 4 },
+  actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  actBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6, borderWidth: 1, borderColor: '#d1d5db', backgroundColor: '#fff' },
+  actBtnPrimary: { borderColor: '#4f46e5' },
+  actBtnDanger: { borderColor: '#fca5a5' },
+  actBtnText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  dlgOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 20 },
+  dlgCard: { backgroundColor: '#fff', borderRadius: 12, padding: 16, maxHeight: '85%' },
+  dlgTitle: { fontSize: 16, fontWeight: 'bold', color: '#111827', marginBottom: 6 },
+  dlgName: { fontSize: 13, fontWeight: '600', color: '#374151', marginBottom: 8 },
+  dlgText: { fontSize: 13, color: '#4b5563', lineHeight: 19, marginBottom: 10 },
+  dlgInput: { borderWidth: 1, borderColor: '#d1d5db', borderRadius: 6, paddingHorizontal: 10, paddingVertical: 8, fontSize: 14, color: '#111827', marginBottom: 8 },
+  dlgCheckRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
+  dlgCheckText: { flex: 1, fontSize: 13, color: '#374151' },
+  dlgErr: { fontSize: 13, color: '#b91c1c', marginTop: 4, marginBottom: 4 },
+  dlgBtnRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 12 },
+  dlgBtn: { minWidth: 90, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 8, borderWidth: 1, borderColor: '#d1d5db' },
+  dlgBtnPrimary: { backgroundColor: '#4f46e5', borderColor: 'transparent' },
+  dlgBtnText: { fontSize: 14, fontWeight: '600', color: '#374151' },
 });
