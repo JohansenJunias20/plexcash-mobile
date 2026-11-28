@@ -821,7 +821,20 @@ export default function PembelianPelunasanScreen() {
                       <View style={[styles.badge, { backgroundColor: badge.bg }]}>
                         <Text style={[styles.badgeText, { color: badge.text }]}>{badge.label}</Text>
                       </View>
-                      <Text style={styles.itemCodeText}>{badge.code}</Text>
+                      {/* Ketuk kode nota -> buka Rincian Pembelian / DP Beli (Valas DP -> Konversi Valas tab DP). Retur belum punya tautan per ID di mobile. */}
+                      {(item.idPembelian || 0) > 0 || (item.idDP || 0) > 0 ? (
+                        <TouchableOpacity
+                          onPress={() => {
+                            if ((item.idPembelian || 0) > 0) navigation.navigate('PembelianRincian', { id: item.idPembelian });
+                            else if (item.source_type === 'valas_dp_pembelian') navigation.navigate('KonversiValas', { tab: 'dp', ts: Date.now() });
+                            else navigation.navigate('PembelianDPBeli', { id: item.idDP, ts: Date.now() });
+                          }}
+                        >
+                          <Text style={[styles.itemCodeText, { color: badge.text, textDecorationLine: 'underline' }]}>{badge.code}</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={styles.itemCodeText}>{badge.code}</Text>
+                      )}
                     </View>
                     <TouchableOpacity onPress={() => handleRemoveItem(idx)} style={styles.trashBtn}>
                       <Ionicons name="trash-outline" size={20} color="#EF4444" />
