@@ -510,7 +510,7 @@ export default function PesananV2Screen() {
     try {
       const storeIds = targetEcommerces.map((store: any) => store.id).join(",");
       const res = await ApiService.authenticatedRequest(
-        `/get/ecommerce/order/date/${dStart}/${dEnd}?id_ecommerce=${storeIds}&mode=cepat&t=${Date.now()}`
+        `/get/ecommerce/order/date/${dStart}/${dEnd}?id_ecommerce=${storeIds}&mode=cepat&booking_only=1&t=${Date.now()}`
       );
       
       let allKilatOrders: any[] = [];

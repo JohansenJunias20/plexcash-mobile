@@ -146,7 +146,7 @@ export async function fetchKilatCardsByIds(idOnlines: string[], rows: any[]): Pr
   const now = Math.floor(Date.now() / 1000);
   const start = now - 10 * 24 * 3600;
   const res = await ApiService.authenticatedRequest(
-    `/get/ecommerce/order/date/${start}/${now}?id_ecommerce=${ecommerceList.map((e: any) => e.id).join(',')}&mode=cepat&t=${Date.now()}`
+    `/get/ecommerce/order/date/${start}/${now}?id_ecommerce=${ecommerceList.map((e: any) => e.id).join(',')}&mode=cepat&booking_only=1&t=${Date.now()}`
   );
   let bookings: any[] = res?.status && Array.isArray(res.bookings) ? res.bookings : [];
   bookings = bookings.filter((b: any) => wanted.has(String(b.booking_sn)) || wanted.has(String(b.order_sn)));
