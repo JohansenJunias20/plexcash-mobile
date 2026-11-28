@@ -21,6 +21,7 @@ import AppPicker from '../../components/AppPicker';
 import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import IklanItemVariants from '../../components/ads/IklanItemVariants';
 
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
 // Baca: /get/shopee/ads/{balance,report,list,gms_detail}
@@ -74,6 +75,9 @@ interface AdRow {
   bidding_method?: string;
   roas_target?: number | null;
   item_count: number;
+  // Daftar produk iklan (maks 5) dan penanda "semua produk toko"; sudah dikirim backend, dipakai untuk daftar varian & tautan.
+  all_products?: boolean;
+  items?: { item_id: number; name: string; image?: string }[];
   metrics: Metrics;
   diagnosis?: DiagKey[];
 }
@@ -1057,6 +1061,15 @@ export default function IklanShopeeScreen() {
                   {renderDiagBadges(ad.diagnosis)}
                   {renderMetricRow(ad.metrics)}
                   {renderAdActions(ad)}
+                  {!ad.all_products && (ad.items || []).map((p) => (
+                    <IklanItemVariants
+                      key={`${shopId}:${ad.id}:${p.item_id}`}
+                      shopId={shopId}
+                      itemId={p.item_id}
+                      itemName={p.name}
+                      showName={(ad.items || []).length > 1}
+                    />
+                  ))}
                 </View>
               ))}
             </>
@@ -1118,6 +1131,7 @@ export default function IklanShopeeScreen() {
                         : actBtn('Hapus', () => openAction('gms_item_remove', it.item_id, it.name, 'Status: Aktif'), 'danger')}
                     </View>
                   )}
+                  <IklanItemVariants key={`${shopId}:${it.item_id}`} shopId={shopId} itemId={it.item_id} itemName={it.name} />
                 </View>
               ))}
             </>
