@@ -20,6 +20,7 @@ import { useRequestGuard } from '../../hooks/useRequestGuard';
 import BelumPesanTab from './components/BelumPesanTab';
 import SudahPesanTab from './components/SudahPesanTab';
 import StockForecastTab from './components/StockForecastTab';
+import PoReminderModal from '../../components/pesanBarang/PoReminderModal';
 
 // Types
 interface ItemBelumPesan {
@@ -78,6 +79,7 @@ export default function PesanBarangScreen() {
 
   // Refresh state
   const [refreshing, setRefreshing] = useState(false);
+  const [showReminder, setShowReminder] = useState(false);
   const { begin: beginBelumFetch, isCurrent: isCurrentBelumFetch } = useRequestGuard();
   const { begin: beginSudahFetch, isCurrent: isCurrentSudahFetch } = useRequestGuard();
 
@@ -531,10 +533,16 @@ export default function PesanBarangScreen() {
           <Ionicons name="arrow-back" size={24} color="#1f2937" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Pesan Barang</Text>
-        <TouchableOpacity onPress={handleRefresh} style={styles.refreshButton}>
-          <Ionicons name="refresh" size={24} color="#1f2937" />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row' }}>
+          <TouchableOpacity onPress={() => setShowReminder(true)} style={styles.refreshButton} accessibilityLabel="Reminder PO via Email">
+            <Ionicons name="mail-outline" size={24} color="#1f2937" />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleRefresh} style={styles.refreshButton}>
+            <Ionicons name="refresh" size={24} color="#1f2937" />
+          </TouchableOpacity>
+        </View>
       </View>
+      <PoReminderModal visible={showReminder} onClose={() => setShowReminder(false)} />
 
       {/* Tab Bar */}
       <View style={styles.tabBar}>
