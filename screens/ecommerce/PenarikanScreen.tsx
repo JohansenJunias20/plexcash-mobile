@@ -1230,6 +1230,19 @@ export default function PenarikanScreen() {
                           </View>
                         )}
 
+                        {/* Retur Online masih pending: belum dihitung sebagai retur, hanya ditandai. Ketuk -> kartu Retur Online pesanan ini */}
+                        {(item.retur_pending?.length || 0) > 0 && (
+                          <TouchableOpacity
+                            style={styles.detailTextRow}
+                            onPress={() => (navigation as any).navigate('ReturOnline', { search: String(item.no_order), ts: Date.now() })}
+                          >
+                            <Text style={styles.detailLabel}>Retur:</Text>
+                            <Text style={[styles.detailVal, { color: '#d97706', fontWeight: 'bold' }]}>
+                              ❗ {item.retur_pending?.length} Retur Online pending ›
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+
                         <View style={styles.detailTextRow}>
                           <Text style={styles.detailLabel}>Net Bayar:</Text>
                           <Text style={styles.detailValBold}>{formatRupiah(item.bayar)}</Text>

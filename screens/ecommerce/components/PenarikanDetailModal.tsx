@@ -112,6 +112,7 @@ export interface ITAOdataTransaction {
     status: 'approved' | 'rejected';
     lunas: boolean;
   };
+  retur_pending?: number[]; // id Retur Online yang masih pending (belum dihitung di retur)
 }
 
 interface Props {
