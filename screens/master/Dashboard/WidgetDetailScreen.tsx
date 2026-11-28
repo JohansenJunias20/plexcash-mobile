@@ -391,6 +391,8 @@ export default function WidgetDetailScreen() {
   const batasMargin = Number(config?.batas ?? 20);
   // Resi Dicetak: hari yang dilihat (0 = hari ini, 1 = kemarin, 2 = 2 hari lalu)
   const isCetak = widgetId === 'resi_dicetak_hari_ini';
+  // Pesanan bisa dipilih + Packing List: Resi Dicetak dan Pesanan Belum Dicetak (sama dengan web)
+  const bisaPilih = isCetak || widgetId === 'pesanan_belum_dicetak';
   const [hari, setHari] = useState(0);
   const [tanggal, setTanggal] = useState<string | null>(null);
   // Dibatalkan Hari Ini & Kemarin: filter dibatalkan oleh (client-side; daftar sudah dimuat utuh dari server)
@@ -471,6 +473,9 @@ export default function WidgetDetailScreen() {
   const [skuRak, setSkuRak] = useState<Record<string, string>>({});
   // Urutan daftar: rak lalu nama (bawaan), jumlah terbanyak, atau jumlah tersedikit
   const [packingSort, setPackingSort] = useState<'rak' | 'terbanyak' | 'tersedikit'>('rak');
+  // Barang Packing List yang diketuk: tampilkan pesanan terpilih yang berisi barang itu
+  const [packingDetail, setPackingDetail] = useState<{ key: string; sku: string; nama: string } | null>(null);
+  useEffect(() => { if (!packingOpen) setPackingDetail(null); }, [packingOpen]);
   const [skuGambar, setSkuGambar] = useState<Record<string, string>>({});
   useEffect(() => { if (selected.size === 0) setPackingOpen(false); }, [selected.size]);
   useEffect(() => {
@@ -497,8 +502,8 @@ export default function WidgetDetailScreen() {
         map.set(key, cur);
       }
     }
-    return Array.from(map.values())
-      .map((v) => ({ sku: v.sku, nama: v.nama, qty: v.qty, pesanan: v.pesanan.size, rak: skuRak[v.sku] || '' }))
+    return Array.from(map.entries())
+      .map(([key, v]) => ({ key, sku: v.sku, nama: v.nama, qty: v.qty, pesanan: v.pesanan.size, rak: skuRak[v.sku] || '' }))
       .sort((a, b) => {
         const rakNama = (a.rak || '￿').localeCompare(b.rak || '￿') || a.nama.localeCompare(b.nama);
         if (packingSort === 'terbanyak') return b.qty - a.qty || rakNama;
@@ -506,6 +511,19 @@ export default function WidgetDetailScreen() {
         return rakNama;
       });
   }, [packingOpen, rows, orders, selected, skuRak, packingSort]);
+  const packingDetailRows = useMemo(() => {
+    if (!packingDetail) return [];
+    const kunci = (it: any) => String(it.sku || '').trim() || String(it.nama || it.name || '-');
+    return rows
+      .filter((r: any) => selected.has(r.id_online))
+      .map((r: any) => {
+        const items: any[] = orders[r.id_online]?.items || r.items || [];
+        const cocok = items.filter((it) => kunci(it) === packingDetail.key);
+        return { r, qty: cocok.reduce((t, it) => t + Number(it.qty || 1), 0), lain: items.filter((it) => kunci(it) !== packingDetail.key), ada: cocok.length > 0 };
+      })
+      .filter((x) => x.ada)
+      .sort((a, b) => String(a.r.tanggal_order || '').localeCompare(String(b.r.tanggal_order || '')));
+  }, [packingDetail, rows, orders, selected]);
   // Gambar barang per SKU (endpoint yang sama dengan Pesanan V2 / Grafik Penjualan)
   const packingSkusKey = useMemo(
     () => Array.from(new Set(packingItems.map((i) => i.sku).filter(Boolean))).sort().join('|'),
@@ -719,12 +737,12 @@ export default function WidgetDetailScreen() {
         {full ? (
           <PesananV2OrderCard
             order={full}
-            isSelected={isCetak && selected.has(item.id_online)}
-            onToggleSelect={isCetak ? () => toggleSelect(item.id_online) : () => {}}
+            isSelected={bisaPilih && selected.has(item.id_online)}
+            onToggleSelect={bisaPilih ? () => toggleSelect(item.id_online) : () => {}}
             onPress={() => openOrder(full)}
           />
         ) : (
-          <TouchableOpacity activeOpacity={isCetak ? 0.7 : 1} onPress={isCetak ? () => toggleSelect(item.id_online) : undefined} style={[styles.fallback, isCetak && selected.has(item.id_online) && styles.fallbackOn]}>
+          <TouchableOpacity activeOpacity={bisaPilih ? 0.7 : 1} onPress={bisaPilih ? () => toggleSelect(item.id_online) : undefined} style={[styles.fallback, bisaPilih && selected.has(item.id_online) && styles.fallbackOn]}>
             <Text style={styles.fallbackId}>{item.id_online}</Text>
             <Text style={styles.fallbackLine}>{item.shop_name} · {item.platform}</Text>
             <Text style={styles.fallbackLine}>{fmt(item.tanggal_order)} · {item.status}</Text>
@@ -767,7 +785,7 @@ export default function WidgetDetailScreen() {
         </View>
       )}
 
-      {isCetak && !loading && !error && rowsTampil.length > 0 && kind === 'order' && (
+      {bisaPilih && !loading && !error && rowsTampil.length > 0 && kind === 'order' && (
         <View style={styles.pilihBar}>
           <TouchableOpacity onPress={toggleSemua} style={styles.pilihBtn}>
             <Ionicons name={semuaTercentang ? 'checkbox' : 'square-outline'} size={20} color="#4F46E5" />
@@ -868,11 +886,18 @@ export default function WidgetDetailScreen() {
         <View style={[styles.packWrap, { paddingTop: insets.top }]}>
           <View style={styles.packHead}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.packTitle}>Packing List</Text>
-              <Text style={styles.packSub}>
-                {selected.size} pesanan · {packingItems.length} jenis · total {packingItems.reduce((s, i) => s + i.qty, 0).toLocaleString('id-ID')} pcs
+              <Text style={styles.packTitle}>{packingDetail ? 'Pesanan berisi barang ini' : 'Packing List'}</Text>
+              <Text style={styles.packSub} numberOfLines={2}>
+                {packingDetail
+                  ? `${packingDetail.sku ? packingDetail.sku + ' · ' : ''}${packingDetail.nama} · ${packingDetailRows.length} pesanan · ${packingDetailRows.reduce((t, x) => t + x.qty, 0).toLocaleString('id-ID')} pcs`
+                  : `${selected.size} pesanan · ${packingItems.length} jenis · total ${packingItems.reduce((s, i) => s + i.qty, 0).toLocaleString('id-ID')} pcs`}
               </Text>
             </View>
+            {packingDetail && (
+              <TouchableOpacity onPress={() => setPackingDetail(null)} style={styles.packIcon} hitSlop={8}>
+                <Ionicons name="arrow-back" size={22} color="#4F46E5" />
+              </TouchableOpacity>
+            )}
             <TouchableOpacity onPress={bagikanPackingList} style={styles.packIcon} hitSlop={8}>
               <Ionicons name="share-outline" size={22} color="#4F46E5" />
             </TouchableOpacity>
@@ -880,6 +905,38 @@ export default function WidgetDetailScreen() {
               <Ionicons name="close" size={24} color="#374151" />
             </TouchableOpacity>
           </View>
+          {packingDetail ? (
+            <FlatList
+              data={packingDetailRows}
+              keyExtractor={(x) => String(x.r.id_online)}
+              contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }}
+              renderItem={({ item: x }) => (
+                <TouchableOpacity
+                  style={styles.packRow}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    const full = orders[x.r.id_online];
+                    if (!full) return;
+                    // iOS: tutup Modal dulu, navigasi setelah animasi selesai agar tidak hilang
+                    setPackingOpen(false);
+                    setTimeout(() => openOrder(full), 400);
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.packNama}>{x.r.id_online}</Text>
+                    <Text style={styles.packMeta}>{x.r.shop_name || '-'} · {fmt(x.r.tanggal_order)}{x.r.no_resi ? ` · Resi ${x.r.no_resi}` : ''}</Text>
+                    {x.lain.length > 0 && (
+                      <Text style={styles.packMeta} numberOfLines={3}>
+                        Barang lain: {x.lain.map((it: any) => `${it.nama || it.name}${it.qty ? ` x${it.qty}` : ''}`).join(', ')}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={styles.packQty}>×{x.qty}</Text>
+                </TouchableOpacity>
+              )}
+            />
+          ) : (
+          <>
           <View style={styles.packSortRow}>
             {([['rak', 'Rak & Nama'], ['terbanyak', 'Terbanyak'], ['tersedikit', 'Tersedikit']] as const).map(([key, label]) => (
               <TouchableOpacity
@@ -897,7 +954,7 @@ export default function WidgetDetailScreen() {
             contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }}
             ListEmptyComponent={<Text style={styles.empty}>Pesanan terpilih tidak punya daftar barang (mis. kode booking Kilat yang belum jadi pesanan).</Text>}
             renderItem={({ item }) => (
-              <View style={styles.packRow}>
+              <TouchableOpacity style={styles.packRow} activeOpacity={0.7} onPress={() => setPackingDetail({ key: item.key, sku: item.sku, nama: item.nama })}>
                 {item.sku && skuGambar[item.sku] ? (
                   <Image source={{ uri: skuGambar[item.sku] }} style={styles.packImg} resizeMode="cover" />
                 ) : (
@@ -912,9 +969,11 @@ export default function WidgetDetailScreen() {
                   </Text>
                 </View>
                 <Text style={styles.packQty}>×{item.qty}</Text>
-              </View>
+              </TouchableOpacity>
             )}
           />
+          </>
+          )}
         </View>
       </Modal>
     </SafeAreaView>
