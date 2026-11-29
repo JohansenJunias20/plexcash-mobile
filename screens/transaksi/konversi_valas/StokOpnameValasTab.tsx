@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SearchBaganAkunModal from '../../../components/pembelian/SearchBaganAkunModal';
 import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import ValasHistoryView from './ValasHistoryView';
@@ -56,7 +57,16 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
   const [kodeValas, setKodeValas] = useState('');
   const [tanggal, setTanggal] = useState<Date>(new Date());
   const [stokFisik, setStokFisik] = useState('');
+  // replace = isi stok fisik (selisih dihitung); adjust = isi selisih langsung (+ / -). Sama dengan website.
+  const [mode, setMode] = useState<'replace' | 'adjust'>('replace');
+  const [jumlahAdjust, setJumlahAdjust] = useState('');
   const [kurs, setKurs] = useState('');
+  // true selama kurs masih terisi otomatis dari HPP (ikut tanggal/mata uang); berubah false saat diketik manual
+  const [kursAuto, setKursAuto] = useState(true);
+  // Stok sistem pada tanggal-waktu opname (null = belum/gagal dimuat -> pakai stok saat ini)
+  const [stokTgl, setStokTgl] = useState<number | null>(null);
+  const [stokLoading, setStokLoading] = useState(false);
+  const stokGuard = useRequestGuard();
   const [kodeAkun, setKodeAkun] = useState('');
   const [namaAkun, setNamaAkun] = useState('');
   const [keterangan, setKeterangan] = useState('');
@@ -78,9 +88,43 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
   }, [refreshKey]);
 
   const selectedStok = stokValas.find((s) => s.id_valas === idValas);
-  const stokSistem = num(selectedStok?.stok);
-  const hasInputFisik = stokFisik !== '';
-  const selisih = hasInputFisik ? num(stokFisik) - stokSistem : 0;
+  const stokSistem = stokTgl !== null ? stokTgl : num(selectedStok?.stok);
+  const isAdjust = mode === 'adjust';
+  const adjustValid = jumlahAdjust !== '' && jumlahAdjust !== '-' && !isNaN(num(jumlahAdjust));
+  const hasInputFisik = isAdjust ? adjustValid : stokFisik !== '';
+  const selisih = !hasInputFisik ? 0 : isAdjust ? num(jumlahAdjust) : num(stokFisik) - stokSistem;
+
+  const kursAutoRef = useRef(kursAuto);
+  kursAutoRef.current = kursAuto;
+  // Stok sistem & HPP mengikuti mata uang + tanggal-waktu opname (anti respons usang, aturan 35)
+  useEffect(() => {
+    if (!idValas) {
+      stokGuard.invalidate();
+      setStokTgl(null);
+      setStokLoading(false);
+      return;
+    }
+    const requestId = stokGuard.begin();
+    setStokLoading(true);
+    (async () => {
+      try {
+        const res = await ApiService.get(`/get/valas_stok_at/${idValas}?tanggal=${encodeURIComponent(toServerDate(tanggal))}`);
+        if (!stokGuard.isCurrent(requestId)) return;
+        if (res?.status && res.data) {
+          setStokTgl(num(res.data.stok));
+          const hpp = num(res.data.hpp);
+          if (hpp > 0) setKurs((prev) => (kursAutoRef.current ? String(Math.round(hpp * 10000) / 10000) : prev));
+        } else {
+          setStokTgl(null); // server lama tanpa endpoint: pakai stok saat ini
+        }
+      } catch {
+        if (stokGuard.isCurrent(requestId)) setStokTgl(null);
+      } finally {
+        if (stokGuard.isCurrent(requestId)) setStokLoading(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idValas, tanggal]);
   const totalIdrAbs = Math.abs(selisih) * num(kurs);
 
   const reset = () => {
@@ -88,7 +132,10 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
     setKodeValas('');
     setTanggal(new Date());
     setStokFisik('');
+    setJumlahAdjust('');
     setKurs('');
+    setKursAuto(true);
+    setStokTgl(null);
     setKodeAkun('');
     setNamaAkun('');
     setKeterangan('');
@@ -110,10 +157,14 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
     if (savingRef.current) return;
 
     if (!idValas) return Alert.alert('Error', 'Pilih mata uang terlebih dahulu');
-    if (!hasInputFisik || isNaN(parseFloat(stokFisik.replace(',', '.')))) {
-      return Alert.alert('Error', 'Masukkan jumlah stok fisik yang valid');
+    if (stokLoading) return Alert.alert('Tunggu', 'Stok sistem pada tanggal tersebut masih dimuat.');
+    if (!hasInputFisik || (!isAdjust && isNaN(parseFloat(stokFisik.replace(',', '.'))))) {
+      return Alert.alert('Error', isAdjust ? 'Masukkan jumlah penyesuaian yang valid (+ atau -)' : 'Masukkan jumlah stok fisik yang valid');
     }
-    if (selisih === 0) return Alert.alert('Error', 'Stok fisik dan stok sistem sama, tidak ada selisih stok');
+    if (Math.abs(selisih) < 0.00005) {
+      return Alert.alert('Error', isAdjust ? 'Jumlah penyesuaian tidak boleh 0' : 'Stok fisik dan stok sistem sama, tidak ada selisih stok');
+    }
+    if (stokSistem + selisih < -0.0001) return Alert.alert('Error', 'Penyesuaian membuat stok valas minus pada tanggal tersebut');
     if (num(kurs) <= 0) return Alert.alert('Error', 'Kurs / HPP harus lebih dari 0');
     if (!kodeAkun) {
       return Alert.alert('Error', 'Pilih akun jurnal penyesuaian (kerugian/modal/pendapatan) terlebih dahulu');
@@ -126,8 +177,10 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
       const res = await ApiService.post('/valas/stok_opname', {
         id_valas: idValas,
         tanggal: toServerDate(tanggal),
+        mode,
+        // server menghitung ulang stok sistem pada tanggal opname; nilai ini hanya informasi
         stok_sistem: stokSistem,
-        stok_fisik: num(stokFisik),
+        ...(isAdjust ? { jumlah: num(jumlahAdjust) } : { stok_fisik: num(stokFisik) }),
         kurs: num(kurs),
         kode_baganakun: kodeAkun,
         kode_ba_valas: kodeValas,
@@ -205,39 +258,77 @@ export default function StokOpnameValasTab({ valasMaster, stokValas, isGDriveCon
             title="Stok Opname Valas"
             subtitle="Penyesuaian stok fisik mata uang asing. Selisih akan dijurnal ke akun kerugian, pengurangan modal, atau pendapatan agar Neraca & Neraca Saldo tetap seimbang."
           >
-            <FieldLabel first>Mata Uang *</FieldLabel>
+            <FieldLabel first>Mode</FieldLabel>
+            <SegmentedToggle
+              options={[
+                { key: 'replace', label: 'Replace (stok fisik)' },
+                { key: 'adjust', label: 'Adjust (+ / −)' },
+              ]}
+              value={mode}
+              onChange={(k) => setMode(k as 'replace' | 'adjust')}
+            />
+            <HelperText>
+              {isAdjust
+                ? 'Isi jumlah penyesuaian langsung: positif menambah stok, negatif mengurangi stok.'
+                : 'Isi stok fisik hasil hitung; selisih terhadap stok sistem pada tanggal yang dipilih dicatat otomatis.'}
+            </HelperText>
+
+            <FieldLabel>Mata Uang *</FieldLabel>
             <CurrencyChips options={valasMaster} value={idValas} onChange={handlePickValas} />
 
             <FieldLabel>Tanggal & Waktu *</FieldLabel>
             <DateTimeField value={tanggal} onChange={setTanggal} />
 
             <FieldLabel>Stok Sistem</FieldLabel>
-            <ReadOnlyField value={formatNumber(stokSistem)} />
-            <HelperText>Stok tercatat saat ini di sistem</HelperText>
+            <ReadOnlyField value={stokLoading ? 'memuat…' : formatNumber(stokSistem)} />
+            <HelperText>{stokTgl !== null ? 'Stok pada tanggal & waktu yang dipilih' : 'Stok tercatat saat ini di sistem'}</HelperText>
 
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
-                <FieldLabel>Stok Fisik Real *</FieldLabel>
-                <TextInput
-                  style={styles.input}
-                  value={stokFisik}
-                  onChangeText={(v) => setStokFisik(sanitizeDecimal(v))}
-                  placeholder="0"
-                  keyboardType="decimal-pad"
-                />
+                {isAdjust ? (
+                  <>
+                    <FieldLabel>Jumlah Penyesuaian *</FieldLabel>
+                    <TextInput
+                      style={styles.input}
+                      value={jumlahAdjust}
+                      onChangeText={(v) => {
+                        // boleh negatif: tanda minus hanya di depan
+                        const neg = v.trim().startsWith('-');
+                        setJumlahAdjust((neg ? '-' : '') + sanitizeDecimal(v));
+                      }}
+                      placeholder="25 atau -10"
+                      keyboardType="numbers-and-punctuation"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <FieldLabel>Stok Fisik Real *</FieldLabel>
+                    <TextInput
+                      style={styles.input}
+                      value={stokFisik}
+                      onChangeText={(v) => setStokFisik(sanitizeDecimal(v))}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                    />
+                  </>
+                )}
               </View>
               <View style={{ flex: 1 }}>
                 <FieldLabel>Kurs / HPP (IDR) *</FieldLabel>
                 <TextInput
                   style={styles.input}
                   value={kurs}
-                  onChangeText={(v) => setKurs(sanitizeDecimal(v))}
+                  onChangeText={(v) => { setKursAuto(false); setKurs(sanitizeDecimal(v)); }}
                   placeholder="0"
                   keyboardType="decimal-pad"
                 />
               </View>
             </View>
-            <HelperText>Stok fisik: hasil perhitungan fisik. Kurs/HPP: penilaian selisih valas.</HelperText>
+            <HelperText>
+              {isAdjust
+                ? `Stok setelah penyesuaian: ${hasInputFisik ? formatNumber(stokSistem + selisih) : '-'}. Kurs/HPP: penilaian selisih valas.`
+                : 'Stok fisik: hasil perhitungan fisik. Kurs/HPP: penilaian selisih valas.'}
+            </HelperText>
 
             {hasInputFisik && selisih !== 0 ? (
               <View
