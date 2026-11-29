@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, Modal, ScrollView, TouchableOpacity, TextInput, Switch, ActivityIndicator, Alert, FlatList,
+  View, Text, StyleSheet, Modal, Platform, ScrollView, TouchableOpacity, TextInput, Switch, ActivityIndicator, Alert, FlatList,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WebView } from 'react-native-webview';
@@ -132,7 +132,8 @@ export default function PoReminderModal({ visible, onClose }: { visible: boolean
   const [barangQ, setBarangQ] = useState('');
   const [barangOptions, setBarangOptions] = useState<BarangRef[]>([]);
   const [barangLoading, setBarangLoading] = useState(false);
-  const [preview, setPreview] = useState<{ html: string; count: number; bytes: number; truncated: boolean } | null>(null);
+  // pdf_base64: email kini berupa lampiran PDF (server baru); iOS bisa menampilkannya, Android memakai html daftar kartu
+  const [preview, setPreview] = useState<{ html: string; count: number; bytes: number; truncated: boolean; pdf_base64?: string | null } | null>(null);
 
   const loadId = useRef(0);
   const searchId = useRef(0);
@@ -385,11 +386,14 @@ export default function PoReminderModal({ visible, onClose }: { visible: boolean
           <View style={[styles.full, { paddingTop: insets.top }]}>
             <View style={styles.header}>
               <Text style={styles.headerTitle} numberOfLines={1}>
-                Pratinjau{preview ? ` · ${preview.count} barang · ${Math.round(preview.bytes / 1024)} KB${preview.truncated ? ' (dipotong)' : ''}` : ''}
+                Pratinjau{preview ? ` · ${preview.count} barang · ${preview.pdf_base64 ? 'PDF ' : ''}${Math.round(preview.bytes / 1024)} KB${preview.truncated ? ' (dipotong)' : ''}` : ''}
               </Text>
               <TouchableOpacity onPress={() => setPreview(null)} hitSlop={8}><Ionicons name="close" size={24} color="#374151" /></TouchableOpacity>
             </View>
-            {preview && <WebView originWhitelist={['*']} source={{ html: preview.html }} javaScriptEnabled={false} style={{ flex: 1 }} />}
+            {preview && (
+              <WebView originWhitelist={['*']} javaScriptEnabled={false} style={{ flex: 1 }}
+                source={Platform.OS === 'ios' && preview.pdf_base64 ? { uri: `data:application/pdf;base64,${preview.pdf_base64}` } : { html: preview.html }} />
+            )}
           </View>
         </Modal>
       </View>
