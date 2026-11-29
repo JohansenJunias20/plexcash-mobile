@@ -132,6 +132,39 @@ export default function PembelianPelunasanScreen() {
         }));
       }
 
+      // Jenis DP (DP Beli vs DP Valas) tidak ada di detailpelunasanhutang, hanya di pelunasan_dp_source.
+      // Data lama tanpa catatan: cek DP itu ada di DP Valas atau DP Beli supplier yang sama (sama dengan web & server).
+      if (loadedItems.some((it) => (it.idDP || 0) > 0)) {
+        let srcRows: any[] = [];
+        try {
+          const r = await ApiService.get(`/get/pelunasan_dp_source/condition/and/id_pelunasan:equal:${pelunasanId}`);
+          if (r?.status && Array.isArray(r.data)) srcRows = r.data;
+        } catch {
+          // tabel belum ada di tenant lama
+        }
+        const used = new Set<number>();
+        for (const it of loadedItems) {
+          if (!((it.idDP || 0) > 0)) continue;
+          const nominal = Math.abs(parseFloat(String(it.bayar)) || 0);
+          const m =
+            srcRows.find((r) => !used.has(Number(r.id)) && Number(r.id_dp) === Number(it.idDP) && Math.abs(Math.abs(Number(r.nominal)) - nominal) <= 0.02) ||
+            srcRows.find((r) => !used.has(Number(r.id)) && Number(r.id_dp) === Number(it.idDP));
+          if (m) {
+            used.add(Number(m.id));
+            it.source_type = m.source_type === 'valas_dp_pembelian' ? 'valas_dp_pembelian' : 'dpbeli';
+            continue;
+          }
+          const q = `id:equal:${it.idDP}${pelunasan.id_supplier ? `,id_supplier:equal:${pelunasan.id_supplier}` : ''}`;
+          const [v, d] = await Promise.all([
+            ApiService.get(`/get/valas_dp_pembelian/condition/and/${q}`).catch(() => null),
+            ApiService.get(`/get/dpbeli/condition/and/${q}`).catch(() => null),
+          ]);
+          const hasV = !!(v?.status && v.data?.length);
+          const hasD = !!(d?.status && d.data?.length);
+          it.source_type = hasV && !hasD ? 'valas_dp_pembelian' : 'dpbeli';
+        }
+      }
+
       // 4. Set State
       setId(pelunasan.id.toString());
       setTanggal(
@@ -612,8 +645,8 @@ export default function PembelianPelunasanScreen() {
     if ((item.idDP || 0) > 0) {
       if (item.source_type === 'valas_dp_pembelian') {
         return {
-          label: 'VALAS DP',
-          code: `DP/${item.idDP}`,
+          label: 'DP VALAS',
+          code: `DP VALAS/${item.idDP}`,
           bg: '#F3E8FF',
           text: '#6B21A8',
           border: '#E9D5FF',
