@@ -42,18 +42,22 @@ export function parseAturPoUrl(url: string | null | undefined): AturPoLink | nul
 const rp = (n: number) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
 const escHtml = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function buildPdfHtml(link: AturPoLink, rows: { sku: string; nama: string; gambar: string; qty: number; hargabeli: number }[], withPrice: boolean) {
+/**
+ * HTML untuk PDF. SENGAJA tanpa foto: di iOS, UIMarkupTextPrintFormatter (react-native-print) bisa crash bila HTML memuat
+ * gambar dari internet.
+ */
+function buildPdfHtml(link: AturPoLink, rows: { sku: string; nama: string; qty: number; hargabeli: number }[], withPrice: boolean) {
   const totalQty = rows.reduce((s, r) => s + r.qty, 0);
   const totalNilai = rows.reduce((s, r) => s + r.qty * r.hargabeli, 0);
-  const body = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${r.gambar ? `<img src="${escHtml(r.gambar)}">` : ''}</td><td>${escHtml(r.sku)}</td><td>${escHtml(r.nama)}</td><td class="n">${r.qty}</td>${withPrice ? `<td class="n">${rp(r.hargabeli)}</td><td class="n">${rp(r.qty * r.hargabeli)}</td>` : ''}</tr>`).join('');
+  const body = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.sku)}</td><td>${escHtml(r.nama)}</td><td class="n">${r.qty}</td>${withPrice ? `<td class="n">${rp(r.hargabeli)}</td><td class="n">${rp(r.qty * r.hargabeli)}</td>` : ''}</tr>`).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 body{font-family:Arial,sans-serif;font-size:11px;color:#1b2330;padding:16px}h1{font-size:16px;margin:0 0 4px}.m{color:#5d6878;margin-bottom:12px}
 table{width:100%;border-collapse:collapse}th{background:#1d5aa8;color:#fff;text-align:left;padding:6px}td{border-bottom:1px solid #dfe3ea;padding:5px 6px;vertical-align:middle}
-.n{text-align:right}img{width:40px;height:40px;object-fit:cover;border-radius:4px}tfoot td{font-weight:bold;background:#e8eef7}
+.n{text-align:right}tfoot td{font-weight:bold;background:#e8eef7}
 </style></head><body><h1>Daftar Pesanan Barang - ${escHtml(link.n)}</h1>
 <div class="m">Dibuat ${escHtml(new Date().toLocaleString('id-ID'))}${link.t ? ` · dari email Reminder PO ${escHtml(link.t)}` : ''}</div>
-<table><thead><tr><th>No</th><th>Foto</th><th>SKU</th><th>Nama Barang</th><th class="n">Qty</th>${withPrice ? '<th class="n">Harga Beli</th><th class="n">Subtotal</th>' : ''}</tr></thead>
-<tbody>${body}</tbody><tfoot><tr><td></td><td></td><td></td><td>Total ${rows.length} barang</td><td class="n">${totalQty}</td>${withPrice ? `<td></td><td class="n">${rp(totalNilai)}</td>` : ''}</tr></tfoot></table></body></html>`;
+<table><thead><tr><th>No</th><th>SKU</th><th>Nama Barang</th><th class="n">Qty</th>${withPrice ? '<th class="n">Harga Beli</th><th class="n">Subtotal</th>' : ''}</tr></thead>
+<tbody>${body}</tbody><tfoot><tr><td></td><td></td><td>Total ${rows.length} barang</td><td class="n">${totalQty}</td>${withPrice ? `<td></td><td class="n">${rp(totalNilai)}</td>` : ''}</tr></tfoot></table></body></html>`;
 }
 
 function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void }) {
@@ -66,6 +70,8 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const [error, setError] = useState('');
   const [withPrice, setWithPrice] = useState(true);
   const [printing, setPrinting] = useState(false);
+  // Modal disembunyikan sementara saat dialog cetak iOS tampil (dua layar modal sekaligus bisa bentrok); state tetap utuh.
+  const [hidden, setHidden] = useState(false);
   const reqId = useRef(0);
 
   useEffect(() => {
@@ -93,11 +99,15 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const exportPdf = async () => {
     if (!picked.length) return;
     setPrinting(true);
+    const html = buildPdfHtml(link, picked.map((r) => ({ sku: r.sku, nama: r.nama, qty: q(r), hargabeli: r.hargabeli })), withPrice);
+    setHidden(true);
     try {
-      await RNPrint.print({ html: buildPdfHtml(link, picked.map((r) => ({ sku: r.sku, nama: r.nama, gambar: r.gambar, qty: q(r), hargabeli: r.hargabeli })), withPrice) });
+      await new Promise((r) => setTimeout(r, 450)); // tunggu animasi tutup Modal selesai
+      await RNPrint.print({ html, jobName: `PO ${link.n}` });
     } catch (e: any) {
       Alert.alert('Gagal', 'Gagal membuat PDF: ' + (e?.message || e));
     } finally {
+      setHidden(false);
       setPrinting(false);
     }
   };
@@ -120,7 +130,7 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   );
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
+    <Modal visible={!hidden} animationType="slide" onRequestClose={onClose}>
       <View style={[styles.full, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} hitSlop={8}><Ionicons name="close" size={24} color="#374151" /></TouchableOpacity>
