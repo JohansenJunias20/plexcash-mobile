@@ -119,14 +119,19 @@ export default function SearchDPBeliModal({
       if (!guard.isCurrent(requestId)) return;
       if (!token) return;
 
-      const res = await fetch(
-        `${API_BASE_URL}/get/dpbeli/interval/${start}/${end}`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      const data = await res.json();
+      // Endpoint ini dijawab route generik di server (SELECT * dpbeli, tanpa nama supplier),
+      // jadi nama supplier dilengkapi dari /get/supplier.
+      const headers = { Authorization: `Bearer ${token}` };
+      const [data, sup] = await Promise.all([
+        fetch(`${API_BASE_URL}/get/dpbeli/interval/${start}/${end}`, { headers }).then((r) => r.json()),
+        fetch(`${API_BASE_URL}/get/supplier`, { headers }).then((r) => r.json()).catch(() => null),
+      ]);
       if (!guard.isCurrent(requestId)) return;
       if (data.status && data.data) {
-        setItems(data.data);
+        const namaSupplier = new Map<string, string>(
+          ((sup?.status && sup.data) || []).map((s: any) => [String(s.id), String(s.nama || '').trim()])
+        );
+        setItems(data.data.map((it: any) => ({ ...it, nama: it.nama || namaSupplier.get(String(it.id_supplier)) || '' })));
       } else {
         setItems([]);
       }
