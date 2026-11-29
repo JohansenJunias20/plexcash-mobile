@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
 import KartuStokModal from '../../components/KartuStokModal';
+import { openNewOnline } from '../../components/TopJualItemMenu';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
@@ -267,7 +268,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         // iOS: navigasi saat menu pilihan (Modal) masih beranimasi menutup bisa hilang tanpa pesan
         // (tombol terasa tidak bereaksi). Tunggu animasi selesai dulu, sama seperti Kartu Stok/Pre Order.
         await new Promise<void>(resolve => setTimeout(resolve, Math.max(0, 400 - (Date.now() - startedAt))));
-        navigation.navigate('NewOnline', { id: Number(found.id) });
+        // Detail Pesanan dari widget Dashboard berada di stack tanpa rute NewOnline: dulu navigasinya diabaikan diam-diam
+        openNewOnline(navigation, Number(found.id));
       } else {
         Alert.alert(
           'Barang Tidak Ditemukan',

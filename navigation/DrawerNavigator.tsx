@@ -282,6 +282,7 @@ const DashboardStackScreen = () => (
     <DashboardStack.Screen name="OrderDetail" component={OrderDetailScreen} />
     <DashboardStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
     <DashboardStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
+    <DashboardStack.Screen name="NewOnline" component={NewOnlineScreen} />
   </DashboardStack.Navigator>
 );
 
@@ -399,6 +400,7 @@ const PembelianStackScreen = () => (
     <PembelianStack.Screen name="PembelianRincian" component={PembelianRincianScreen} />
     <PembelianStack.Screen name="PembelianHutang" component={PembelianHutangScreen} />
     <PembelianStack.Screen name="PembelianPelunasan" component={PembelianPelunasanScreen} />
+    <PembelianStack.Screen name="NewOnline" component={NewOnlineScreen} />
   </PembelianStack.Navigator>
 );
 

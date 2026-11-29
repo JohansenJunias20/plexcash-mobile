@@ -24,6 +24,7 @@ import TambahBarangModal, { NewBarangData } from '../../../components/pembelian/
 import EditItemModal, { ItemDetail } from '../../../components/pembelian/EditItemModal';
 import EkspedisiPickerModal, { EkspedisiItem, fetchEkspedisiList } from '../../../components/EkspedisiPickerModal';
 import { usePreOrderNavigation } from '../../../hooks/usePreOrderNavigation';
+import TopJualItemMenu, { TopJualItem } from '../../../components/TopJualItemMenu';
 
 type RootStackParamList = {
   PembelianRincian: { id: number; returnTo?: ReturnTarget };
@@ -78,6 +79,8 @@ export default function PembelianRincianScreen() {
     ppn: 0,
   });
   const [itemDetails, setItemDetails] = useState<ItemDetail[]>([]);
+  // Ketuk kartu barang -> menu yang sama dengan barang di Detail Pesanan (Kelola Online & Harga, Kartu Stok, Pre Order, Laporan Barang)
+  const [itemMenu, setItemMenu] = useState<TopJualItem | null>(null);
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetail[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedWarehouse, setSelectedWarehouse] = useState<number>(0);
@@ -854,7 +857,15 @@ export default function PembelianRincianScreen() {
         {itemDetailsExpanded && (
           <>
             {itemDetails.map((item, index) => (
-              <View key={index} style={styles.itemCard}>
+              <TouchableOpacity
+                key={index}
+                style={styles.itemCard}
+                activeOpacity={0.7}
+                onPress={() => {
+                  const id = Number(item.id);
+                  if (id > 0) setItemMenu({ id, nama: item.nama });
+                }}
+              >
                 <View style={styles.itemHeader}>
                   <View style={styles.itemHeaderLeft}>
                     <Text style={styles.itemName}>{item.nama}</Text>
@@ -911,7 +922,11 @@ export default function PembelianRincianScreen() {
                     </Text>
                   </View>
                 </View>
-              </View>
+                <View style={styles.itemMenuHint}>
+                  <Ionicons name="ellipsis-horizontal-circle-outline" size={14} color="#d97706" />
+                  <Text style={styles.itemMenuHintText}>Ketuk untuk Online, Kartu Stok, Pre Order, Laporan</Text>
+                </View>
+              </TouchableOpacity>
             ))}
 
             {/* Add Item Buttons */}
@@ -1112,6 +1127,7 @@ export default function PembelianRincianScreen() {
         setShowEkspedisiPicker(false);
       }}
     />
+    <TopJualItemMenu item={itemMenu} onClose={() => setItemMenu(null)} />
     <SearchSupplierModal
       visible={showSupplierModal}
       onClose={() => setShowSupplierModal(false)}
@@ -1275,6 +1291,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   // Item card styles (matching PenjualanRincianScreen)
+  itemMenuHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 8,
+  },
+  itemMenuHintText: {
+    fontSize: 12,
+    color: '#d97706',
+  },
   itemCard: {
     backgroundColor: '#f9fafb',
     padding: 12,

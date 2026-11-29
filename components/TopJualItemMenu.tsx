@@ -17,6 +17,17 @@ const izinAktif = (v: any): boolean => {
   return !!v;
 };
 
+/**
+ * Buka layar Kelola Online (NewOnline). Rute itu hanya terdaftar di sebagian stack: bila stack yang sedang aktif
+ * punya rutenya, buka di sana (tombol kembali tetap ke layar asal); bila tidak, buka lewat stack Barang.
+ * Tanpa cadangan ini navigate('NewOnline') dari stack yang tak punya rutenya diabaikan diam-diam (tombol tidak bereaksi).
+ */
+export function openNewOnline(navigation: any, id: number) {
+  const routeNames: string[] = navigation?.getState?.()?.routeNames || [];
+  if (routeNames.includes('NewOnline')) navigation.navigate('NewOnline', { id });
+  else navigation.navigate('BarangList', { screen: 'NewOnline', params: { id } });
+}
+
 export interface TopJualItem {
   id: number;
   nama: string;
@@ -48,6 +59,12 @@ export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem |
     onClose();
     if (target) setTimeout(() => setter(target), 400);
   };
+  // Pindah layar juga menunggu menu tertutup (iOS bisa mengabaikan navigasi saat Modal masih beranimasi)
+  const pindah = (go: (it: TopJualItem) => void) => {
+    const target = item;
+    onClose();
+    if (target) setTimeout(() => go(target), 400);
+  };
 
   const Option = ({ icon, title, sub, onPress }: { icon: any; title: string; sub: string; onPress: () => void }) => (
     <TouchableOpacity style={styles.option} onPress={onPress}>
@@ -69,11 +86,7 @@ export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem |
             {canMasterBarang && (
               <Option
                 icon="globe-outline" title="Kelola Online & Harga" sub="Ikatan produk marketplace dan harga online"
-                onPress={() => {
-                  const target = item;
-                  onClose();
-                  if (target) navigation.navigate('BarangList', { screen: 'NewOnline', params: { id: target.id } });
-                }}
+                onPress={() => pindah((target) => openNewOnline(navigation, target.id))}
               />
             )}
             {canMasterBarang && (
@@ -85,11 +98,7 @@ export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem |
             {canLaporanBarang && (
               <Option
                 icon="bar-chart-outline" title="Laporan Barang" sub="Grafik dan ringkasan penjualan barang ini"
-                onPress={() => {
-                  const target = item;
-                  onClose();
-                  if (target) navigation.navigate('LaporanBarang', { barang: { id_barang: target.id, nama: target.nama, sku: String(target.sku || '') }, ts: Date.now() });
-                }}
+                onPress={() => pindah((target) => navigation.navigate('LaporanBarang', { barang: { id_barang: target.id, nama: target.nama, sku: String(target.sku || '') }, ts: Date.now() }))}
               />
             )}
             {!canMasterBarang && !canLaporanBarang && (
