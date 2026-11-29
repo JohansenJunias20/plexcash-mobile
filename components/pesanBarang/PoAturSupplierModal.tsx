@@ -3,7 +3,8 @@ import {
   View, Text, StyleSheet, Modal, FlatList, TouchableOpacity, TextInput, Switch, ActivityIndicator, Alert, Image, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import RNPrint from 'react-native-print';
+import * as FileSystem from 'expo-file-system/legacy'; // API lama (writeAsStringAsync dll.) hanya ada di /legacy sejak SDK 54
+import * as Sharing from 'expo-sharing';
 import ApiService from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
@@ -44,25 +45,6 @@ export function parseAturPoUrl(url: string | null | undefined): AturPoLink | nul
 }
 
 const rp = (n: number) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
-const escHtml = (s: any) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/**
- * HTML untuk PDF. SENGAJA tanpa foto: di iOS, UIMarkupTextPrintFormatter (react-native-print) bisa crash bila HTML memuat
- * gambar dari internet.
- */
-function buildPdfHtml(link: AturPoLink, rows: { sku: string; nama: string; qty: number; hargabeli: number }[], withPrice: boolean) {
-  const totalQty = rows.reduce((s, r) => s + r.qty, 0);
-  const totalNilai = rows.reduce((s, r) => s + r.qty * r.hargabeli, 0);
-  const body = rows.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.sku)}</td><td>${escHtml(r.nama)}</td><td class="n">${r.qty}</td>${withPrice ? `<td class="n">${rp(r.hargabeli)}</td><td class="n">${rp(r.qty * r.hargabeli)}</td>` : ''}</tr>`).join('');
-  return `<!doctype html><html><head><meta charset="utf-8"><style>
-body{font-family:Arial,sans-serif;font-size:11px;color:#1b2330;padding:16px}h1{font-size:16px;margin:0 0 4px}.m{color:#5d6878;margin-bottom:12px}
-table{width:100%;border-collapse:collapse}th{background:#1d5aa8;color:#fff;text-align:left;padding:6px}td{border-bottom:1px solid #dfe3ea;padding:5px 6px;vertical-align:middle}
-.n{text-align:right}tfoot td{font-weight:bold;background:#e8eef7}
-</style></head><body><h1>Daftar Pesanan Barang - ${escHtml(link.n)}</h1>
-<div class="m">Dibuat ${escHtml(new Date().toLocaleString('id-ID'))}${link.t ? ` · dari email Reminder PO ${escHtml(link.t)}` : ''}</div>
-<table><thead><tr><th>No</th><th>SKU</th><th>Nama Barang</th><th class="n">Qty</th>${withPrice ? '<th class="n">Harga Beli</th><th class="n">Subtotal</th>' : ''}</tr></thead>
-<tbody>${body}</tbody><tfoot><tr><td></td><td></td><td>Total ${rows.length} barang</td><td class="n">${totalQty}</td>${withPrice ? `<td></td><td class="n">${rp(totalNilai)}</td>` : ''}</tr></tfoot></table></body></html>`;
-}
 
 function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void }) {
   const insets = useScreenInsets();
@@ -74,8 +56,6 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const [error, setError] = useState('');
   const [withPrice, setWithPrice] = useState(true);
   const [printing, setPrinting] = useState(false);
-  // Modal disembunyikan sementara saat dialog cetak iOS tampil (dua layar modal sekaligus bisa bentrok); state tetap utuh.
-  const [hidden, setHidden] = useState(false);
   const reqId = useRef(0);
 
   useEffect(() => {
@@ -100,18 +80,28 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const picked = rows.filter((r) => checked[r.id] && q(r) > 0);
   const allChecked = rows.length > 0 && rows.every((r) => checked[r.id]);
 
+  /**
+   * PDF dibuat server (berfoto, sama dengan PDF email) lalu dibagikan lewat lembar Bagikan (WhatsApp, Simpan ke File, dll.).
+   * Dialog cetak react-native-print tidak dipakai: di iOS ia bentrok dengan Modal (crash / layar tersangkut setengah putih).
+   */
   const exportPdf = async () => {
-    if (!picked.length) return;
+    if (!picked.length || printing) return;
     setPrinting(true);
-    const html = buildPdfHtml(link, picked.map((r) => ({ sku: r.sku, nama: r.nama, qty: q(r), hargabeli: r.hargabeli })), withPrice);
-    setHidden(true);
     try {
-      await new Promise((r) => setTimeout(r, 450)); // tunggu animasi tutup Modal selesai
-      await RNPrint.print({ html, jobName: `PO ${link.n}` });
+      const res = await ApiService.post('/post/po-reminder/supplier-pdf', {
+        n: link.n, t: link.t, with_price: withPrice, items: picked.map((r) => ({ id: r.id, qty: q(r) })),
+      });
+      if (!res?.status || !res.base64) { Alert.alert('Gagal', res?.reason || 'Gagal membuat PDF'); return; }
+      const fileUri = `${(FileSystem as any).cacheDirectory || ''}${res.filename || 'PO.pdf'}`;
+      await FileSystem.writeAsStringAsync(fileUri, res.base64, { encoding: (FileSystem as any).EncodingType?.Base64 || 'base64' });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, { mimeType: 'application/pdf', dialogTitle: `PO ${link.n}`, UTI: 'com.adobe.pdf' });
+      } else {
+        Alert.alert('Tidak Didukung', 'Fitur berbagi berkas tidak tersedia di perangkat ini.');
+      }
     } catch (e: any) {
       Alert.alert('Gagal', 'Gagal membuat PDF: ' + (e?.message || e));
     } finally {
-      setHidden(false);
       setPrinting(false);
     }
   };
@@ -134,7 +124,7 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   );
 
   return (
-    <Modal visible={!hidden} animationType="slide" onRequestClose={onClose}>
+    <Modal visible animationType="slide" onRequestClose={onClose}>
       <View style={[styles.full, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} hitSlop={8}><Ionicons name="close" size={24} color="#374151" /></TouchableOpacity>
