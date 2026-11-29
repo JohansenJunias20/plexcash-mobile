@@ -7,6 +7,7 @@ import RNPrint from 'react-native-print';
 import ApiService from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 /**
  * "Atur qty & Export PDF" per supplier dari tombol di email Reminder PO.
@@ -23,6 +24,9 @@ interface Row {
   qty_po_sekarang: number; hargabeli: number; qty_email: number; perlu_po: boolean;
 }
 
+/** decodeURIComponent melempar URIError untuk '%' yang rusak; tautan rusak tidak boleh membuat aplikasi crash. */
+const safeDecode = (x: string) => { const y = x.replace(/\+/g, ' '); try { return decodeURIComponent(y); } catch { return y; } };
+
 /** URLSearchParams di React Native tidak lengkap, jadi query diurai manual. */
 export function parseAturPoUrl(url: string | null | undefined): AturPoLink | null {
   if (!url || !/^plexcash:\/\/\/?po-reminder/i.test(url)) return null;
@@ -31,8 +35,8 @@ export function parseAturPoUrl(url: string | null | undefined): AturPoLink | nul
   for (const part of qs.split('&')) {
     if (!part) continue;
     const eq = part.indexOf('=');
-    const k = decodeURIComponent((eq < 0 ? part : part.slice(0, eq)).replace(/\+/g, ' '));
-    const v = eq < 0 ? '' : decodeURIComponent(part.slice(eq + 1).replace(/\+/g, ' '));
+    const k = safeDecode(eq < 0 ? part : part.slice(0, eq));
+    const v = eq < 0 ? '' : safeDecode(part.slice(eq + 1));
     p[k] = v;
   }
   if (!p.i) return null;
@@ -174,18 +178,40 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
 }
 
 /** Dipasang sekali di App: menangkap plexcash://po-reminder (saat aplikasi dibuka maupun sedang berjalan). */
+/** Error di modal ini tidak boleh membuat seluruh aplikasi crash (modal dipasang di root App). */
+class AturPoErrorBoundary extends React.Component<{ onClose: () => void; children: React.ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: any) { console.error('[AturPo] modal error:', e); }
+  componentDidUpdate(_: any, prev: { failed: boolean }) {
+    if (this.state.failed && !prev.failed) {
+      Alert.alert('Gagal membuka Atur PO', 'Silakan buka menu Pesan Barang secara manual.', [{ text: 'OK', onPress: this.props.onClose }]);
+    }
+  }
+  render() { return this.state.failed ? null : this.props.children; }
+}
+
 export default function PoAturLinkHandler() {
   const { isAuthenticated } = useAuth();
   const [link, setLink] = useState<AturPoLink | null>(null);
 
   useEffect(() => {
-    Linking.getInitialURL().then((u) => { const l = parseAturPoUrl(u); if (l) setLink(l); }).catch(() => {});
-    const sub = Linking.addEventListener('url', ({ url }) => { const l = parseAturPoUrl(url); if (l) setLink(l); });
+    const take = (u: string | null) => { try { const l = parseAturPoUrl(u); if (l) setLink(l); } catch (e) { console.error('[AturPo] tautan tidak valid:', e); } };
+    Linking.getInitialURL().then(take).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => take(url));
     return () => sub.remove();
   }, []);
 
   if (!link || !isAuthenticated) return null;
-  return <AturPoModal link={link} onClose={() => setLink(null)} />;
+  // Handler ini dipasang di luar NavigationContainer, dan aplikasi tidak punya SafeAreaProvider di root:
+  // tanpa provider sendiri, useSafeAreaInsets di modal melempar error dan aplikasi crash saat dibuka dari tautan.
+  return (
+    <SafeAreaProvider>
+      <AturPoErrorBoundary key={link.i} onClose={() => setLink(null)}>
+        <AturPoModal link={link} onClose={() => setLink(null)} />
+      </AturPoErrorBoundary>
+    </SafeAreaProvider>
+  );
 }
 
 const styles = StyleSheet.create({
