@@ -23,6 +23,9 @@ interface Row {
   id: number; sku: string; nama: string; gambar: string; supplier: string;
   stok: number; po_pending: number; terjual_30d: number; status: string;
   qty_po_sekarang: number; hargabeli: number; qty_email: number; perlu_po: boolean;
+  avg_daily?: number; lead_time?: number;
+  /** ditambahkan manual lewat "Tambah barang" (tidak ada di email) */
+  added?: boolean;
 }
 
 /** decodeURIComponent melempar URIError untuk '%' yang rusak; tautan rusak tidak boleh membuat aplikasi crash. */
@@ -46,6 +49,83 @@ export function parseAturPoUrl(url: string | null | undefined): AturPoLink | nul
 
 const rp = (n: number) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
 
+/**
+ * Panel "Tambah barang": cari dari master barang (nama/SKU), lengkap dengan stok, PO pending, terjual 30 hari, dll.
+ * Dibuat sebagai lapisan di dalam modal yang sama (bukan Modal bertumpuk; Modal bertumpuk di iOS rawan tersangkut).
+ */
+function TambahBarangPanel({ existing, supplierNama, onAdd, onClose }: {
+  existing: Set<number>; supplierNama: string; onAdd: (r: Row) => void; onClose: () => void;
+}) {
+  const [text, setText] = useState('');
+  const [hasil, setHasil] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const reqId = useRef(0);
+
+  useEffect(() => {
+    const id = ++reqId.current;
+    const q = text.trim();
+    if (q.length < 2) { setHasil([]); setLoading(false); setError(''); return; }
+    setLoading(true); setError('');
+    const t = setTimeout(async () => {
+      try {
+        const sr = await ApiService.get(`/get/po-reminder/search-barang?q=${encodeURIComponent(q)}`);
+        if (id !== reqId.current) return;
+        if (!sr?.status) { setError(sr?.reason || 'Gagal mencari barang'); setHasil([]); return; }
+        const ids: number[] = (sr.data || []).map((x: any) => Number(x.id)).filter((x: number) => x > 0);
+        if (!ids.length) { setHasil([]); return; }
+        // detail (stok, PO pending, terjual 30 hari, harga beli, foto) dari endpoint yang sama dengan daftar Atur PO
+        const dj = await ApiService.get(`/get/po-reminder/items?i=${encodeURIComponent(ids.map((x) => `${x}:0`).join(','))}`);
+        if (id !== reqId.current) return;
+        if (!dj?.status) { setError(dj?.reason || 'Gagal memuat detail barang'); setHasil([]); return; }
+        setHasil(dj.data || []);
+      } catch (e: any) {
+        if (id === reqId.current) setError(String(e?.message || e));
+      } finally {
+        if (id === reqId.current) setLoading(false);
+      }
+    }, 350);
+    return () => clearTimeout(t);
+  }, [text]);
+
+  useEffect(() => () => { reqId.current++; }, []);
+
+  const renderHasil = ({ item: r }: { item: Row }) => {
+    const sudah = existing.has(r.id);
+    const lain = !!r.supplier && r.supplier !== '-' && r.supplier !== supplierNama;
+    return (
+      <View style={styles.row}>
+        {r.gambar ? <Image source={{ uri: r.gambar }} style={styles.img} /> : <View style={[styles.img, { backgroundColor: '#EEF0F4' }]} />}
+        <View style={{ flex: 1 }}>
+          <Text style={styles.nama} numberOfLines={2}>{r.nama}</Text>
+          <Text style={styles.meta}>{r.sku} · Stok {r.stok} · PO pending {r.po_pending || '-'}</Text>
+          <Text style={styles.meta}>Terjual 30 hr {r.terjual_30d}{r.avg_daily ? ` (±${Number(r.avg_daily).toFixed(1)}/hari)` : ''}{r.lead_time ? ` · Lead time ${r.lead_time} hr` : ''}</Text>
+          <Text style={styles.meta}>Saran PO {r.qty_po_sekarang} · {r.status} · Beli {rp(r.hargabeli)}</Text>
+          <Text style={[styles.meta, lain && { color: '#B45309' }]}>Supplier: {r.supplier || '-'}{lain ? ' (beda supplier)' : ''}</Text>
+        </View>
+        <TouchableOpacity style={[styles.addBtn, sudah && { backgroundColor: '#E5E7EB' }]} disabled={sudah} onPress={() => onAdd(r)}>
+          <Text style={[styles.addBtnText, sudah && { color: '#6B7280' }]}>{sudah ? 'Sudah ada' : 'Tambah'}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.overlay}>
+      <View style={styles.header}>
+        <TouchableOpacity onPress={onClose} hitSlop={8}><Ionicons name="arrow-back" size={24} color="#374151" /></TouchableOpacity>
+        <TextInput style={styles.search} placeholder="Cari nama / SKU barang" placeholderTextColor="#9CA3AF" value={text} onChangeText={setText}
+          autoFocus autoCorrect={false} autoCapitalize="none" returnKeyType="search" clearButtonMode="while-editing" />
+      </View>
+      {loading && <View style={{ padding: 16 }}><ActivityIndicator color="#4F46E5" /></View>}
+      {!!error && <Text style={[styles.meta, { padding: 14, color: '#B91C1C' }]}>{error}</Text>}
+      {!loading && !error && text.trim().length >= 2 && !hasil.length && <Text style={[styles.meta, { padding: 14 }]}>Barang tidak ditemukan.</Text>}
+      {!loading && text.trim().length < 2 && <Text style={[styles.meta, { padding: 14 }]}>Ketik minimal 2 huruf nama atau SKU.</Text>}
+      <FlatList data={loading ? [] : hasil} keyExtractor={(r) => String(r.id)} renderItem={renderHasil} keyboardShouldPersistTaps="handled" />
+    </View>
+  );
+}
+
 function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void }) {
   const insets = useScreenInsets();
   const [rows, setRows] = useState<Row[]>([]);
@@ -56,7 +136,16 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const [error, setError] = useState('');
   const [withPrice, setWithPrice] = useState(true);
   const [printing, setPrinting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const reqId = useRef(0);
+
+  const addRow = (r: Row) => {
+    if (rows.some((x) => x.id === r.id)) return;
+    setRows((prev) => [...prev, { ...r, qty_email: 0, added: true }]);
+    setQty((s) => ({ ...s, [r.id]: String(r.qty_po_sekarang > 0 ? r.qty_po_sekarang : 1) }));
+    setChecked((c) => ({ ...c, [r.id]: true }));
+    setAdding(false);
+  };
 
   useEffect(() => {
     const id = ++reqId.current;
@@ -115,8 +204,10 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
       <View style={{ flex: 1 }}>
         <Text style={styles.nama} numberOfLines={2}>{r.nama}</Text>
         <Text style={styles.meta}>{r.sku} · Stok {r.stok} · PO pending {r.po_pending || '-'} · Terjual 30 hr {r.terjual_30d}</Text>
-        <Text style={styles.meta}>Qty PO email {r.qty_email}{r.qty_po_sekarang !== r.qty_email ? ` (sekarang ${r.qty_po_sekarang})` : ''}</Text>
-        {!r.perlu_po && <Text style={[styles.meta, { color: '#047857' }]}>Sudah tidak perlu di-PO saat ini ({r.status})</Text>}
+        {r.added
+          ? <Text style={[styles.meta, { color: '#4F46E5' }]}>Ditambahkan manual · Saran PO {r.qty_po_sekarang}{r.supplier && r.supplier !== '-' && r.supplier !== link.n ? ` · Supplier ${r.supplier}` : ''}</Text>
+          : <Text style={styles.meta}>Qty PO email {r.qty_email}{r.qty_po_sekarang !== r.qty_email ? ` (sekarang ${r.qty_po_sekarang})` : ''}</Text>}
+        {!r.perlu_po && !r.added && <Text style={[styles.meta, { color: '#047857' }]}>Sudah tidak perlu di-PO saat ini ({r.status})</Text>}
       </View>
       <TextInput style={styles.qty} keyboardType="number-pad" value={qty[r.id] ?? ''} selectTextOnFocus
         onChangeText={(v) => setQty((s) => ({ ...s, [r.id]: v.replace(/[^0-9]/g, '') }))} />
@@ -151,6 +242,12 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
             </View>
             {missing > 0 && <Text style={[styles.meta, { paddingHorizontal: 14, color: '#B45309' }]}>{missing} barang dari email sudah tidak ada (terhapus).</Text>}
             <FlatList data={rows} keyExtractor={(r) => String(r.id)} renderItem={renderItem} keyboardShouldPersistTaps="handled"
+              ListFooterComponent={
+                <TouchableOpacity style={styles.addRowBtn} onPress={() => setAdding(true)}>
+                  <Ionicons name="add-circle-outline" size={20} color="#4F46E5" />
+                  <Text style={[styles.toolText, { color: '#4F46E5' }]}>Tambah barang</Text>
+                </TouchableOpacity>
+              }
               contentContainerStyle={{ paddingBottom: insets.bottom + 90 }} />
           </>
         )}
@@ -162,6 +259,11 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
             <Text style={styles.btnText}>{printing ? 'Membuat…' : 'Export PDF'}</Text>
           </TouchableOpacity>
         </View>
+        {adding && (
+          <View style={[StyleSheet.absoluteFillObject, { paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: '#F9FAFB' }]}>
+            <TambahBarangPanel existing={new Set(rows.map((r) => r.id))} supplierNama={link.n} onAdd={addRow} onClose={() => setAdding(false)} />
+          </View>
+        )}
       </View>
     </Modal>
   );
@@ -219,4 +321,9 @@ const styles = StyleSheet.create({
   footer: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingTop: 10, backgroundColor: '#FFF', borderTopWidth: 1, borderTopColor: '#E5E7EB' },
   btn: { backgroundColor: '#4F46E5', borderRadius: 10, paddingVertical: 11, paddingHorizontal: 18 },
   btnText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
+  overlay: { flex: 1, backgroundColor: '#F9FAFB' },
+  search: { flex: 1, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, fontSize: 14, color: '#111827', backgroundColor: '#FFF' },
+  addBtn: { backgroundColor: '#4F46E5', borderRadius: 8, paddingVertical: 7, paddingHorizontal: 12 },
+  addBtnText: { color: '#FFF', fontWeight: '700', fontSize: 12.5 },
+  addRowBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, margin: 14, paddingVertical: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#A5B4FC', borderRadius: 10, backgroundColor: '#FFF' },
 });
