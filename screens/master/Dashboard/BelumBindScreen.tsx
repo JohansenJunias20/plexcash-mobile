@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -7,7 +7,7 @@ import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 
 interface TokoSummary { id_ecommerce: number | null; shop_name: string; platform: string; count: number }
-interface BindRow { id: number; id_ecommerce: number | null; sku: string | null; nama: string | null; stok: number | null; harga: number | null; shop_name: string | null; platform: string | null }
+interface BindRow { id: number; id_ecommerce: number | null; sku: string | null; nama: string | null; stok: number | null; harga: number | null; shop_name: string | null; platform: string | null; item_key?: string | null }
 
 const rupiah = (n: any) => `Rp ${Math.round(Number(n || 0)).toLocaleString('id-ID')}`;
 
@@ -23,12 +23,18 @@ export default function BelumBindScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Barang yang sudah diarsipkan/dinonaktifkan di Shopee disembunyikan server (dicek live); peringatan bila pengecekan gagal
+  const [hidden, setHidden] = useState(0);
+  const [liveWarn, setLiveWarn] = useState('');
+  const [archivingId, setArchivingId] = useState<number | null>(null);
 
   const load = useCallback(async (shopId: number | null) => {
     const id = begin(); // permintaan terbaru; respons toko sebelumnya diabaikan
     setLoading(true);
     setError(null);
     setRows([]);
+    setHidden(0);
+    setLiveWarn('');
     try {
       const res = await ApiService.authenticatedRequest(`/get/dashboard/details/belum-bind${shopId != null ? `?id_ecommerce=${shopId}` : ''}`);
       if (!isCurrent(id)) return;
@@ -41,6 +47,8 @@ export default function BelumBindScreen() {
       // Server lama belum mengirim summary/total: tetap tampil sebagai daftar biasa tanpa chip toko
       setSummary(res.summary || []);
       setTotal(Number(res.total ?? data.length));
+      setHidden(Number(res.hidden_archived || 0));
+      setLiveWarn(res.live_check && res.live_check.ok === false ? String(res.live_check.message || '') : '');
     } catch (e: any) {
       if (!isCurrent(id)) return;
       setError(e?.message || 'Gagal memuat');
@@ -56,6 +64,58 @@ export default function BelumBindScreen() {
     load(shop);
     return () => invalidate();
   }, [load, shop, invalidate]);
+
+  // Arsipkan = nonaktifkan SELURUH produk di Shopee (unlist_item). Pratinjau dulu (server memeriksa pagar), lalu konfirmasi.
+  const archive = useCallback(async (item: BindRow) => {
+    if (archivingId != null) return;
+    setArchivingId(item.id);
+    try {
+      const pre = await ApiService.authenticatedRequest(`/get/dashboard/belum-bind/arsip-info?id=${encodeURIComponent(String(item.id))}`);
+      if (!pre?.status) {
+        Alert.alert('Tidak bisa diarsipkan', String(pre?.reason || pre?.message || 'Gagal memuat info produk'));
+        setArchivingId(null);
+        return;
+      }
+      const d = pre.data;
+      if (d.blocker) { Alert.alert('Tidak bisa diarsipkan', String(d.blocker)); setArchivingId(null); return; }
+      if (d.sudah_arsip) { Alert.alert('Sudah diarsipkan', 'Produk ini sudah diarsipkan/dinonaktifkan di Shopee.'); setArchivingId(null); return; }
+      if (!d.bisa_diarsipkan) { Alert.alert('Tidak bisa diarsipkan', `Status di Shopee: ${d.status_shopee || 'tidak ditemukan'}.`); setArchivingId(null); return; }
+      const terjual = Number(d.terjual || 0);
+      const pesan = `${d.nama}\nToko: ${d.shop_name}\n${Number(d.jumlah_varian).toLocaleString('id-ID')} varian`
+        + (d.terjual != null ? ` · terjual ${terjual.toLocaleString('id-ID')} (total)` : '')
+        + `\n\nSeluruh produk (semua varian) akan dinonaktifkan dan tidak tampil lagi di toko Shopee. Tidak ada yang dihapus; bisa diaktifkan lagi dari Seller Centre.`
+        + (terjual > 0 ? `\n\nPERHATIAN: produk ini punya riwayat penjualan. Pastikan bukan produk andalan toko.` : '');
+      Alert.alert('Arsipkan produk di Shopee?', pesan, [
+        { text: 'Batal', style: 'cancel', onPress: () => setArchivingId(null) },
+        {
+          text: 'Ya, arsipkan',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const r = await ApiService.authenticatedRequest('/dashboard/belum-bind/arsip', { method: 'POST', body: JSON.stringify({ id: item.id, confirm: true }) });
+              if (!r?.status) {
+                Alert.alert('Gagal mengarsipkan', String(r?.reason || r?.message || 'Terjadi kesalahan'));
+                return;
+              }
+              // Satu item = semua variasinya: buang semua barisnya dari daftar, chip toko, dan total
+              const removed = Number(r.jumlah_varian || 1);
+              setRows((prev) => prev.filter((x) => !(x.id_ecommerce === item.id_ecommerce && x.item_key && x.item_key === item.item_key)));
+              setSummary((prev) => prev.map((s) => (s.id_ecommerce === item.id_ecommerce ? { ...s, count: Math.max(0, s.count - removed) } : s)));
+              setTotal((t) => Math.max(0, t - removed));
+              if (r.confirmed === false) Alert.alert('Perlu dicek', 'Perintah sudah dikirim, tetapi status di Shopee belum terkonfirmasi. Cek di Seller Centre.');
+            } catch (e: any) {
+              Alert.alert('Gagal mengarsipkan', e?.message || 'Terjadi kesalahan');
+            } finally {
+              setArchivingId(null);
+            }
+          },
+        },
+      ], { cancelable: false });
+    } catch (e: any) {
+      Alert.alert('Tidak bisa diarsipkan', e?.message || 'Gagal memuat info produk');
+      setArchivingId(null);
+    }
+  }, [archivingId]);
 
   const shopTotal = shop == null ? total : (summary.find((s) => s.id_ecommerce === shop)?.count ?? rows.length);
 
@@ -93,6 +153,13 @@ export default function BelumBindScreen() {
         </View>
       )}
 
+      {(hidden > 0 || liveWarn !== '') && (
+        <View style={styles.notice}>
+          {hidden > 0 && <Text style={styles.noticeText}>{hidden.toLocaleString('id-ID')} barang disembunyikan karena sudah diarsipkan/dinonaktifkan di Shopee.</Text>}
+          {liveWarn !== '' && <Text style={[styles.noticeText, { color: '#B45309' }]}>{liveWarn}</Text>}
+        </View>
+      )}
+
       {loading && rows.length === 0 ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#D97706" /></View>
       ) : error ? (
@@ -121,6 +188,12 @@ export default function BelumBindScreen() {
                 </View>
                 <Text style={styles.metaText}>Stok {Number(item.stok || 0).toLocaleString('id-ID')} · {rupiah(item.harga)}</Text>
               </View>
+              {item.platform === 'SHOPEE' && (
+                <TouchableOpacity onPress={() => archive(item)} disabled={archivingId != null} style={[styles.archiveBtn, archivingId != null && { opacity: 0.5 }]}>
+                  {archivingId === item.id ? <ActivityIndicator size="small" color="#B45309" /> : <Ionicons name="archive-outline" size={14} color="#B45309" />}
+                  <Text style={styles.archiveBtnText}>Arsipkan</Text>
+                </TouchableOpacity>
+              )}
             </View>
           )}
         />
@@ -154,4 +227,8 @@ const styles = StyleSheet.create({
   tokoTag: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FEF3C7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   tokoText: { flexShrink: 1, fontSize: 11, fontWeight: '700', color: '#92400E' },
   metaText: { fontSize: 11, color: '#4B5563' },
+  notice: { paddingHorizontal: 16, paddingVertical: 6 },
+  noticeText: { fontSize: 11, color: '#6B7280' },
+  archiveBtn: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, borderWidth: 1, borderColor: '#F59E0B', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  archiveBtnText: { fontSize: 12, fontWeight: '700', color: '#B45309' },
 });
