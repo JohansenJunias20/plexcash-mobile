@@ -1,13 +1,17 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, ScrollView, Alert } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, ScrollView, Alert, Modal, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { useScreenInsets } from '../../../hooks/useScreenInsets';
 
 interface TokoSummary { id_ecommerce: number | null; shop_name: string; platform: string; count: number }
 interface BindRow { id: number; id_ecommerce: number | null; sku: string | null; nama: string | null; stok: number | null; harga: number | null; shop_name: string | null; platform: string | null; item_key?: string | null }
+
+interface MbCandidate { id: number; sku: string | null; nama: string | null; stok: number | null; terikat_toko_ini?: number }
+interface BindKandidat { barang: { id: number; nama: string | null; sku: string | null; stok: number | null; shop_name: string; platform: string }; sudah_terikat: string | null; rekomendasi: MbCandidate[]; hasil: MbCandidate[] }
 
 const rupiah = (n: any) => `Rp ${Math.round(Number(n || 0)).toLocaleString('id-ID')}`;
 
@@ -27,6 +31,18 @@ export default function BelumBindScreen() {
   const [hidden, setHidden] = useState(0);
   const [liveWarn, setLiveWarn] = useState('');
   const [archivingId, setArchivingId] = useState<number | null>(null);
+
+  // Bind ke Master Barang: rekomendasi SKU sama + pencarian (permintaan lama tidak boleh menimpa pilihan baru)
+  const insets = useScreenInsets();
+  const bindGuard = useRequestGuard();
+  const bindTimer = useRef<any>(null);
+  const [bindRow, setBindRow] = useState<BindRow | null>(null);
+  const [bindData, setBindData] = useState<BindKandidat | null>(null);
+  const [bindLoading, setBindLoading] = useState(false);
+  const [bindQ, setBindQ] = useState('');
+  const [bindSel, setBindSel] = useState<MbCandidate | null>(null);
+  const [bindErr, setBindErr] = useState('');
+  const [bindSubmitting, setBindSubmitting] = useState(false);
 
   const load = useCallback(async (shopId: number | null) => {
     const id = begin(); // permintaan terbaru; respons toko sebelumnya diabaikan
@@ -64,6 +80,68 @@ export default function BelumBindScreen() {
     load(shop);
     return () => invalidate();
   }, [load, shop, invalidate]);
+
+  useEffect(() => () => { clearTimeout(bindTimer.current); bindGuard.invalidate(); }, [bindGuard]);
+
+  const loadBind = useCallback(async (item: BindRow, q: string, first: boolean) => {
+    const id = bindGuard.begin();
+    if (first) setBindLoading(true);
+    try {
+      const res = await ApiService.authenticatedRequest(`/get/dashboard/belum-bind/bind-kandidat?id=${encodeURIComponent(String(item.id))}&q=${encodeURIComponent(q)}`);
+      if (!bindGuard.isCurrent(id)) return;
+      if (!res?.status) { setBindErr(String(res?.reason || res?.message || 'Gagal memuat daftar barang')); return; }
+      const d: BindKandidat = res.data;
+      setBindData(d);
+      if (first && d.rekomendasi.length === 1) setBindSel(d.rekomendasi[0]); // hanya satu SKU sama: langsung terpilih
+    } catch (e: any) {
+      if (!bindGuard.isCurrent(id)) return;
+      setBindErr(e?.message || 'Gagal memuat daftar barang');
+    } finally {
+      if (bindGuard.isCurrent(id)) setBindLoading(false);
+    }
+  }, [bindGuard]);
+
+  const openBind = (item: BindRow) => {
+    clearTimeout(bindTimer.current);
+    setBindRow(item); setBindData(null); setBindQ(''); setBindSel(null); setBindErr(''); setBindSubmitting(false);
+    loadBind(item, '', true);
+  };
+
+  const closeBind = () => {
+    if (bindSubmitting) return;
+    clearTimeout(bindTimer.current);
+    bindGuard.invalidate();
+    setBindRow(null);
+  };
+
+  const onBindSearch = (q: string) => {
+    setBindQ(q);
+    clearTimeout(bindTimer.current);
+    const item = bindRow;
+    bindTimer.current = setTimeout(() => { if (item) loadBind(item, q, false); }, 300);
+  };
+
+  const confirmBind = async () => {
+    if (!bindRow || !bindSel || bindSubmitting) return;
+    const item = bindRow;
+    const sel = bindSel;
+    setBindSubmitting(true);
+    setBindErr('');
+    try {
+      const r = await ApiService.authenticatedRequest('/dashboard/belum-bind/bind', { method: 'POST', body: JSON.stringify({ id: item.id, id_masterbarang: sel.id }) });
+      if (!r?.status) { setBindErr(String(r?.reason || r?.message || 'Gagal bind')); return; }
+      // Barang ini sudah ter-bind: buang dari daftar, chip toko, dan total
+      setRows((prev) => prev.filter((x) => x.id !== item.id));
+      setSummary((prev) => prev.map((sm) => (sm.id_ecommerce === item.id_ecommerce ? { ...sm, count: Math.max(0, sm.count - 1) } : sm)));
+      setTotal((t) => Math.max(0, t - 1));
+      bindGuard.invalidate();
+      setBindRow(null);
+    } catch (e: any) {
+      setBindErr(e?.message || 'Gagal bind');
+    } finally {
+      setBindSubmitting(false);
+    }
+  };
 
   // Arsipkan = nonaktifkan SELURUH produk di Shopee (unlist_item). Pratinjau dulu (server memeriksa pagar), lalu konfirmasi.
   const archive = useCallback(async (item: BindRow) => {
@@ -188,16 +266,101 @@ export default function BelumBindScreen() {
                 </View>
                 <Text style={styles.metaText}>Stok {Number(item.stok || 0).toLocaleString('id-ID')} · {rupiah(item.harga)}</Text>
               </View>
+              <View style={styles.actionRow}>
+                <TouchableOpacity onPress={() => openBind(item)} style={styles.rowBindBtn}>
+                  <Ionicons name="link-outline" size={14} color="#FFF" />
+                  <Text style={styles.rowBindBtnText}>Bind</Text>
+                </TouchableOpacity>
               {item.platform === 'SHOPEE' && (
                 <TouchableOpacity onPress={() => archive(item)} disabled={archivingId != null} style={[styles.archiveBtn, archivingId != null && { opacity: 0.5 }]}>
                   {archivingId === item.id ? <ActivityIndicator size="small" color="#B45309" /> : <Ionicons name="archive-outline" size={14} color="#B45309" />}
                   <Text style={styles.archiveBtnText}>Arsipkan</Text>
                 </TouchableOpacity>
               )}
+              </View>
             </View>
           )}
         />
       )}
+
+      <Modal visible={bindRow != null} animationType="slide" onRequestClose={closeBind}>
+        <View style={{ flex: 1, backgroundColor: '#F9FAFB', paddingTop: insets.top, paddingBottom: insets.bottom }}>
+          <View style={styles.header}>
+            <TouchableOpacity onPress={closeBind} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Ionicons name="close" size={26} color="#D97706" />
+            </TouchableOpacity>
+            <Text style={[styles.headerTitle, { marginLeft: 12 }]}>Bind ke Master Barang</Text>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 14, gap: 10 }} keyboardShouldPersistTaps="handled">
+            {bindRow && (
+              <View>
+                <Text style={styles.nama}>{bindRow.nama || '-'}</Text>
+                <Text style={styles.sku}>SKU: {bindRow.sku || '-'} · {bindRow.shop_name}{bindRow.platform ? ` · ${bindRow.platform}` : ''} · stok marketplace {Number(bindRow.stok || 0).toLocaleString('id-ID')}</Text>
+              </View>
+            )}
+            {bindLoading && <ActivityIndicator color="#D97706" />}
+            {bindData?.sudah_terikat ? (
+              <Text style={styles.errText}>Produk ini sudah terikat ke {bindData.sudah_terikat}; tidak bisa di-bind lagi dari sini.</Text>
+            ) : bindData ? (
+              <>
+                <Text style={styles.sectionTitle}>Rekomendasi (SKU sama)</Text>
+                {bindData.rekomendasi.length === 0 ? (
+                  <Text style={styles.sku}>Tidak ada Master Barang dengan SKU yang sama. Cari manual di bawah.</Text>
+                ) : bindData.rekomendasi.map((m) => (
+                  <TouchableOpacity key={`r${m.id}`} onPress={() => setBindSel(m)} style={[styles.mbRow, styles.mbRowRekom, bindSel?.id === m.id && styles.mbRowOn]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.nama} numberOfLines={2}>{m.nama || '-'}</Text>
+                      <Text style={styles.sku}>SKU {m.sku || '-'} · stok {Number(m.stok || 0).toLocaleString('id-ID')}{Number(m.terikat_toko_ini) > 0 ? ` · sudah punya ${m.terikat_toko_ini} ikatan di toko ini` : ''}</Text>
+                    </View>
+                    <Ionicons name={bindSel?.id === m.id ? 'radio-button-on' : 'radio-button-off'} size={20} color="#D97706" />
+                  </TouchableOpacity>
+                ))}
+                <TextInput
+                  value={bindQ}
+                  onChangeText={onBindSearch}
+                  placeholder="Cari SKU atau nama Master Barang..."
+                  style={styles.search}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                {bindQ.trim().length >= 2 && (bindData.hasil.length === 0 ? (
+                  <Text style={styles.sku}>Tidak ada Master Barang yang cocok.</Text>
+                ) : bindData.hasil.map((m) => (
+                  <TouchableOpacity key={`h${m.id}`} onPress={() => setBindSel(m)} style={[styles.mbRow, bindSel?.id === m.id && styles.mbRowOn]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.nama} numberOfLines={2}>{m.nama || '-'}</Text>
+                      <Text style={styles.sku}>SKU {m.sku || '-'} · stok {Number(m.stok || 0).toLocaleString('id-ID')}{Number(m.terikat_toko_ini) > 0 ? ` · sudah punya ${m.terikat_toko_ini} ikatan di toko ini` : ''}</Text>
+                    </View>
+                    <Ionicons name={bindSel?.id === m.id ? 'radio-button-on' : 'radio-button-off'} size={20} color="#D97706" />
+                  </TouchableOpacity>
+                )))}
+                {bindSel && bindRow && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={styles.noticeInfo}>Akan di-bind ke {bindSel.nama} (SKU {bindSel.sku || '-'}). Setelah sinkron stok berikutnya, stok di marketplace mengikuti stok Master Barang ({Number(bindSel.stok || 0).toLocaleString('id-ID')}).</Text>
+                    {String(bindSel.sku || '').trim().toLowerCase() !== String(bindRow.sku || '').trim().toLowerCase() && (
+                      <Text style={styles.noticeWarn}>SKU berbeda: marketplace {bindRow.sku || '(kosong)'} vs Master Barang {bindSel.sku || '(kosong)'}. Pastikan ini barang yang sama.</Text>
+                    )}
+                    {Number(bindSel.stok || 0) === 0 && Number(bindRow.stok || 0) > 0 && (
+                      <Text style={styles.errText}>Stok Master Barang 0 sedangkan marketplace {Number(bindRow.stok || 0).toLocaleString('id-ID')}. Setelah sinkron, produk bisa menjadi kosong di marketplace.</Text>
+                    )}
+                  </View>
+                )}
+              </>
+            ) : null}
+            {bindErr !== '' && <Text style={styles.errText}>{bindErr}</Text>}
+          </ScrollView>
+          <View style={styles.modalFooter}>
+            <TouchableOpacity onPress={closeBind} disabled={bindSubmitting} style={styles.cancelBtn}><Text style={styles.cancelBtnText}>Batal</Text></TouchableOpacity>
+            <TouchableOpacity
+              onPress={confirmBind}
+              disabled={bindLoading || bindSubmitting || !bindSel || !!bindData?.sudah_terikat}
+              style={[styles.bindBtn, (bindLoading || bindSubmitting || !bindSel || !!bindData?.sudah_terikat) && { opacity: 0.5 }]}
+            >
+              {bindSubmitting ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.bindBtnText}>Bind</Text>}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -229,6 +392,19 @@ const styles = StyleSheet.create({
   metaText: { fontSize: 11, color: '#4B5563' },
   notice: { paddingHorizontal: 16, paddingVertical: 6 },
   noticeText: { fontSize: 11, color: '#6B7280' },
-  archiveBtn: { alignSelf: 'flex-end', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, borderWidth: 1, borderColor: '#F59E0B', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
+  actionRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8, marginTop: 8 },
+  rowBindBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#D97706', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6 },
+  rowBindBtnText: { color: '#FFF', fontWeight: '700', fontSize: 12 },
+  sectionTitle: { fontSize: 13, fontWeight: '700', color: '#374151' },
+  mbRow: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF', borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 10, padding: 10 },
+  mbRowRekom: { borderColor: '#34D399' },
+  mbRowOn: { backgroundColor: '#FEF3C7', borderColor: '#D97706' },
+  search: { borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#FFF', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, fontSize: 13 },
+  noticeInfo: { fontSize: 12, color: '#1D4ED8', backgroundColor: '#EFF6FF', borderRadius: 8, padding: 8 },
+  noticeWarn: { fontSize: 12, color: '#92400E', backgroundColor: '#FEF3C7', borderRadius: 8, padding: 8 },
+  modalFooter: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: '#F3F4F6', backgroundColor: '#FFF' },
+  cancelBtn: { paddingHorizontal: 14, paddingVertical: 9 },
+  cancelBtnText: { color: '#6B7280', fontWeight: '700', fontSize: 13 },
+  archiveBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: '#F59E0B', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 5 },
   archiveBtnText: { fontSize: 12, fontWeight: '700', color: '#B45309' },
 });
