@@ -265,7 +265,7 @@ export function BulkEditModal({
 }: {
   visible: boolean;
   ids: number[];
-  /** true bila "Sync Price Automatis" mati -> Harga Jual Online tidak boleh diubah (sama seperti web) */
+  /** true bila "Sinkron Harga Otomatis" mati -> Harga Jual Online tidak boleh diubah (sama seperti web) */
   onlinePriceLocked: boolean;
   onClose: () => void;
   onDone: (info: { updated: number; failed: number }) => void;
@@ -368,7 +368,7 @@ export function BulkEditModal({
       {numField('hargajual2', 'Harga Jual Online', {
         rp: true,
         disabled: onlinePriceLocked,
-        help: onlinePriceLocked ? 'Terkunci: aktifkan "Sync Price Automatis" di Pengaturan' : undefined,
+        help: onlinePriceLocked ? 'Terkunci: aktifkan "Sinkron Harga Otomatis" di Pengaturan' : undefined,
       })}
       {numField('harga_grosir', 'Harga Grosir', { rp: true })}
       {numField('qty_grosir', 'Min Qty Grosir')}

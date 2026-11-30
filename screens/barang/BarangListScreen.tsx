@@ -153,7 +153,7 @@ export default function BarangListScreen() {
   const [syncPriceResult, setSyncPriceResult] = useState<{
     success: boolean;
     error?: string;
-    disabled?: boolean;          // Sync Price Automatis mati -> warning saja
+    disabled?: boolean;          // Sinkron Harga Otomatis mati -> warning saja
     platforms?: SyncPlatformResult[];  // laporan per toko (server baru)
   } | null>(null);
   // Hindari hasil sync produk sebelumnya menimpa modal produk yang baru (aturan stale response)
@@ -465,7 +465,7 @@ export default function BarangListScreen() {
     if (field === 'hargajual2' && settingsLoaded && !syncPriceEnabled) {
       Alert.alert(
         'Harga Jual Online Tidak Bisa Diubah',
-        'Harga Jual Online menjadi dasar harga di marketplace, jadi hanya bisa diubah bila "Sync Price Automatis" menyala agar perubahannya ikut terkirim. Aktifkan dulu di Pengaturan. Harga Jual Offline tetap bisa diubah kapan saja.'
+        'Harga Jual Online menjadi dasar harga di marketplace, jadi hanya bisa diubah bila "Sinkron Harga Otomatis" menyala agar perubahannya ikut terkirim. Aktifkan dulu di Pengaturan. Harga Jual Offline tetap bisa diubah kapan saja.'
       );
       return;
     }

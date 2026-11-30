@@ -34,6 +34,18 @@ type TabType = 'GENERAL' | 'ONLINE' | 'MARKETPLACE' | 'SECURITY';
 type StockSource = 'masterbarang' | 'warehouse' | 'specific_warehouses' | 'both';
 
 // Jeda minimum antar sync manual (sama dengan Setting web: 1 jam), disimpan lokal per perangkat.
+// Nama kolom tabel penjualan -> label yang dimengerti pengguna (sama dengan web; kolom tak dikenal tampil apa adanya)
+const LABEL_KOLOM_PENJUALAN: Record<string, string> = {
+  id: 'ID', tanggal: 'Tanggal', id_customer: 'Customer', id_karyawan: 'Karyawan / Sales', keterangan: 'Keterangan',
+  biaya_service: 'Biaya Servis', total: 'Total', bayar: 'Dibayar', bayarkontan: 'Bayar Tunai', kodeBAbayar: 'Akun Pembayaran',
+  piutangkontan: 'Piutang', kodeBApiutang: 'Akun Piutang', kodeBApenjualan: 'Akun Penjualan', kodeBAservice: 'Akun Servis',
+  service: 'Servis', online_platform: 'Platform Online', online_id: 'No. Pesanan Online', from_import: 'Dari Import',
+  tanggal_insert: 'Tanggal Input', invoice_tokped: 'Invoice Tokopedia', id_ecommerce: 'Toko Online', faktur_pajak: 'Faktur Pajak',
+  no_invoice: 'No. Invoice', no_penjualan: 'No. Penjualan', tgl_jatuh_tempo: 'Jatuh Tempo', ppn: 'PPN', useppn: 'Pakai PPN',
+  id_booking: 'Booking', id_penawaran: 'Penawaran', booking_sn: 'No. Booking', diskon: 'Diskon (Rp)', diskon_persen: 'Diskon (%)',
+  kodeBA_diskon: 'Akun Diskon', dealpos_invoice_id: 'ID Invoice DealPOS', dealpos_invoice_number: 'No. Invoice DealPOS',
+  no_po: 'No. PO', no_sj: 'No. Surat Jalan',
+};
 const SYNC_COOLDOWN_MS = 60 * 60 * 1000;
 const LAST_SYNC_STOCK_KEY = 'last_syncstock';
 const LAST_SYNC_PRICE_KEY = 'last_syncprice';
@@ -361,7 +373,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
     } catch (error) {
       console.error('Error loading settings:', error);
-      Alert.alert('Error', 'Failed to load settings');
+      Alert.alert('Error', 'Pengaturan gagal dimuat');
     } finally {
       setLoading(false);
     }
@@ -467,13 +479,13 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       const result = await ApiService.post('/settings', settingsData);
 
       if (result?.status) {
-        Alert.alert('Success', 'Settings saved successfully!');
+        Alert.alert('Sukses', 'Pengaturan berhasil disimpan!');
       } else {
-        Alert.alert('Error', result?.reason || 'Failed to save settings');
+        Alert.alert('Error', result?.reason || 'Gagal menyimpan pengaturan');
       }
     } catch (error) {
       console.error('Error saving settings:', error);
-      Alert.alert('Error', 'Failed to save settings');
+      Alert.alert('Error', 'Gagal menyimpan pengaturan');
     } finally {
       setSaving(false);
     }
@@ -518,10 +530,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
     request: () => Promise<any>,
     successMessage: string
   ) => {
-    Alert.alert(title, 'Proses akan berjalan di background dan menyinkronkan ke semua marketplace. Lanjutkan?', [
+    Alert.alert(title, 'Proses berjalan di latar belakang dan menyinkronkan ke semua marketplace. Lanjutkan?', [
       { text: 'Batal', style: 'cancel' },
       {
-        text: 'Sync',
+        text: 'Sinkron',
         onPress: async () => {
           if (syncingAction) return;
           try {
@@ -530,7 +542,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             if (remaining > 0) {
               const mins = Math.floor(remaining / 60000);
               const secs = Math.floor((remaining % 60000) / 1000);
-              Alert.alert('Mohon Tunggu', `Sync berikutnya bisa dijalankan ${mins}:${pad2(secs)} lagi.`);
+              Alert.alert('Mohon Tunggu', `Sinkron berikutnya bisa dijalankan ${mins}:${pad2(secs)} lagi.`);
               return;
             }
             setSyncingAction(action);
@@ -542,7 +554,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
               Alert.alert('Error', result?.reason || result?.message || `Gagal memulai ${title.toLowerCase()}`);
             }
           } catch (error) {
-            Alert.alert('Error', `Terjadi kesalahan koneksi saat memulai ${title.toLowerCase()}`);
+            Alert.alert('Error', `Gagal terhubung ke server saat memulai ${title.toLowerCase()}`);
           } finally {
             setSyncingAction(null);
           }
@@ -554,37 +566,37 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
   const handleSyncStock = () =>
     runManualSync(
       'stock',
-      'Sync Stock',
+      'Sinkron Stok',
       LAST_SYNC_STOCK_KEY,
       () => ApiService.get('/get/ecommerce/stock/sync'),
-      'Sync stock dimulai. Lihat progresnya di Laporan Sync.'
+      'Sinkron stok dimulai. Lihat progresnya di Laporan Sinkron.'
     );
 
   const handleSyncStockBundling = () =>
     runManualSync(
       'stock_bundling',
-      'Sync Stock Bundling',
+      'Sinkron Stok Bundling',
       LAST_SYNC_STOCK_KEY,
       () => ApiService.post('/get/ecommerce/stock/sync/chunked', { type: 'bundling' }),
-      'Sync stock bundling dimulai di background.'
+      'Sinkron stok bundling dimulai di latar belakang.'
     );
 
   const handleSyncPrice = () =>
     runManualSync(
       'price',
-      'Sync Price',
+      'Sinkron Harga',
       LAST_SYNC_PRICE_KEY,
       () => ApiService.get('/get/ecommerce/price/sync'),
-      'Proses sync price berjalan di background.'
+      'Sinkron harga sedang berjalan di latar belakang.'
     );
 
   const handleSyncPriceBundling = () =>
     runManualSync(
       'price_bundling',
-      'Sync Price Bundling',
+      'Sinkron Harga Bundling',
       LAST_SYNC_PRICE_KEY,
       () => ApiService.get('/get/ecommerce/price/sync/bundling'),
-      'Sync price bundling dimulai di background.'
+      'Sinkron harga bundling dimulai di latar belakang.'
     );
 
   /** Paritas "Save & Apply Pricing Strategies" di web: simpan strategi lalu sync harga ke semua marketplace. */
@@ -602,12 +614,12 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       }
       const syncResult = await ApiService.get('/get/ecommerce/price/sync');
       if (!syncResult?.status) throw new Error(syncResult?.reason || 'Gagal menyinkronkan harga ke marketplace');
-      Alert.alert('Sukses', 'Strategi harga disimpan dan sync harga ke marketplace dimulai.');
+      Alert.alert('Sukses', 'Strategi harga disimpan dan sinkron harga ke marketplace dimulai.');
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Terjadi kesalahan';
       Alert.alert(
-        saved ? 'Tersimpan, sync gagal' : 'Error',
-        saved ? `Strategi harga sudah tersimpan, tetapi sync gagal:\n\n${message}\n\nCoba Sync Price dari tab Online.` : message
+        saved ? 'Tersimpan, sinkron gagal' : 'Error',
+        saved ? `Strategi harga sudah tersimpan, tetapi sinkron harga gagal:\n\n${message}\n\nCoba Sinkron Harga dari tab Online.` : message
       );
     } finally {
       setApplyingPricing(false);
@@ -650,14 +662,14 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* App Version & Update - Temporarily disabled */}
       {/* <View style={styles.card}>
-        <Text style={styles.cardTitle}>App Version</Text>
+        <Text style={styles.cardTitle}>Versi Aplikasi</Text>
         <View style={styles.versionContainer}>
           <View style={styles.versionRow}>
-            <Text style={styles.versionLabel}>Current Version:</Text>
+            <Text style={styles.versionLabel}>Versi Saat Ini:</Text>
             <Text style={styles.versionValue}>{Application.nativeApplicationVersion || '1.0.0'}</Text>
           </View>
           <View style={styles.versionRow}>
-            <Text style={styles.versionLabel}>Build Number:</Text>
+            <Text style={styles.versionLabel}>No. Build:</Text>
             <Text style={styles.versionValue}>{Application.nativeBuildVersion || '1'}</Text>
           </View>
         </View>
@@ -669,12 +681,12 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           {isChecking ? (
             <>
               <ActivityIndicator size="small" color="#fff" />
-              <Text style={styles.checkUpdateButtonText}>Checking...</Text>
+              <Text style={styles.checkUpdateButtonText}>Memeriksa...</Text>
             </>
           ) : (
             <>
               <Ionicons name="cloud-download-outline" size={20} color="#fff" />
-              <Text style={styles.checkUpdateButtonText}>Check for Updates</Text>
+              <Text style={styles.checkUpdateButtonText}>Cek Pembaruan</Text>
             </>
           )}
         </TouchableOpacity>
@@ -685,23 +697,23 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <Text style={styles.cardTitle}>PKP (Pengusaha Kena Pajak)</Text>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Enable PKP</Text>
-            <Text style={styles.settingHint}>Tax registered business</Text>
+            <Text style={styles.settingLabel}>Aktifkan PKP</Text>
+            <Text style={styles.settingHint}>Usaha sudah terdaftar sebagai Pengusaha Kena Pajak (memungut PPN). Setelah aktif, tidak bisa dimatikan lagi.</Text>
           </View>
           <Switch
             value={pkp}
             onValueChange={(value) => {
               if (value && !pkp) {
                 Alert.alert(
-                  'Activate PKP',
-                  'Once activated, PKP cannot be deactivated. Continue?',
+                  'Aktifkan PKP',
+                  'Setelah diaktifkan, PKP tidak bisa dimatikan lagi. Lanjutkan?',
                   [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Activate', onPress: () => setPkp(true) },
+                    { text: 'Batal', style: 'cancel' },
+                    { text: 'Aktifkan', onPress: () => setPkp(true) },
                   ]
                 );
               } else if (!value && pkp) {
-                Alert.alert('Warning', 'PKP cannot be deactivated once enabled');
+                Alert.alert('Peringatan', 'PKP yang sudah aktif tidak bisa dimatikan');
               }
             }}
             trackColor={{ false: '#ddd', true: '#f59e0b' }}
@@ -711,7 +723,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Stock Forecast */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Stock Forecast</Text>
+        <Text style={styles.cardTitle}>Stok Pengaman (Stock Forecast)</Text>
         <Text style={styles.settingHint}>
           Atur berapa hari rata-rata penjualan yang dijadikan Stok Pengaman (Buffer). Nilai ini memengaruhi rekomendasi
           jumlah pesanan pada menu Stock Forecast.
@@ -730,10 +742,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       <View style={styles.card}>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.cardTitle}>Sembunyikan Variant di POS Kasir</Text>
+            <Text style={styles.cardTitle}>Sembunyikan Varian di POS Kasir</Text>
             <Text style={styles.settingHint}>
-              Grid produk POS Kasir hanya menampilkan produk standalone dan bundling. Variant dari masterbarang tidak
-              ditampilkan di grid. Berlaku di semua device.
+              Jika aktif, daftar produk di POS Kasir hanya menampilkan produk tanpa varian dan bundling. Varian dari Master
+              Barang disembunyikan. Berlaku di semua perangkat.
             </Text>
           </View>
           <Switch
@@ -759,7 +771,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <View style={styles.expandedCard}>
           {Object.entries(columnPj).map(([key, value]) => (
             <View key={key} style={styles.settingRow}>
-              <Text style={styles.settingLabel}>{key}</Text>
+              <Text style={styles.settingLabel}>{LABEL_KOLOM_PENJUALAN[key] || key}</Text>
               <Switch
                 value={value}
                 onValueChange={(newValue) => setColumnPj({ ...columnPj, [key]: newValue })}
@@ -773,7 +785,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Printer Settings */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('printer')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Printer Settings</Text>
+          <Text style={styles.cardTitle}>Printer & Struk</Text>
           <Ionicons
             name={expandedSections['printer'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -792,7 +804,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           />
           <TextInput
             style={styles.input}
-            placeholder="Moto Toko"
+            placeholder="Slogan Toko"
             placeholderTextColor="#999"
             value={motoToko}
             onChangeText={setMotoToko}
@@ -813,7 +825,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           />
           <TextInput
             style={styles.input}
-            placeholder="No Telp"
+            placeholder="No. Telepon"
             placeholderTextColor="#999"
             value={noTelpToko}
             onChangeText={setNoTelpToko}
@@ -829,14 +841,14 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           />
           <TextInput
             style={styles.input}
-            placeholder="No Rekening"
+            placeholder="No. Rekening"
             placeholderTextColor="#999"
             value={noRek}
             onChangeText={setNoRek}
           />
           <TextInput
             style={styles.input}
-            placeholder="Pemilik Rekening"
+            placeholder="Atas Nama Rekening"
             placeholderTextColor="#999"
             value={pemilikRek}
             onChangeText={setPemilikRek}
@@ -853,7 +865,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
               <Text style={styles.feeLabel}>Lebar kertas (mm)</Text>
               <TextInput
                 style={styles.feeInput}
-                placeholder="Width"
+                placeholder="Lebar"
                 placeholderTextColor="#999"
                 value={printerWidth}
                 onChangeText={setPrinterWidth}
@@ -864,7 +876,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
               <Text style={styles.feeLabel}>Tinggi kertas (mm)</Text>
               <TextInput
                 style={styles.feeInput}
-                placeholder="Height"
+                placeholder="Tinggi"
                 placeholderTextColor="#999"
                 value={printerHeight}
                 onChangeText={setPrinterHeight}
@@ -874,9 +886,9 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           </View>
           <View style={[styles.settingRow, { marginTop: 8 }]}>
             <View style={styles.settingLeft}>
-              <Text style={styles.settingLabel}>Cetak Surat Jalan 4 Copy (2 Lembar A4)</Text>
+              <Text style={styles.settingLabel}>Cetak Surat Jalan 4 Rangkap (2 Lembar A4)</Text>
               <Text style={styles.settingHint}>
-                Jika aktif, cetak Surat Jalan mencetak 4 copy (2 lembar A4). Jika mati (default), hanya 1 copy ukuran 1/2 A4.
+                Jika aktif, Surat Jalan dicetak 4 rangkap (2 lembar A4). Jika nonaktif (bawaan), hanya 1 rangkap di kertas 1/2 A4.
               </Text>
             </View>
             <Switch
@@ -894,11 +906,11 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
     <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
       {/* Sync Settings */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Sync Settings</Text>
+        <Text style={styles.cardTitle}>Sinkron Otomatis</Text>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Sync Price</Text>
-            <Text style={styles.settingHint}>Auto sync prices to marketplaces</Text>
+            <Text style={styles.settingLabel}>Sinkron Harga Otomatis</Text>
+            <Text style={styles.settingHint}>Kirim perubahan harga ke marketplace secara otomatis</Text>
           </View>
           <Switch
             value={syncPriceEnabled}
@@ -908,8 +920,8 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         </View>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Sync Stock</Text>
-            <Text style={styles.settingHint}>Auto sync stock to marketplaces</Text>
+            <Text style={styles.settingLabel}>Sinkron Stok Otomatis</Text>
+            <Text style={styles.settingHint}>Kirim perubahan stok ke marketplace secara otomatis</Text>
           </View>
           <Switch
             value={syncStockEnabled}
@@ -917,12 +929,12 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
             trackColor={{ false: '#ddd', true: '#f59e0b' }}
           />
         </View>
-        <Text style={[styles.platformLabel, { marginTop: 12 }]}>Manual Sync Actions</Text>
+        <Text style={[styles.platformLabel, { marginTop: 12 }]}>Sinkron Manual</Text>
         {[
-          { key: 'stock', label: 'Sync Stock Now', onPress: handleSyncStock },
-          { key: 'stock_bundling', label: 'Sync Stock Bundling', onPress: handleSyncStockBundling },
-          { key: 'price', label: 'Sync Price Now', onPress: handleSyncPrice },
-          { key: 'price_bundling', label: 'Sync Price Bundling', onPress: handleSyncPriceBundling },
+          { key: 'stock', label: 'Sinkron Stok Sekarang', onPress: handleSyncStock },
+          { key: 'stock_bundling', label: 'Sinkron Stok Bundling', onPress: handleSyncStockBundling },
+          { key: 'price', label: 'Sinkron Harga Sekarang', onPress: handleSyncPrice },
+          { key: 'price_bundling', label: 'Sinkron Harga Bundling', onPress: handleSyncPriceBundling },
         ].map((action) => (
           <TouchableOpacity
             key={action.key}
@@ -940,7 +952,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         ))}
         <TouchableOpacity style={styles.outlineButton} onPress={() => setShowSyncReports(true)}>
           <Ionicons name="document-text-outline" size={20} color="#d97706" />
-          <Text style={styles.outlineButtonText}>Lihat Laporan Sync</Text>
+          <Text style={styles.outlineButtonText}>Lihat Laporan Sinkron</Text>
         </TouchableOpacity>
       </View>
 
@@ -950,10 +962,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <Text style={styles.settingHint}>Pilih sumber data stok yang digunakan untuk sinkronisasi stok ke marketplace.</Text>
         <View style={styles.radioGroup}>
           {[
-            { value: 'masterbarang', label: 'Masterbarang' },
-            { value: 'warehouse', label: 'Akumulasi Gudang' },
-            { value: 'specific_warehouses', label: 'Gudang Spesifik' },
-            { value: 'both', label: 'Kombinasi' },
+            { value: 'masterbarang', label: 'Master Barang' },
+            { value: 'warehouse', label: 'Total Semua Gudang' },
+            { value: 'specific_warehouses', label: 'Gudang Tertentu' },
+            { value: 'both', label: 'Master Barang + Gudang' },
           ].map((option) => (
             <TouchableOpacity
               key={option.value}
@@ -988,7 +1000,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         )}
         {stockSource === 'both' && (
           <View style={styles.infoBox}>
-            <Text style={styles.infoTitle}>Mode Akumulasi Aktif</Text>
+            <Text style={styles.infoTitle}>Mode Gabungan Aktif</Text>
             <Text style={styles.infoText}>
               Stok marketplace = stok Master Barang + stok Gudang (semua gudang dijumlahkan).
             </Text>
@@ -1015,7 +1027,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Auto Pricing Formula */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Auto Pricing Formula (HPP Based)</Text>
+        <Text style={styles.cardTitle}>Rumus Harga Otomatis (dari HPP)</Text>
         <Text style={styles.settingHint}>
           Pembentukan harga jual dinamis berdasarkan HPP. P = (HPP + Profit + 1.250) / (0.78 - AdFraction). Kosongkan jika
           tidak dipakai.
@@ -1031,7 +1043,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           />
           <TextInput
             style={styles.input}
-            placeholder="Min Profit (Rp)"
+            placeholder="Profit Minimal (Rp)"
             placeholderTextColor="#999"
             value={pricingMinProfit}
             onChangeText={setPricingMinProfit}
@@ -1039,7 +1051,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           />
           <TextInput
             style={styles.input}
-            placeholder="Max Profit (Rp) - Opsional"
+            placeholder="Profit Maksimal (Rp) - opsional"
             placeholderTextColor="#999"
             value={pricingMaxProfit}
             onChangeText={setPricingMaxProfit}
@@ -1058,7 +1070,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Sync Saldo History Shopee */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Sync Saldo History Shopee (Mulai Dari)</Text>
+        <Text style={styles.cardTitle}>Ambil Riwayat Saldo Shopee Mulai Tanggal</Text>
         <View style={styles.inputRow}>
           <TouchableOpacity
             style={[styles.input, styles.flexInput, { justifyContent: 'center' }]}
@@ -1104,13 +1116,13 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Shipping Label Sort */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Shipping Label Sort</Text>
-        <Text style={styles.settingHint}>Choose how labels should be ordered</Text>
+        <Text style={styles.cardTitle}>Urutan Cetak Resi</Text>
+        <Text style={styles.settingHint}>Urutan resi saat dicetak sekaligus banyak</Text>
         <View style={styles.radioGroup}>
           {[
-            { value: 'NO_SORT', label: 'No Sort (Original order)' },
-            { value: 'SKU', label: 'Sort by SKU (alphabetical)' },
-            { value: 'SKU_QTY_GROUP', label: 'Sort by SKU + Qty Grouping' },
+            { value: 'NO_SORT', label: 'Tanpa Urutan (sesuai urutan asli)' },
+            { value: 'SKU', label: 'Per SKU (urut abjad)' },
+            { value: 'SKU_QTY_GROUP', label: 'Per SKU + Jumlah' },
           ].map((option) => (
             <TouchableOpacity
               key={option.value}
@@ -1156,7 +1168,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           <View style={styles.settingLeft}>
             <Text style={styles.settingLabel}>Cetak 4 Digit Terakhir Resi Shopee</Text>
             <Text style={styles.settingHint}>
-              Tampilkan 4 digit terakhir nomor resi Shopee berukuran besar di tengah label A6 agar mudah dibaca di CCTV.
+              Tampilkan 4 digit terakhir nomor resi Shopee berukuran besar di tengah label A6 agar mudah terbaca di rekaman CCTV.
             </Text>
           </View>
           <Switch
@@ -1167,9 +1179,9 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         </View>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Batas Print Resi 1x</Text>
+            <Text style={styles.settingLabel}>Batasi Cetak Resi 1x</Text>
             <Text style={styles.settingHint}>
-              Cetak resi/label hanya bisa 1 kali per pesanan. Pesanan yang sudah dicetak tidak bisa dicetak ulang.
+              Resi hanya bisa dicetak 1 kali per pesanan. Pesanan yang sudah dicetak tidak bisa dicetak ulang.
             </Text>
           </View>
           <Switch
@@ -1182,7 +1194,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           <View style={styles.settingLeft}>
             <Text style={styles.settingLabel}>Wajib Buat Penjualan Sebelum Cetak Resi</Text>
             <Text style={styles.settingHint}>
-              Resi di menu Pesanan hanya bisa dicetak untuk pesanan yang sudah dibuatkan penjualan. Default: nonaktif.
+              Resi di menu Pesanan hanya bisa dicetak untuk pesanan yang sudah dibuatkan penjualan. Bawaan: nonaktif.
             </Text>
           </View>
           <Switch
@@ -1193,7 +1205,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         </View>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Nama Produk Full pada Resi A6 (TikTok & Shopee)</Text>
+            <Text style={styles.settingLabel}>Nama Produk Lengkap di Resi A6 (TikTok & Shopee)</Text>
             <Text style={styles.settingHint}>
               Nama produk ditampilkan penuh (1 baris penuh, Variant/SKU di bawahnya). Cocok untuk nama produk yang sangat
               panjang.
@@ -1249,7 +1261,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Penerbitan Penjualan */}
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Penerbitan Penjualan</Text>
-        <Text style={styles.settingHint}>Sales status from marketplace</Text>
+        <Text style={styles.settingHint}>Kapan penjualan dari marketplace dicatat ke sistem?</Text>
         <View style={styles.radioGroup}>
           {[
             { value: 'PESANAN_BARU', label: 'Pesanan Baru' },
@@ -1272,7 +1284,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Pengiriman Gagal */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Pengiriman Gagal Mode</Text>
+        <Text style={styles.cardTitle}>Otomasi Pengiriman Gagal</Text>
         <View style={styles.radioGroup}>
           {['OTOMATIS', 'MANUAL'].map((option) => (
             <TouchableOpacity
@@ -1292,7 +1304,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Pembatalan */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('pembatalan')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Pembatalan Mode</Text>
+          <Text style={styles.cardTitle}>Otomasi Pembatalan</Text>
           <Ionicons
             name={expandedSections['pembatalan'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -1327,7 +1339,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Auto Accept */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('auto_accept')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Auto Order Acceptance</Text>
+          <Text style={styles.cardTitle}>Terima Pesanan Otomatis</Text>
           <Ionicons
             name={expandedSections['auto_accept'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -1338,7 +1350,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {expandedSections['auto_accept'] && (
         <View style={styles.expandedCard}>
           <View style={styles.settingRow}>
-            <Text style={styles.settingLabel}>Enable Auto Accept</Text>
+            <Text style={styles.settingLabel}>Aktifkan Terima Otomatis</Text>
             <Switch
               value={autoAcceptEnabled}
               onValueChange={setAutoAcceptEnabled}
@@ -1364,7 +1376,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Description Template */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('description')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Description Template</Text>
+          <Text style={styles.cardTitle}>Template Deskripsi Upload Produk</Text>
           <Ionicons
             name={expandedSections['description'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -1374,10 +1386,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       </TouchableOpacity>
       {expandedSections['description'] && (
         <View style={styles.expandedCard}>
-          <Text style={styles.settingHint}>Use {'{sku}'} to insert SKU in description</Text>
+          <Text style={styles.settingHint}>Dipakai sebagai deskripsi awal saat upload produk. Tulis {'{sku}'} untuk menyisipkan SKU.</Text>
           <TextInput
             style={[styles.input, styles.textArea]}
-            placeholder="Enter description template..."
+            placeholder="Tulis template deskripsi..."
             placeholderTextColor="#999"
             value={descriptionTemplate}
             onChangeText={setDescriptionTemplate}
@@ -1390,7 +1402,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* Censored SKUs */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('censored_skus')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>Censored SKUs (Shipping)</Text>
+          <Text style={styles.cardTitle}>Sensor Nama Produk di Resi (per SKU)</Text>
           <Ionicons
             name={expandedSections['censored_skus'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -1400,11 +1412,11 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       </TouchableOpacity>
       {expandedSections['censored_skus'] && (
         <View style={styles.expandedCard}>
-          <Text style={styles.settingHint}>Hide product names on shipping receipts</Text>
+          <Text style={styles.settingHint}>Nama produk dengan SKU ini disembunyikan di resi, agar kurir tidak bisa melihatnya</Text>
           <View style={styles.inputRow}>
             <TextInput
               style={[styles.input, styles.flexInput]}
-              placeholder="Enter SKU..."
+              placeholder="Masukkan SKU..."
               placeholderTextColor="#999"
               value={inputSku}
               onChangeText={setInputSku}
@@ -1494,11 +1506,11 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Marketplace Pricing */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Marketplace Pricing Strategies</Text>
+        <Text style={styles.cardTitle}>Harga Khusus per Marketplace</Text>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.settingLabel}>Enable Custom Pricing</Text>
-            <Text style={styles.settingHint}>Different prices per marketplace</Text>
+            <Text style={styles.settingLabel}>Aktifkan Harga Khusus</Text>
+            <Text style={styles.settingHint}>Harga jual berbeda untuk tiap marketplace</Text>
           </View>
           <Switch
             value={marketplacePricingEnabled}
@@ -1512,10 +1524,10 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <>
           {/* Base Price Source */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Base Price Source</Text>
+            <Text style={styles.cardTitle}>Harga Dasar</Text>
             <View style={styles.radioGroup}>
               {[
-                { value: 'hpp', label: 'HPP (Cost Price)' },
+                { value: 'hpp', label: 'HPP (Harga Modal)' },
                 { value: 'hargajual2', label: 'Harga Jual Online' },
               ].map((option) => (
                 <TouchableOpacity
@@ -1535,7 +1547,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           {/* Marketplace Fees */}
           <TouchableOpacity style={styles.card} onPress={() => toggleSection('marketplace_fees')}>
             <View style={styles.cardHeader}>
-              <Text style={styles.cardTitle}>Marketplace Fees</Text>
+              <Text style={styles.cardTitle}>Biaya Marketplace</Text>
               <Ionicons
                 name={expandedSections['marketplace_fees'] ? 'chevron-up' : 'chevron-down'}
                 size={24}
@@ -1550,7 +1562,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
                   <Text style={styles.platformLabel}>{strategy.marketplace}</Text>
                   <View style={styles.feeInputRow}>
                     <View style={styles.feeInputContainer}>
-                      <Text style={styles.feeLabel}>Percentage (%)</Text>
+                      <Text style={styles.feeLabel}>Biaya Persen (%)</Text>
                       <TextInput
                         style={styles.feeInput}
                         placeholder="0"
@@ -1565,7 +1577,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
                       />
                     </View>
                     <View style={styles.feeInputContainer}>
-                      <Text style={styles.feeLabel}>Fixed Fee (Rp)</Text>
+                      <Text style={styles.feeLabel}>Biaya Tetap (Rp)</Text>
                       <TextInput
                         style={styles.feeInput}
                         placeholder="0"
@@ -1586,9 +1598,9 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
           )}
 
           <View style={styles.infoBox}>
-            <Text style={styles.infoTitle}>Contoh Perhitungan Fee</Text>
+            <Text style={styles.infoTitle}>Contoh Perhitungan Biaya</Text>
             <Text style={styles.infoText}>
-              Total fee produk = (Harga × Qty × Percentage fee) + (Fixed fee × Qty). Contoh 2 unit @ Rp 50.000 dengan 2,5% +
+              Total biaya = (Harga × Jumlah × Biaya persen) + (Biaya tetap × Jumlah). Contoh 2 unit @ Rp 50.000 dengan 2,5% +
               Rp 2.000/unit: ((50.000 × 2) × 2,5%) + (2.000 × 2) = Rp 2.500 + Rp 4.000 = Rp 6.500
             </Text>
           </View>
@@ -1597,9 +1609,9 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {!marketplacePricingEnabled && (
         <View style={styles.infoBox}>
-          <Text style={styles.infoTitle}>Default Pricing Mode</Text>
+          <Text style={styles.infoTitle}>Mode Harga Biasa</Text>
           <Text style={styles.infoText}>
-            Semua marketplace (SHOPEE, TOKOPEDIA, LAZADA, TIKTOK) memakai Harga Jual Online standar tanpa penyesuaian.
+            Semua marketplace (SHOPEE, TOKOPEDIA, LAZADA, TIKTOK) memakai Harga Jual Online biasa tanpa penyesuaian.
           </Text>
         </View>
       )}
@@ -1623,7 +1635,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       {/* TikTok Categories */}
       <TouchableOpacity style={styles.card} onPress={() => toggleSection('tiktok_categories')}>
         <View style={styles.cardHeader}>
-          <Text style={styles.cardTitle}>TikTok Default Categories</Text>
+          <Text style={styles.cardTitle}>Kategori Bawaan TikTok Shop</Text>
           <Ionicons
             name={expandedSections['tiktok_categories'] ? 'chevron-up' : 'chevron-down'}
             size={24}
@@ -1633,7 +1645,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       </TouchableOpacity>
       {expandedSections['tiktok_categories'] && (
         <View style={styles.expandedCard}>
-          <Text style={styles.settingHint}>Select default categories for TikTok Shop</Text>
+          <Text style={styles.settingHint}>Kategori ini otomatis terpilih saat upload produk ke TikTok Shop</Text>
           <ScrollView style={styles.categoryList} nestedScrollEnabled>
             {tiktokCategories.map((category) => (
               <TouchableOpacity
@@ -1655,7 +1667,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
       <View style={styles.card}>
         <View style={styles.settingRow}>
           <View style={styles.settingLeft}>
-            <Text style={styles.cardTitle}>Auto Process Bookings</Text>
+            <Text style={styles.cardTitle}>Proses Otomatis Pesanan Booking</Text>
             <Text style={styles.settingHint}>
               {autoProcessBookings
                 ? 'Pesanan booking akan diproses otomatis oleh sistem.'
@@ -1676,7 +1688,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#f59e0b" />
-        <Text style={styles.loadingText}>Loading settings...</Text>
+        <Text style={styles.loadingText}>Memuat pengaturan...</Text>
       </View>
     );
   }
@@ -1688,7 +1700,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color="white" />
         </TouchableOpacity>
-        <Text style={styles.headerText}>Settings</Text>
+        <Text style={styles.headerText}>Pengaturan</Text>
         {activeTab === 'SECURITY' ? (
           // Tab Keamanan menyimpan sendiri (PIN & toggle), tombol simpan umum tidak berlaku
           <View style={styles.saveButton}>
@@ -1707,7 +1719,7 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
 
       {/* Tabs */}
       <View style={styles.tabsContainer}>
-        {renderTabButton('GENERAL', 'General', 'settings-outline')}
+        {renderTabButton('GENERAL', 'Umum', 'settings-outline')}
         {renderTabButton('ONLINE', 'Online', 'cloud-outline')}
         {renderTabButton('MARKETPLACE', 'Marketplace', 'storefront-outline')}
         {renderTabButton('SECURITY', 'Keamanan', 'shield-checkmark-outline')}
@@ -1738,8 +1750,8 @@ const Settingscreen = ({ navigation }: Props): JSX.Element => {
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Ionicons name="warning" size={48} color="#f59e0b" />
-            <Text style={styles.modalTitle}>Warning</Text>
-            <Text style={styles.modalText}>PKP cannot be deactivated once enabled.</Text>
+            <Text style={styles.modalTitle}>Peringatan</Text>
+            <Text style={styles.modalText}>PKP yang sudah aktif tidak bisa dimatikan.</Text>
             <TouchableOpacity style={styles.modalButton} onPress={() => setShowPkpWarning(false)}>
               <Text style={styles.modalButtonText}>OK</Text>
             </TouchableOpacity>
