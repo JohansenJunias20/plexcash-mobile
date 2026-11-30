@@ -122,6 +122,8 @@ interface Props {
   platform: string;
   idEcommerce: number;
   ecommerceName: string;
+  /** Buka Detail Pesanan (barang, HPP per barang, biaya). Tombol tidak tampil bila tidak diisi. */
+  onViewOrder?: () => void;
 }
 
 export default function PenarikanDetailModal({
@@ -131,6 +133,7 @@ export default function PenarikanDetailModal({
   platform,
   idEcommerce,
   ecommerceName,
+  onViewOrder,
 }: Props) {
   if (!transaction) return null;
 
@@ -263,6 +266,11 @@ export default function PenarikanDetailModal({
 
           {/* Footer */}
           <View style={styles.footer}>
+            {onViewOrder && (
+              <TouchableOpacity style={styles.viewOrderButton} onPress={onViewOrder}>
+                <Text style={styles.viewOrderButtonText}>Lihat barang & HPP</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity style={styles.closeButton} onPress={onClose}>
               <Text style={styles.closeButtonText}>Tutup</Text>
             </TouchableOpacity>
@@ -472,6 +480,19 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#e5e7eb',
     alignItems: 'stretch',
+  },
+  viewOrderButton: {
+    borderWidth: 1,
+    borderColor: '#4f46e5',
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  viewOrderButtonText: {
+    color: '#4f46e5',
+    fontSize: 14,
+    fontWeight: 'bold',
   },
   closeButton: {
     backgroundColor: '#4f46e5',

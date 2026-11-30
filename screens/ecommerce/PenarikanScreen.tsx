@@ -1615,6 +1615,21 @@ export default function PenarikanScreen() {
         platform={activeEcom?.platform || ''}
         idEcommerce={idEcommerce}
         ecommerceName={activeEcom?.name || ''}
+        onViewOrder={() => {
+          const tx = selectedTxForDetail;
+          if (!tx) return;
+          setShowDetailModal(false);
+          setSelectedTxForDetail(null);
+          // tunggu Modal tertutup dulu (iOS) sebelum pindah layar
+          setTimeout(() => {
+            (navigation as any).navigate('OrderDetail', {
+              id: String(tx.no_order || tx.invoice),
+              id_ecommerce: idEcommerce,
+              platform: activeEcom?.platform,
+              ecommerce_name: activeEcom?.name,
+            });
+          }, 400);
+        }}
       />
     </SafeAreaView>
   );

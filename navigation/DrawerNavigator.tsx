@@ -143,6 +143,8 @@ const BundlingStack = createNativeStackNavigator();
 const WarehouseStack = createNativeStackNavigator();
 const OrdersStack = createNativeStackNavigator();
 const PesananV2Stack = createNativeStackNavigator();
+// Penarikan punya stack sendiri agar tombol "Lihat barang & HPP" bisa membuka Detail Pesanan dan kembali ke Penarikan
+const PenarikanStack = createNativeStackNavigator();
 const DashboardStack = createNativeStackNavigator();
 const EcommerceChatStack = createNativeStackNavigator();
 const NaikkanProdukStack = createNativeStackNavigator();
@@ -298,6 +300,20 @@ const PesananV2StackScreen = () => (
     <PesananV2Stack.Screen name="NewOnline" component={NewOnlineScreen} />
     <PesananV2Stack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
   </PesananV2Stack.Navigator>
+);
+
+const PenarikanStackScreen = () => (
+  <PenarikanStack.Navigator
+    screenOptions={{
+      headerShown: false,
+    }}
+  >
+    <PenarikanStack.Screen name="PenarikanMain" component={PenarikanScreen} />
+    <PenarikanStack.Screen name="OrderDetail" component={OrderDetailScreen} />
+    <PenarikanStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
+    <PenarikanStack.Screen name="NewOnline" component={NewOnlineScreen} />
+    <PenarikanStack.Screen name="EcommerceChatDetail" component={EcommerceChatDetailScreen} />
+  </PenarikanStack.Navigator>
 );
 
 const ScanSearchStackScreen = () => (
@@ -535,7 +551,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="PesananV2" component={PesananV2StackScreen} />
       <Drawer.Screen name="EcommerceChat" component={EcommerceChatStackScreen} />
       <Drawer.Screen name="Notifikasi" component={NotifikasiScreen} />
-      <Drawer.Screen name="Penarikan" component={PenarikanScreen} />
+      <Drawer.Screen name="Penarikan" component={PenarikanStackScreen} />
       <Drawer.Screen name="ReturOnline" component={ReturOnlineScreen} />
       <Drawer.Screen name="BookingOrders" component={BookingOrdersScreen} />
       <Drawer.Screen name="Integration" component={IntegrationScreen} />
