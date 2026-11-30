@@ -1221,13 +1221,17 @@ export default function PenarikanScreen() {
                           <Text style={styles.detailVal}>{formatRupiah(item.total)}</Text>
                         </View>
 
+                        {/* Retur yang sudah dihitung (belum lunas / lunas / ditolak): ketuk -> kartu Retur Online pesanan ini (sama dengan web) */}
                         {item.retur && (
-                          <View style={styles.detailTextRow}>
+                          <TouchableOpacity
+                            style={styles.detailTextRow}
+                            onPress={() => (navigation as any).navigate('ReturOnline', { search: String(item.no_order), ts: Date.now() })}
+                          >
                             <Text style={styles.detailLabel}>Retur:</Text>
                             <Text style={[styles.detailVal, { color: '#f59e0b', fontWeight: 'bold' }]}>
-                              {formatRupiah(item.retur.total)} {returStatus} ({returExplanation})
+                              {formatRupiah(item.retur.total)} {returStatus} ({returExplanation}) ›
                             </Text>
-                          </View>
+                          </TouchableOpacity>
                         )}
 
                         {/* Retur Online masih pending: belum dihitung sebagai retur, hanya ditandai. Ketuk -> kartu Retur Online pesanan ini */}
