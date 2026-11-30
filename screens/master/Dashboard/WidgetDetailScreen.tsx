@@ -256,6 +256,30 @@ function KilatCard({ row }: { row: any }) {
   );
 }
 
+const IKLAN_WARNA: Record<string, string> = { habis: '#B91C1C', mentok: '#DC2626', hampir: '#D97706', aman: '#16A34A', tanpa_batas: '#64748B', gagal: '#94A3B8' };
+
+/** Kartu per toko widget Iklan Hari Ini: biaya iklan, saldo, isi saldo hari ini vs batas harian. */
+function IklanCard({ row }: { row: any }) {
+  const warna = IKLAN_WARNA[row.status] || '#64748B';
+  const saldoRendah = row.saldo != null && Number(row.saldo) < 10000;
+  return (
+    <View style={[styles.returCard, (row.status === 'habis' || row.status === 'mentok') && { borderColor: warna }]}>
+      <View style={styles.returHead}>
+        <Text style={[styles.returId, { flex: 1 }]} numberOfLines={1}>{row.shop_name}</Text>
+        <Text style={[styles.marginBadge, { color: warna, backgroundColor: warna + '18' }]}>{row.status_label}</Text>
+      </View>
+      <Text style={[styles.returLine, { fontWeight: '800' }]}>Biaya iklan hari ini {rupiah(row.biaya)}</Text>
+      <Text style={styles.returLine}>Omzet iklan {rupiah(row.gmv)} · ROAS {row.roas == null ? '-' : Number(row.roas).toLocaleString('id-ID')}</Text>
+      <Text style={[styles.returLine, saldoRendah && { color: '#DC2626', fontWeight: '800' }]}>Saldo iklan {row.saldo == null ? '-' : rupiah(row.saldo)}</Text>
+      <Text style={styles.returLine}>
+        Isi saldo hari ini {rupiah(row.isi_nominal)} ({Number(row.isi_kali).toLocaleString('id-ID')}x) · batas harian {row.batas > 0 ? rupiah(row.batas) : 'belum diatur'}
+        {row.persen == null ? '' : ` · terpakai ${Number(row.persen).toLocaleString('id-ID')}%`}
+      </Text>
+      {row.catatan ? <Text style={[styles.returLine, { color: '#6B7280' }]}>{row.catatan}</Text> : null}
+    </View>
+  );
+}
+
 /** Kartu per toko widget Saldo Belum Ditarik. */
 function SaldoCard({ row }: { row: any }) {
   const note = row.catatan || (row.tanpa_penjualan > 0 ? `${row.tanpa_penjualan} transaksi (${rupiah(row.nominal_tanpa_penjualan)}) belum punya penjualan, tidak ikut angka` : '');
@@ -728,6 +752,7 @@ export default function WidgetDetailScreen() {
     if (kind === 'dp') return <DpCard row={item} onPress={() => openDp(item)} />;
     if (kind === 'po') return <PoCard row={item} onPress={() => openPo(item)} />;
     if (kind === 'kilat') return <KilatCard row={item} />;
+    if (kind === 'iklan') return <IklanCard row={item} />;
     if (kind === 'barang') return <BarangCard row={item} batas={batasMargin} syncPrice={syncPrice} onSaved={onHargaSaved} />;
     if (kind === 'retur') return <ReturCard row={item} onPress={() => navigation.navigate('ReturOnline', { search: item.id_online, ts: Date.now() })} />;
     const full = orders[item.id_online];
@@ -868,6 +893,12 @@ export default function WidgetDetailScreen() {
             <View style={[styles.strip, { backgroundColor: '#0E749014', borderColor: '#0E749055' }]}>
               <Text style={[styles.stripText, { color: '#0E7490' }]}>
                 {rows.length.toLocaleString('id-ID')} booking · nilai {rupiah(rows.reduce((a, r) => a + Number(r.total || 0), 0))}
+              </Text>
+            </View>
+          ) : kind === 'iklan' && rows.length > 0 ? (
+            <View style={[styles.strip, { backgroundColor: '#EA580C14', borderColor: '#EA580C55' }]}>
+              <Text style={[styles.stripText, { color: '#EA580C' }]}>
+                Biaya iklan hari ini {rupiah(rows.reduce((a, r) => a + Number(r.biaya || 0), 0))} · isi saldo {rupiah(rows.reduce((a, r) => a + Number(r.isi_nominal || 0), 0))} · {rows.length} toko
               </Text>
             </View>
           ) : kind === 'saldo' && rows.length > 0 ? (

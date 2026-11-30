@@ -46,7 +46,11 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   dp_beli_sebagian: { color: '#A16207', icon: 'cash-outline' },
   preorder_pending_lama: { color: '#7C3AED', icon: 'cube-outline' },
   kilat_belum_match: { color: '#0E7490', icon: 'car-outline' },
+  iklan_hari_ini: { color: '#EA580C', icon: 'megaphone-outline' },
 };
+
+// Widget Iklan Hari Ini: warna per status toko (peringatan = merah/oranye)
+const IKLAN_WARNA: Record<string, string> = { habis: '#B91C1C', mentok: '#DC2626', hampir: '#D97706', aman: '#16A34A', tanpa_batas: '#64748B', gagal: '#94A3B8' };
 
 // Widget bawaan: memakai endpoint /get/dashboard/stats yang sudah ada sejak sebelumnya
 const BUILTIN: Record<string, { stat: string; title: string; subtitle: string; icon: IconName; color: string; route?: string; pick: (d: any) => string; sub?: (d: any) => string | null }> = {
@@ -270,6 +274,8 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
   const isDpSebagian = def.id === 'dp_beli_sebagian'; // DP terpakai sebagian: angka besar = jumlah DP, sisa (rupiah) di bawahnya
   const isPo = def.kind === 'po'; // Pre Order pending lama: angka besar = jumlah PO
   const isKilat = def.kind === 'kilat'; // Kilat belum match: angka besar = jumlah booking
+  const isIklan = def.kind === 'iklan'; // Iklan Hari Ini: angka besar = total biaya iklan hari ini (rupiah)
+  const bucketColor = (key: string) => (isIklan && IKLAN_WARNA[key]) || accent.color;
   const isDp = def.kind === 'dp' && !isDpSebagian; // DP Beli Belum Lunas: angka besar = total sisa DP (rupiah), jumlah DP di bawahnya
   const notes: string[] = [];
   if (data?.info) notes.push(data.info);
@@ -319,11 +325,11 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
         <>
           <TouchableOpacity disabled={total === 0} onPress={() => onOpen('all', '')} style={isSaldo ? { flexDirection: 'row', alignItems: 'center', gap: 8 } : undefined}>
             <Text
-              style={[styles.bigNumber, isDp && { fontSize: 22 }, { color: (isSaldo ? Number(data?.meta?.jumlah || 0) > 0 : isDp ? Number(data?.meta?.nominal || 0) > 0 : total > 0) ? accent.color : '#9CA3AF' }]}
-              numberOfLines={isDp ? 1 : undefined}
-              adjustsFontSizeToFit={isDp}
+              style={[styles.bigNumber, (isDp || isIklan) && { fontSize: 22 }, { color: (isSaldo ? Number(data?.meta?.jumlah || 0) > 0 : (isDp || isIklan) ? Number(data?.meta?.nominal || 0) > 0 : total > 0) ? accent.color : '#9CA3AF' }]}
+              numberOfLines={(isDp || isIklan) ? 1 : undefined}
+              adjustsFontSizeToFit={isDp || isIklan}
             >
-              {isDp ? rupiah(data?.meta?.nominal) : isSaldo ? Number(data?.meta?.jumlah || 0).toLocaleString('id-ID') : total.toLocaleString('id-ID')}
+              {(isDp || isIklan) ? rupiah(data?.meta?.nominal) : isSaldo ? Number(data?.meta?.jumlah || 0).toLocaleString('id-ID') : total.toLocaleString('id-ID')}
             </Text>
             {isSaldo ? <Text style={styles.noteText}>belum ditarik</Text> : null}
             {isSaldo && computing ? <ActivityIndicator size="small" color={accent.color} style={{ marginTop: 6 }} /> : null}
@@ -332,7 +338,13 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
           {isDp ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>{total.toLocaleString('id-ID')} DP belum lunas</Text> : null}
           {isDpSebagian ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>DP terpakai sebagian · sisa {rupiah(data?.meta?.nominal)}</Text> : null}
           {isPo ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>Pre Order pending &gt; {Number(data?.meta?.hari || 0).toLocaleString('id-ID')} hari · {rupiah(data?.meta?.total)}</Text> : null}
-          {isKilat ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>Kilat belum match ≥ {Number(data?.meta?.hari || 0).toLocaleString('id-ID')} hari · {rupiah(data?.meta?.total)}</Text> : null}
+          {isKilat ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>Kilat belum match {Number(data?.meta?.hari || 0) > 0 ? `≥ ${Number(data?.meta?.hari).toLocaleString('id-ID')} hari` : '(semua umur)'} · {rupiah(data?.meta?.total)}</Text> : null}
+          {isIklan ? <Text style={[styles.noteText, { fontWeight: '800', color: '#475569' }]}>biaya iklan hari ini · isi saldo {rupiah(data?.meta?.total_isi)}</Text> : null}
+          {isIklan && (Number(data?.meta?.habis || 0) + Number(data?.meta?.mentok || 0)) > 0 ? (
+            <Text style={[styles.noteText, { fontWeight: '800', color: IKLAN_WARNA.mentok }]}>
+              ⚠ {Number(data?.meta?.habis || 0) > 0 ? `${data!.meta!.habis} toko saldo habis` : ''}{Number(data?.meta?.habis || 0) > 0 && Number(data?.meta?.mentok || 0) > 0 ? ', ' : ''}{Number(data?.meta?.mentok || 0) > 0 ? `${data!.meta!.mentok} toko mentok batas isi saldo` : ''}
+            </Text>
+          ) : null}
           <View style={styles.bucketList}>
             {(data?.buckets || []).map((b) => {
               const active = !b.pending && (b.count || 0) > 0;
@@ -343,11 +355,11 @@ function MonitoringCard({ def, config, refreshKey, onOpen }: { def: CatalogItem;
                   key={b.key}
                   disabled={!active}
                   onPress={() => onOpen(b.key, b.label)}
-                  style={[styles.bucketRow, { backgroundColor: active ? accent.color + '14' : '#F3F4F6' }]}
+                  style={[styles.bucketRow, { backgroundColor: active ? bucketColor(b.key) + '14' : '#F3F4F6' }]}
                 >
                   <Text style={[styles.bucketLabel, { color: active ? '#374151' : '#9CA3AF' }]} numberOfLines={1}>{short}</Text>
-                  <Text style={[styles.bucketCount, { color: active ? accent.color : '#9CA3AF' }]} numberOfLines={1}>
-                    {b.pending ? b.note || 'menunggu' : isSaldo ? `${(b.count || 0).toLocaleString('id-ID')} toko` : (b.count || 0).toLocaleString('id-ID')}
+                  <Text style={[styles.bucketCount, { color: active ? bucketColor(b.key) : '#9CA3AF' }]} numberOfLines={1}>
+                    {b.pending ? b.note || 'menunggu' : (isSaldo || isIklan) ? `${(b.count || 0).toLocaleString('id-ID')} toko` : (b.count || 0).toLocaleString('id-ID')}
                   </Text>
                 </TouchableOpacity>
               );

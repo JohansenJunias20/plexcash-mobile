@@ -15,7 +15,7 @@ export interface CatalogItem {
   description: string;
   group: 'bawaan' | 'monitoring';
   platforms: ('web' | 'mobile')[];
-  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
+  kind: 'kartu' | 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat' | 'iklan';
   settings?: WidgetSetting[];
 }
 
@@ -34,7 +34,7 @@ export interface BucketData {
 
 export interface WidgetData {
   widget: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat' | 'iklan';
   total: number;
   preview?: { key: string; label: string; items: { title: string; value: string }[] }[] | null;
   buckets: BucketData[];
@@ -47,13 +47,15 @@ export interface WidgetData {
     nominal?: number; jumlah?: number; computing?: boolean; gagal?: number; tanpa_penjualan?: number; nominal_tanpa_penjualan?: number;
     // widget dibatalkan_harian: jumlah per pembatal (pembeli/seller/sistem/tidak_diketahui)
     pembatal?: Record<string, number>;
+    // widget iklan_hari_ini: nominal = biaya iklan hari ini, total_isi = isi saldo hari ini (tanpa PPN)
+    total_isi?: number; gmv?: number; habis?: number; mentok?: number; hampir?: number; belum_diatur?: number; tanpa_riwayat?: number;
   } | null;
 }
 
 export interface WidgetDetail {
   widget: string;
   title: string;
-  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat';
+  kind: 'order' | 'retur' | 'barang' | 'chat' | 'karyawan' | 'winning' | 'saldo' | 'dp' | 'top_jual' | 'po' | 'kilat' | 'iklan';
   bucket: string;
   total: number;
   truncated: boolean;
