@@ -774,7 +774,7 @@ export default function ProsesOtomatisConfigScreen() {
                 <View style={[styles.infoAlert, { marginTop: 8 }]}>
                   <Ionicons name="information-circle" size={20} color="#3b82f6" />
                   <Text style={styles.infoAlertText}>
-                    Jadwal dihitung dari waktu pesanan masuk. Contoh: jadwal 08.00-12.00 dengan jeda 15 menit, pesanan masuk 11.55 tetap diterima 12.10. Di luar jadwal tidak diterima otomatis. Selalu Pick Up.
+                    Jadwal dihitung dari waktu pesanan masuk. Contoh: jadwal 08.00-12.00 dengan jeda 15 menit, pesanan masuk 11.55 tetap diterima 12.10. Masuk di luar jadwal (sebelum buka/istirahat): diterima saat jadwal berikutnya dimulai + jeda, maks. menunggu 3 jam. Selalu Pick Up.
                   </Text>
                 </View>
               </View>
