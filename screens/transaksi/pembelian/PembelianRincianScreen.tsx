@@ -17,6 +17,8 @@ import * as Sharing from 'expo-sharing';
 import ApiService, { API_BASE_URL } from '../../../services/api';
 import { getTokenAuth } from '../../../services/token';
 import { useReturnToSource, ReturnTarget } from '../../../hooks/useReturnToSource';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { muatSumberDpPelunasan, DpSumber } from '../../../services/pelunasanLinks';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
@@ -82,6 +84,9 @@ export default function PembelianRincianScreen() {
   // Ketuk kartu barang -> menu yang sama dengan barang di Detail Pesanan (Kelola Online & Harga, Kartu Stok, Pre Order, Laporan Barang)
   const [itemMenu, setItemMenu] = useState<TopJualItem | null>(null);
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetail[]>([]);
+  // DP yang dipakai tiap pelunasan (kunci = id pelunasan), untuk tautan ke DP Beli
+  const [dpSumber, setDpSumber] = useState<Record<number, DpSumber[]>>({});
+  const dpGuard = useRequestGuard();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [selectedWarehouse, setSelectedWarehouse] = useState<number>(0);
   const [persentaseBiayaTambahan, setPersentaseBiayaTambahan] = useState(0);
@@ -300,6 +305,12 @@ export default function PembelianRincianScreen() {
             kodeBA: item.kodeBAbayar,
           }));
           setPaymentDetails(payments);
+          // Muat DP yang dipakai tiap pelunasan; hasil pembelian lain yang terlambat tidak boleh menimpa (aturan 35)
+          const dpRequestId = dpGuard.begin();
+          setDpSumber({});
+          muatSumberDpPelunasan(paymentData.data.map((item: any) => Number(item.id_pelunasan)).filter((n: number) => n > 0))
+            .then((hasil) => { if (dpGuard.isCurrent(dpRequestId)) setDpSumber(hasil); })
+            .catch(() => { /* tautan tambahan saja */ });
         }
 
         if (warehouseData.status) {
@@ -962,31 +973,43 @@ export default function PembelianRincianScreen() {
         )}
       </View>
 
-      {/* Payment Details Card */}
-      {paymentDetails.length > 0 && (
-        <View style={styles.card}>
-          <TouchableOpacity
-            style={styles.cardHeader}
-            onPress={() => setPaymentDetailsExpanded(!paymentDetailsExpanded)}
-          >
-            <Text style={styles.cardTitle}>
-              Rincian Pembayaran ({paymentDetails.length})
-            </Text>
-            <Ionicons
-              name={paymentDetailsExpanded ? 'chevron-up' : 'chevron-down'}
-              size={24}
-              color="#6b7280"
-            />
-          </TouchableOpacity>
+      {/* Pelunasan Card: selalu tampil (juga saat belum ada) supaya pelunasan terlihat & bisa dibuka / dibuat dari sini */}
+      <View style={styles.card}>
+        <TouchableOpacity
+          style={styles.cardHeader}
+          onPress={() => setPaymentDetailsExpanded(!paymentDetailsExpanded)}
+        >
+          <Text style={styles.cardTitle}>
+            Pelunasan ({paymentDetails.length})
+          </Text>
+          <Ionicons
+            name={paymentDetailsExpanded ? 'chevron-up' : 'chevron-down'}
+            size={24}
+            color="#6b7280"
+          />
+        </TouchableOpacity>
 
-          {paymentDetailsExpanded && (
-            <>
-              {paymentDetails.map((payment, index) => (
+        {paymentDetailsExpanded && (
+          <>
+            {paymentDetails.length === 0 && (
+              <Text style={styles.pelunasanKosong}>
+                Belum ada pelunasan untuk pembelian ini.
+              </Text>
+            )}
+            {paymentDetails.map((payment, index) => {
+              const idPelunasan = /^PELUNASAN\/\d+$/.test(String(payment.id)) ? String(payment.id).split('/')[1] : null;
+              const sumberDp = idPelunasan ? dpSumber[Number(idPelunasan)] || [] : [];
+              return (
                 <View key={index} style={styles.paymentCard}>
                   <View style={styles.paymentHeader}>
-                    {/^PELUNASAN\/\d+$/.test(String(payment.id)) ? (
-                      <TouchableOpacity onPress={() => (navigation as any).navigate('PembelianPelunasan', { id: String(payment.id).split('/')[1] })}>
-                        <Text style={[styles.paymentId, { textDecorationLine: 'underline' }]}>{payment.id}</Text>
+                    {idPelunasan ? (
+                      <TouchableOpacity
+                        style={styles.pelunasanLink}
+                        onPress={() => (navigation as any).navigate('PembelianPelunasan', { id: idPelunasan })}
+                      >
+                        <Ionicons name="open-outline" size={15} color="#2563eb" />
+                        <Text style={styles.pelunasanLinkText}>Pelunasan #{idPelunasan}</Text>
+                        <Ionicons name="chevron-forward" size={15} color="#2563eb" />
                       </TouchableOpacity>
                     ) : (
                       <Text style={styles.paymentId}>{payment.id}</Text>
@@ -1006,18 +1029,51 @@ export default function PembelianRincianScreen() {
                     <Text style={styles.paymentDetailLabel}>Kode BA:</Text>
                     <Text style={styles.paymentDetailValue}>{payment.kodeBA}</Text>
                   </View>
+                  {sumberDp.length > 0 && (
+                    <View style={styles.dpSumberBox}>
+                      <Text style={styles.dpSumberTitle}>Dipotong dari DP:</Text>
+                      {sumberDp.map((s, i) => (
+                        <TouchableOpacity
+                          key={`${s.source_type}-${s.id_dp}-${i}`}
+                          style={styles.pelunasanLink}
+                          onPress={() => {
+                            if (s.source_type === 'valas_dp_pembelian') (navigation as any).navigate('KonversiValas', { tab: 'dp', ts: Date.now() });
+                            else (navigation as any).navigate('PembelianDPBeli', { id: s.id_dp, ts: Date.now() });
+                          }}
+                        >
+                          <Ionicons name="open-outline" size={15} color="#7c3aed" />
+                          <Text style={[styles.pelunasanLinkText, { color: '#7c3aed' }]}>
+                            {s.source_type === 'valas_dp_pembelian' ? 'DP Valas' : 'DP Beli'} #{s.id_dp} · Rp {formatCurrency(s.nominal)}
+                          </Text>
+                          <Ionicons name="chevron-forward" size={15} color="#7c3aed" />
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
                 </View>
-              ))}
+              );
+            })}
 
-              {/* Total Payment */}
+            {paymentDetails.length > 0 && (
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>Total Bayar:</Text>
                 <Text style={styles.totalValue}>Rp {formatCurrency(calculatePaymentTotal())}</Text>
               </View>
-            </>
-          )}
-        </View>
-      )}
+            )}
+
+            {/* Buat pelunasan untuk pembelian ini (nota dan supplier terisi otomatis di layar Pelunasan) */}
+            {data.id > 0 && data.id_supplier > 0 && (
+              <TouchableOpacity
+                style={styles.buatPelunasanBtn}
+                onPress={() => (navigation as any).navigate('PembelianPelunasan', { id_pembelian: data.id, id_supplier: data.id_supplier })}
+              >
+                <Ionicons name="add-circle-outline" size={18} color="#fff" />
+                <Text style={styles.buatPelunasanText}>Buat Pelunasan untuk Pembelian Ini</Text>
+              </TouchableOpacity>
+            )}
+          </>
+        )}
+      </View>
 
       {/* Summary Card */}
       <View style={styles.card}>
@@ -1415,6 +1471,13 @@ const styles = StyleSheet.create({
     color: '#3b82f6',
   },
   // Payment card styles (matching PenjualanRincianScreen)
+  pelunasanKosong: { fontSize: 13, color: '#6b7280', marginTop: 8, marginBottom: 4 },
+  pelunasanLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  pelunasanLinkText: { fontSize: 14, fontWeight: '700', color: '#2563eb', textDecorationLine: 'underline' },
+  dpSumberBox: { marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#e5e7eb' },
+  dpSumberTitle: { fontSize: 12, color: '#6b7280', marginBottom: 2 },
+  buatPelunasanBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#2563eb', borderRadius: 10, paddingVertical: 10, marginTop: 12 },
+  buatPelunasanText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   paymentCard: {
     backgroundColor: '#f9fafb',
     padding: 12,

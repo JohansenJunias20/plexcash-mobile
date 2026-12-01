@@ -22,6 +22,7 @@ import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembeli
 import SearchDPBeliModal, { DPBeliItem } from '../../../components/pembelian/SearchDPBeliModal';
 import { useAccess } from '../../../context/AccessContext';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { muatPemakaianDpBeli, PemakaianDp } from '../../../services/pelunasanLinks';
 import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 
 // ---------------------------------------------------------------------------
@@ -65,6 +66,19 @@ export default function PembelianDPBeliScreen() {
   const { access } = useAccess();
   const supplierGuard = useRequestGuard();
   const dpLinkGuard = useRequestGuard();
+  // Pelunasan yang memakai DP ini (+ nota pembelian yang dilunasinya), untuk tautan ke Pelunasan / Rincian Pembelian
+  const pemakaianGuard = useRequestGuard();
+  const [pemakaian, setPemakaian] = useState<PemakaianDp[]>([]);
+  useEffect(() => {
+    // Ganti DP / reset form: kosongkan dulu supaya pemakaian DP sebelumnya tidak tampil (aturan 35)
+    const requestId = pemakaianGuard.begin();
+    setPemakaian([]);
+    const idDp = Number(id);
+    if (!idDp) return;
+    muatPemakaianDpBeli(idDp)
+      .then((hasil) => { if (pemakaianGuard.isCurrent(requestId)) setPemakaian(hasil); })
+      .catch(() => { /* tautan tambahan saja */ });
+  }, [id]);
 
   // Dibuka dari layar lain (mis. daftar DP di Tambah Pembelian): muat DP yang dituju. Parameter dipakai sekali lalu dibersihkan.
   // Pembersihan parameter HARUS setelah permintaan selesai: mengubah parameter menjalankan cleanup efek (invalidate),
@@ -552,6 +566,37 @@ export default function PembelianDPBeliScreen() {
             </View>
           )}
 
+          {/* Dipakai di pelunasan mana: ketuk untuk membuka Pelunasan atau Rincian Pembelian-nya */}
+          {id !== 'BARU' && pemakaian.length > 0 && (
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Dipakai di Pelunasan</Text>
+              {pemakaian.map((p) => (
+                <View key={p.id_pelunasan} style={styles.pemakaianCard}>
+                  <TouchableOpacity
+                    style={styles.pemakaianLink}
+                    onPress={() => (navigation as any).navigate('PembelianPelunasan', { id: String(p.id_pelunasan) })}
+                  >
+                    <Ionicons name="open-outline" size={15} color="#2563eb" />
+                    <Text style={styles.pemakaianLinkText}>Pelunasan #{p.id_pelunasan}</Text>
+                    <Ionicons name="chevron-forward" size={15} color="#2563eb" />
+                    <Text style={styles.pemakaianNominal}>Rp {p.nominal.toLocaleString('id-ID')}</Text>
+                  </TouchableOpacity>
+                  {p.pembelianIds.map((idPemb) => (
+                    <TouchableOpacity
+                      key={idPemb}
+                      style={styles.pemakaianLink}
+                      onPress={() => (navigation as any).navigate('PembelianRincian', { id: idPemb })}
+                    >
+                      <Ionicons name="open-outline" size={15} color="#059669" />
+                      <Text style={[styles.pemakaianLinkText, { color: '#059669' }]}>Pembelian #{idPemb}</Text>
+                      <Ionicons name="chevron-forward" size={15} color="#059669" />
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ))}
+            </View>
+          )}
+
           {/* 8. Attachment Uploader */}
           <AttachmentUploader
             key={`${id}-${uploaderKey}`}
@@ -709,6 +754,10 @@ const styles = StyleSheet.create({
   },
 
   // Form elements
+  pemakaianCard: { backgroundColor: '#f9fafb', borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', padding: 10, marginTop: 6 },
+  pemakaianLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },
+  pemakaianLinkText: { fontSize: 14, fontWeight: '700', color: '#2563eb', textDecorationLine: 'underline' },
+  pemakaianNominal: { marginLeft: 'auto', fontSize: 13, color: '#374151', fontWeight: '600' },
   formGroup: {
     marginBottom: 16,
   },

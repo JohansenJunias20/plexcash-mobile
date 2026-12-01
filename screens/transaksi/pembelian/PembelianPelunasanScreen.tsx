@@ -857,13 +857,16 @@ export default function PembelianPelunasanScreen() {
                       {/* Ketuk kode nota -> buka Rincian Pembelian / DP Beli (Valas DP -> Konversi Valas tab DP). Retur belum punya tautan per ID di mobile. */}
                       {(item.idPembelian || 0) > 0 || (item.idDP || 0) > 0 ? (
                         <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
                           onPress={() => {
                             if ((item.idPembelian || 0) > 0) navigation.navigate('PembelianRincian', { id: item.idPembelian });
                             else if (item.source_type === 'valas_dp_pembelian') navigation.navigate('KonversiValas', { tab: 'dp', ts: Date.now() });
                             else navigation.navigate('PembelianDPBeli', { id: item.idDP, ts: Date.now() });
                           }}
                         >
+                          <Ionicons name="open-outline" size={15} color={badge.text} />
                           <Text style={[styles.itemCodeText, { color: badge.text, textDecorationLine: 'underline' }]}>{badge.code}</Text>
+                          <Ionicons name="chevron-forward" size={15} color={badge.text} />
                         </TouchableOpacity>
                       ) : (
                         <Text style={styles.itemCodeText}>{badge.code}</Text>
