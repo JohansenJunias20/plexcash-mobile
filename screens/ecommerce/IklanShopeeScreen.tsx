@@ -87,6 +87,8 @@ interface GmsItemRow {
   name: string;
   is_deleted?: boolean;
   status?: string;
+  // Diikutkan di iklan otomatis tetapi 0 tayangan pada periode ini.
+  no_impression?: boolean;
   metrics: Metrics;
   diagnosis?: DiagKey[];
 }
@@ -136,6 +138,9 @@ const parseNumberInput = (raw: string, allowDecimal: boolean): number => {
   return Number(s);
 };
 
+// Kartu produk iklan otomatis ditampilkan bertahap (toko bisa punya ribuan produk; pencarian tetap mencakup semuanya).
+const GMS_STEP = 50;
+
 const adCanPause = (a: { status_key: string }) => a.status_key === 'ongoing';
 const adCanResume = (a: { status_key: string }) => a.status_key === 'paused';
 const adIsLive = (a: { status_key: string }) => ['ongoing', 'paused', 'scheduled'].includes(a.status_key);
@@ -155,6 +160,7 @@ interface GmsAdDetail extends DiagInfo {
     metrics: Metrics;
   };
   items: GmsItemRow[];
+  idle_complete?: boolean;
 }
 
 interface AdReport {
@@ -320,6 +326,7 @@ export default function IklanShopeeScreen() {
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [gmsLimit, setGmsLimit] = useState(GMS_STEP);
 
   // Aturan 35: tiap jenis permintaan punya penjaga sendiri agar respons toko/periode lama tidak menimpa yang baru.
   const reportGuard = useRequestGuard();
@@ -411,7 +418,7 @@ export default function IklanShopeeScreen() {
       setGms(null);
       try {
         const res = await ApiService.get(
-          `/get/shopee/ads/gms_detail?id_ecommerce=${id}&days=${days}&start_date=${start}&end_date=${end}`
+          `/get/shopee/ads/gms_detail?id_ecommerce=${id}&days=${days}&start_date=${start}&end_date=${end}&include_idle=1`
         );
         if (!gmsGuard.isCurrent(requestId)) return;
         const data = unwrap(res, 'Gagal memuat iklan produk otomatis');
@@ -562,18 +569,29 @@ export default function IklanShopeeScreen() {
           if (!prev || !prev.campaign) return prev;
           const existing = prev.items.find((x) => x.item_id === dlg.targetId);
           const changed = Boolean(existing?.is_deleted) !== nextDeleted;
+          const m = existing?.metrics;
+          const hasActivity = Boolean(m && ((m.impression || 0) > 0 || (m.clicks || 0) > 0 || (m.expense || 0) > 0));
           return {
             ...prev,
             campaign: changed
               ? {
                   ...prev.campaign,
                   deleted_item_count: Math.max(0, (prev.campaign.deleted_item_count || 0) + (nextDeleted ? 1 : -1)),
-                  selected_item_count: Math.max(0, (prev.campaign.selected_item_count || 0) + (nextDeleted ? -1 : 1)),
+                  // Angka Shopee hanya menghitung produk yang punya aktivitas iklan.
+                  selected_item_count: hasActivity
+                    ? Math.max(0, (prev.campaign.selected_item_count || 0) + (nextDeleted ? -1 : 1))
+                    : prev.campaign.selected_item_count,
                 }
               : prev.campaign,
             items: prev.items.map((x) =>
               x.item_id === dlg.targetId
-                ? { ...x, is_deleted: nextDeleted, status: nextDeleted ? 'Terhapus' : 'Aktif', diagnosis: nextDeleted ? [] : x.diagnosis }
+                ? {
+                    ...x,
+                    is_deleted: nextDeleted,
+                    status: nextDeleted ? 'Terhapus' : hasActivity ? 'Aktif' : 'Belum tayang',
+                    no_impression: !nextDeleted && !hasActivity,
+                    diagnosis: nextDeleted ? [] : x.diagnosis,
+                  }
                 : x
             ),
           };
@@ -607,6 +625,10 @@ export default function IklanShopeeScreen() {
     }
   }, [actionDlg, actionGuard, gms]);
 
+  useEffect(() => {
+    setGmsLimit(GMS_STEP);
+  }, [shopId, periodKey, search, gmsDiagFilter]);
+
   // Ganti toko / periode: kosongkan data lama lalu muat ulang.
   useEffect(() => {
     resetData();
@@ -631,7 +653,9 @@ export default function IklanShopeeScreen() {
 
   const baseGmsItems = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (gms?.items || []).filter((i) => !q || String(i.name || '').toLowerCase().includes(q));
+    return (gms?.items || []).filter(
+      (i) => !q || String(i.name || '').toLowerCase().includes(q) || String(i.item_id).includes(q)
+    );
   }, [gms, search]);
 
   const gmsItems = useMemo(
@@ -1116,11 +1140,16 @@ export default function IklanShopeeScreen() {
               {gms?.campaign && gmsDiagFilter && gmsItems.length === 0 && (
                 <Text style={styles.muted}>Tidak ada produk dengan diagnosis ini.</Text>
               )}
-              {gmsItems.map((it) => (
+              {gms?.campaign && gms.idle_complete === false && (
+                <Text style={styles.muted}>
+                  Daftar produk yang belum tayang tidak dapat dimuat lengkap dari Shopee. Tarik layar untuk mencoba lagi.
+                </Text>
+              )}
+              {gmsItems.slice(0, gmsLimit).map((it) => (
                 <View key={it.item_id} style={styles.adCard}>
                   <View style={styles.adHead}>
                     <Text style={styles.adName} numberOfLines={2}>{it.name}</Text>
-                    {it.is_deleted ? statusChip('ended', 'Dihapus') : null}
+                    {it.is_deleted ? statusChip('ended', 'Dihapus') : it.no_impression ? statusChip('ended', 'Belum tayang') : null}
                   </View>
                   {renderDiagBadges(it.diagnosis)}
                   {renderMetricRow(it.metrics, true)}
@@ -1128,12 +1157,17 @@ export default function IklanShopeeScreen() {
                     <View style={styles.actionRow}>
                       {it.is_deleted
                         ? actBtn('Tambah', () => openAction('gms_item_add', it.item_id, it.name, 'Status: Terhapus'), 'primary')
-                        : actBtn('Hapus', () => openAction('gms_item_remove', it.item_id, it.name, 'Status: Aktif'), 'danger')}
+                        : actBtn('Hapus', () => openAction('gms_item_remove', it.item_id, it.name, `Status: ${it.no_impression ? 'Belum tayang' : 'Aktif'}`), 'danger')}
                     </View>
                   )}
                   <IklanItemVariants key={`${shopId}:${it.item_id}`} shopId={shopId} itemId={it.item_id} itemName={it.name} />
                 </View>
               ))}
+              {gmsItems.length > gmsLimit && (
+                <View style={styles.actionRow}>
+                  {actBtn(`Tampilkan lebih banyak (${gmsLimit} dari ${gmsItems.length})`, () => setGmsLimit((n) => n + GMS_STEP), 'primary')}
+                </View>
+              )}
             </>
           )}
         </View>
