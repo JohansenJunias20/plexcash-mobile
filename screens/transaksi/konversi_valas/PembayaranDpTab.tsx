@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../../services/api';
@@ -6,6 +6,8 @@ import { useScreenInsets } from '../../../hooks/useScreenInsets';
 import SearchSupplierModal, { SupplierItem } from '../../../components/pembelian/SearchSupplierModal';
 import AttachmentUploader, { DriveFile } from '../../../components/AttachmentUploader';
 import ValasHistoryView from './ValasHistoryView';
+import DpValasFilterBar from './DpValasFilterBar';
+import { FilterDpValas, FILTER_DP_VALAS_KOSONG, filterDpValas } from '../../../utils/filterDpValas';
 import LampiranValasModal, { LampiranTarget } from './LampiranValasModal';
 import {
   DpHistory,
@@ -79,6 +81,9 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
 
   const history = useValasHistory<DpHistory>('valas_dp_pembelian');
   const returHistory = useValasHistory<ReturDpHistory>('valas_retur_dp');
+  // Filter Riwayat Pembayaran DP (sisi klien atas data periode yang dimuat; sama dengan website)
+  const [dpFilter, setDpFilter] = useState<FilterDpValas>(FILTER_DP_VALAS_KOSONG);
+  const dpTersaring = useMemo(() => filterDpValas(history.data, dpFilter), [history.data, dpFilter]);
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
@@ -422,14 +427,17 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
         {history.range !== null || view === 'riwayat' ? (
           <ValasHistoryView<DpHistory>
             range={history.range}
-            data={history.data}
+            data={dpTersaring}
             loading={history.loading}
             error={history.error}
             onApplyRange={handleApplyDpRange}
             onReload={history.reload}
             keyExtractor={(i) => String(i.id)}
-            emptyText="Tidak ada data pembayaran DP"
+            emptyText={history.data.length > 0 ? 'Tidak ada DP yang cocok dengan filter' : 'Tidak ada data pembayaran DP'}
             footerCount={(n) => `${n} pembayaran DP ditemukan`}
+            headerExtra={
+              <DpValasFilterBar data={history.data} filter={dpFilter} onChange={setDpFilter} tampil={dpTersaring.length} />
+            }
             renderItem={(item) => {
               const jumlahAwal = num(item.jumlah_valas);
               const totalAwal = num(item.total_idr);

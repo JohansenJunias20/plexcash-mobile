@@ -14,6 +14,8 @@ interface Props<T> {
   keyExtractor: (item: T) => string;
   emptyText: string;
   footerCount?: (n: number) => string;
+  /** Konten tambahan di bawah bilah periode (mis. filter), hanya tampil setelah periode dipilih */
+  headerExtra?: React.ReactNode;
 }
 
 // Daftar riwayat per periode: bilah periode + pilih tanggal (modal) + daftar kartu dengan tarik-untuk-muat-ulang.
@@ -29,6 +31,7 @@ export default function ValasHistoryView<T>({
   keyExtractor,
   emptyText,
   footerCount,
+  headerExtra,
 }: Props<T>) {
   const [pickerVisible, setPickerVisible] = useState(false);
 
@@ -50,6 +53,7 @@ export default function ValasHistoryView<T>({
         ListHeaderComponent={
           <>
             <PeriodBar range={range} onPressChange={() => setPickerVisible(true)} />
+            {range ? headerExtra : null}
             {error ? <Text style={{ color: '#dc2626', fontSize: 13, marginBottom: 8 }}>{error}</Text> : null}
           </>
         }
