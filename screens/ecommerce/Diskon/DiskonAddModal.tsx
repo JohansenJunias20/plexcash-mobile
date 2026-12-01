@@ -50,7 +50,13 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       setSelectedShop(initialShop);
     }
     if (initialItems && initialItems.length > 0) {
-      const mapped = initialItems.map((it: any) => ({
+      const sudahAda = new Set<string>();
+      const mapped = initialItems.filter((it: any) => {
+        const k = keyOf(it.id_masterbarang || it.id || it.ID, !!it.is_bundling);
+        if (sudahAda.has(k)) return false; // barang/bundling yang sama hanya satu baris
+        sudahAda.add(k);
+        return true;
+      }).map((it: any) => ({
         id_masterbarang: it.id_masterbarang || it.id || it.ID,
         is_bundling: !!it.is_bundling,
         nama: it.nama || it.NAMA,

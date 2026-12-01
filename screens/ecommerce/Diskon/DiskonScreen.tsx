@@ -1083,7 +1083,15 @@ export default function DiskonScreen({ navigation, route }: any) {
       if (bound.length < items.length) {
         Alert.alert('Info', `${items.length - bound.length} produk/varian belum ter-bind ke master barang sehingga tidak bisa dipromokan dari sini dan dilewati.`);
       }
-      return bound;
+      // Satu barang/bundling bisa terikat ke beberapa listing/varian sehingga muncul di beberapa baris pilihan. Cukup satu baris
+      // (semua listing-nya ikut lewat ikatan); kalau dua baris dikirim, Shopee menolak "model id ... duplicated".
+      const sudahAda = new Set<string>();
+      return bound.filter((it: any) => {
+        const k = `${it.is_bundling ? 'B' : 'M'}${it.id_masterbarang}`;
+        if (sudahAda.has(k)) return false;
+        sudahAda.add(k);
+        return true;
+      });
     };
 
     return (
