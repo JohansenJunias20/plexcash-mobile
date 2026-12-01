@@ -327,7 +327,18 @@ export default function AttachmentUploader({
                 )}
                 <TouchableOpacity
                   style={styles.iconButton}
-                  onPress={() => f._pending ? handleDeletePending(f.file_id) : handleDeleteLinked(f)}
+                  onPress={() => {
+                    if (f._pending) return handleDeletePending(f.file_id);
+                    // Lampiran tertaut terhapus langsung di server, jadi selalu minta konfirmasi dulu (paritas web)
+                    Alert.alert(
+                      'Hapus lampiran?',
+                      `${f.file_name}\n\nLampiran dihapus sekarang dari transaksi ini. File dipindah ke Tempat Sampah Google Drive (bisa dipulihkan sampai 30 hari).`,
+                      [
+                        { text: 'Batal', style: 'cancel' },
+                        { text: 'Hapus', style: 'destructive', onPress: () => handleDeleteLinked(f) },
+                      ]
+                    );
+                  }}
                 >
                   <Ionicons name="trash-outline" size={20} color="#EF4444" />
                 </TouchableOpacity>
