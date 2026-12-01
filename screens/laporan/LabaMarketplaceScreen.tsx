@@ -65,6 +65,33 @@ interface IPesananBelumCair {
   estimasi_cair: number | null;
   estimasi_cair_text: string;
   dikecualikan?: string | null;
+  /** true = PERKIRAAN pesanan COD / belum terdaftar di daftar marketplace (bukan data marketplace) */
+  perkiraan?: boolean;
+}
+
+interface IPesananCod {
+  id_online: string;
+  status: string;
+  payment_method: string | null;
+  tanggal_order: number | null;
+  omset: number | null;
+  hpp: number | null;
+  estimasi_dana: number | null;
+  laba: number | null;
+}
+
+// Hanya ada di server yang sudah diperbarui; aplikasi tetap jalan tanpanya (opsional).
+interface IEstimasiCod {
+  jumlah_pesanan: number;
+  jumlah_cod: number;
+  omset: number;
+  estimasi_dana: number;
+  hpp: number;
+  laba: number;
+  jumlah_tanpa_hpp: number;
+  jumlah_tanpa_estimasi: number;
+  rasio_potongan: number | null;
+  pesanan: IPesananCod[];
 }
 
 interface ITokoBelumCair {
@@ -84,6 +111,7 @@ interface ITokoBelumCair {
   jumlah_tanpa_tanggal?: number;
   estimasi_dana_tanpa_tanggal?: number;
   pesanan: IPesananBelumCair[];
+  estimasi_cod?: IEstimasiCod | null;
 }
 
 interface IIklanToko {
@@ -266,6 +294,25 @@ export default function LabaMarketplaceScreen() {
     };
   }, [belumCair]);
 
+  // Perkiraan COD / pesanan berjalan yang tidak ada di daftar marketplace (dipisah dari angka marketplace)
+  const cod = useMemo(() => {
+    const list = belumCair.filter(t => !t.error && t.estimasi_cod).map(t => t.estimasi_cod as IEstimasiCod);
+    const omsetBerdana = list.reduce((a, c) => a + c.pesanan.filter(p => p.estimasi_dana != null).reduce((s, p) => s + num(p.omset), 0), 0);
+    const dana = list.reduce((a, c) => a + num(c.estimasi_dana), 0);
+    return {
+      ada: list.length > 0,
+      pesanan: list.reduce((a, c) => a + num(c.jumlah_pesanan), 0),
+      jumlahCod: list.reduce((a, c) => a + num(c.jumlah_cod), 0),
+      omset: list.reduce((a, c) => a + num(c.omset), 0),
+      dana,
+      hpp: list.reduce((a, c) => a + num(c.hpp), 0),
+      laba: list.reduce((a, c) => a + num(c.laba), 0),
+      tanpaHpp: list.reduce((a, c) => a + num(c.jumlah_tanpa_hpp), 0),
+      tanpaEstimasi: list.reduce((a, c) => a + num(c.jumlah_tanpa_estimasi), 0),
+      potonganPersen: omsetBerdana > 0 ? (1 - dana / omsetBerdana) * 100 : null,
+    };
+  }, [belumCair]);
+
   const tokoRows = useMemo(() => {
     const map = new Map<number, any>();
     const get = (id: number, nama: string, platform: string) => {
@@ -287,18 +334,36 @@ export default function LabaMarketplaceScreen() {
       r.danaBelum = num(t.estimasi_dana);
       r.labaBelum = num(t.laba);
       r.tanpaHpp = num(t.jumlah_tanpa_hpp);
+      r.labaCod = t.estimasi_cod ? num(t.estimasi_cod.laba) : null;
     }
     for (const t of iklan) {
       const r = get(t.id_ecommerce, t.nama_toko, t.platform);
       r.iklanStatus = t.status;
       r.iklan = t.status === 'ok' ? num(t.biaya_iklan) : null;
     }
-    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaBelum) - num(r.iklan) }));
+    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaBelum) + num(r.labaCod) - num(r.iklan) }));
   }, [tokoCair, belumCair, iklan]);
 
+  // Pesanan menunggu pencairan (data marketplace) + pesanan COD / belum terdaftar (perkiraan, ditandai)
   const pesananRows = useMemo(() => belumCair
     .filter(t => filterToko == null || t.id_ecommerce === filterToko)
-    .flatMap(t => t.pesanan.map(p => ({ ...p, nama_toko: t.nama_toko })))
+    .flatMap(t => [
+      ...t.pesanan.map(p => ({ ...p, nama_toko: t.nama_toko, perkiraan: false })),
+      ...((t.estimasi_cod?.pesanan || []).map((p): IPesananBelumCair & { nama_toko: string } => ({
+        id_online: p.id_online,
+        status: `${p.payment_method === 'COD' ? 'COD' : 'Belum terdaftar'} - ${p.status} (perkiraan)`,
+        tanggal_order: p.tanggal_order,
+        omset: p.omset,
+        estimasi_dana: num(p.estimasi_dana),
+        hpp: p.hpp,
+        laba: p.laba,
+        estimasi_cair: null,
+        estimasi_cair_text: 'Setelah dibayar pembeli',
+        dikecualikan: null,
+        perkiraan: true,
+        nama_toko: t.nama_toko,
+      }))),
+    ])
     .sort((a, b) => b.estimasi_dana - a.estimasi_dana),
   [belumCair, filterToko]);
 
@@ -383,15 +448,40 @@ export default function LabaMarketplaceScreen() {
     </View>
   );
 
+  const kartuCod = (
+    <View style={[styles.card, wide && styles.cardWide]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.cardTitle}>{modeBelum === 'periode' ? 'Perkiraan COD / Belum Terdaftar' : 'Perkiraan COD / Belum Terdaftar (30 hari terakhir)'}</Text>
+      </View>
+      <Row label={`Pesanan berjalan (${cod.pesanan}${cod.jumlahCod !== cod.pesanan ? `, ${cod.jumlahCod} COD` : ''})`} value={rupiah(cod.omset)} />
+      <Row label="Perkiraan dana (omset - potongan rata-rata)" value={rupiah(cod.dana)} />
+      <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-cod.hpp)} color="#dc2626" />
+      <Row label="Perkiraan laba bersih" value={rupiah(cod.laba)} strong color={labaColor(cod.laba)} />
+      <Text style={styles.warnText}>
+        Ini PERKIRAAN, bukan data marketplace. Pesanan COD tidak masuk daftar dana akan cair Shopee/TikTok (uang baru ada setelah pembeli membayar di tempat), sehingga dihitung terpisah.
+        {cod.potonganPersen != null ? ` Potongan memakai rata-rata ${cod.potonganPersen.toFixed(1)}% dari pesanan toko yang sudah cair (90 hari terakhir).` : ''}
+      </Text>
+      {cod.tanpaEstimasi > 0 && (
+        <Text style={styles.warnText}>{cod.tanpaEstimasi} pesanan tidak bisa diperkirakan (toko belum punya riwayat pesanan cair atau omset tidak diketahui), tidak dihitung.</Text>
+      )}
+      {cod.tanpaHpp > 0 && (
+        <Text style={styles.warnText}>{cod.tanpaHpp} pesanan belum punya HPP di PlexSeller, jadi tidak dihitung ke laba.</Text>
+      )}
+      {!cod.ada && <Text style={styles.mutedText}>Belum ada data (menunggu data marketplace atau server belum diperbarui).</Text>}
+    </View>
+  );
+
   const kartuTotal = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <View style={styles.cardHead}>
         <Text style={styles.cardTitle}>Total Perkiraan</Text>
       </View>
-      <Row label="Laba sudah cair" value={rupiah(cair.laba)} />
+      <Row label="Laba sudah cair (sebelum iklan)" value={rupiah(cair.laba + cair.biayaIklan)} />
       <Row label="Estimasi laba belum cair" value={rupiah(belum.laba)} />
-      <Row label="Total laba bersih" value={rupiah(cair.laba + belum.laba)} strong color={labaColor(cair.laba + belum.laba)} />
-      <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace.</Text>
+      <Row label="Perkiraan laba COD / belum terdaftar" value={rupiah(cod.laba)} />
+      <Row label="Biaya iklan Shopee Ads" value={rupiah(-cair.biayaIklan)} color="#dc2626" />
+      <Row label="Total laba bersih" value={rupiah(cair.laba + belum.laba + cod.laba)} strong color={labaColor(cair.laba + belum.laba + cod.laba)} />
+      <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace. Perkiraan COD memakai rata-rata potongan, bukan angka pasti.</Text>
     </View>
   );
 
@@ -403,7 +493,7 @@ export default function LabaMarketplaceScreen() {
     <ScrollView horizontal showsHorizontalScrollIndicator>
       <View>
         <View style={[styles.tr, styles.trHead]}>
-          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
+          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Perkiraan Laba COD', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
             <Text key={h} style={[styles.th, i === 0 ? styles.colToko : styles.colNum]}>{h}</Text>
           ))}
         </View>
@@ -421,6 +511,7 @@ export default function LabaMarketplaceScreen() {
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.belumDicatat}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.danaBelum == null ? '-' : rupiah(r.danaBelum)}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaBelum), fontWeight: '700' }]}>{r.labaBelum == null ? '-' : rupiah(r.labaBelum)}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaCod ?? null), fontWeight: '700' }]}>{r.labaCod == null ? '-' : rupiah(r.labaCod)}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.tanpaHpp}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.total), fontWeight: '800' }]}>{rupiah(r.total)}</Text>
           </View>
@@ -438,6 +529,7 @@ export default function LabaMarketplaceScreen() {
           <Row label="Laba cair" value={rupiah(r.labaCair)} color={labaColor(r.labaCair)} />
           <Row label="Biaya iklan" value={r.iklan != null ? rupiah(-r.iklan) : (r.iklanStatus ? IKLAN_LABEL[r.iklanStatus] || '-' : '-')} color={r.iklan != null ? '#dc2626' : '#b45309'} />
           <Row label="Est. laba belum cair" value={r.labaBelum == null ? '-' : rupiah(r.labaBelum)} color={labaColor(r.labaBelum)} />
+          <Row label="Perkiraan laba COD" value={r.labaCod == null ? '-' : rupiah(r.labaCod)} color={labaColor(r.labaCod ?? null)} />
           <Row label="Total laba bersih" value={rupiah(r.total)} strong color={labaColor(r.total)} />
           <Text style={styles.mutedText}>
             Omset cair {rupiah(r.omset)} · potongan {rupiah(r.potongan)} · HPP {rupiah(r.hpp)}
@@ -450,7 +542,9 @@ export default function LabaMarketplaceScreen() {
     </View>
   );
 
-  const catatan = (p: any) => (p.dikecualikan ? `Tidak dihitung: ${p.dikecualikan}` : p.hpp == null ? 'HPP belum ada, tidak dihitung ke laba' : '');
+  const catatan = (p: any) => (p.perkiraan
+    ? `Perkiraan (COD / belum terdaftar di marketplace)${p.hpp == null ? '; HPP belum ada, tidak dihitung ke laba' : ''}`
+    : p.dikecualikan ? `Tidak dihitung: ${p.dikecualikan}` : p.hpp == null ? 'HPP belum ada, tidak dihitung ke laba' : '');
   const perkiraan = (p: any) => (p.estimasi_cair ? moment.unix(p.estimasi_cair).format('DD MMM YYYY') : (p.estimasi_cair_text || 'Setelah pesanan selesai'));
   const tampil = pesananRows.slice(0, limit);
 
@@ -547,6 +641,7 @@ export default function LabaMarketplaceScreen() {
         <View style={wide ? styles.rowWide : undefined}>
           {kartuCair}
           {kartuBelum}
+          {kartuCod}
           {kartuTotal}
         </View>
 
@@ -610,8 +705,8 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 18, fontWeight: '700', color: '#111827' },
   content: { flex: 1, padding: 12 },
   card: { backgroundColor: '#fff', borderRadius: 10, borderWidth: 1, borderColor: '#e5e7eb', padding: 14, marginBottom: 12 },
-  cardWide: { flex: 1, marginHorizontal: 6 },
-  rowWide: { flexDirection: 'row', alignItems: 'stretch', marginHorizontal: -6 },
+  cardWide: { flex: 1, minWidth: 300, marginHorizontal: 6 },
+  rowWide: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'stretch', marginHorizontal: -6 },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6, gap: 8 },
   cardTitle: { fontSize: 14, fontWeight: '700', color: '#111827', flexShrink: 1 },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingVertical: 4, gap: 12 },
