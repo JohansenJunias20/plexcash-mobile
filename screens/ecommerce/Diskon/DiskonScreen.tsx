@@ -1204,6 +1204,13 @@ export default function DiskonScreen({ navigation, route }: any) {
                         <Text style={styles.cardDetail}>HPP: Rp {Number(item.hpp).toLocaleString('id-ID')}</Text>
                         <Text style={styles.cardDetail}>Harga Online: Rp {Number(item.harga_jual_2).toLocaleString('id-ID')}</Text>
                       </View>
+                      {/* Harga yang sedang tayang di marketplace sekarang (Shopee live; induk bervarian = rentang). Hilang bila server belum mengirimnya. */}
+                      {Number(item.harga_marketplace) > 0 && (
+                        <Text style={[styles.cardDetail, { fontWeight: 'bold', color: '#0f766e' }]}>
+                          Harga di Marketplace: Rp {Number(item.harga_marketplace).toLocaleString('id-ID')}
+                          {Number(item.harga_marketplace_maks) > Number(item.harga_marketplace) ? ` - Rp ${Number(item.harga_marketplace_maks).toLocaleString('id-ID')}` : ''}
+                        </Text>
+                      )}
                       
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
                         <Text style={[styles.cardDetail, { fontWeight: 'bold', marginBottom: 0 }]}>
@@ -1260,6 +1267,11 @@ export default function DiskonScreen({ navigation, route }: any) {
                                     <Text style={{ fontSize: 12, color: '#475569' }}>HPP: Rp {Number(v.hpp).toLocaleString('id-ID')}</Text>
                                     <Text style={{ fontSize: 12, color: '#475569' }}>Harga Online: Rp {Number(v.harga_jual_2).toLocaleString('id-ID')}</Text>
                                   </View>
+                                  {Number(v.harga_marketplace) > 0 && (
+                                    <Text style={{ fontSize: 12, fontWeight: 'bold', color: '#0f766e', marginTop: 2 }}>
+                                      Harga di Marketplace: Rp {Number(v.harga_marketplace).toLocaleString('id-ID')}
+                                    </Text>
+                                  )}
                                 </View>
                               ))}
                             </View>
