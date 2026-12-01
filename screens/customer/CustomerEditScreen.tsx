@@ -3,8 +3,9 @@ import { View, Text, TextInput, StyleSheet, TouchableOpacity, Alert, KeyboardAvo
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
+import { normalisasiMarkupPersen } from '../../utils/hargaMarkup';
 
-export type CustomerPayload = { id?: number; nama: string; notelp: string; alamat: string };
+export type CustomerPayload = { id?: number; nama: string; notelp: string; alamat: string; markup?: string };
 
 type Props = NativeStackScreenProps<AppStackParamList, 'CustomerEdit'>;
 
@@ -15,7 +16,7 @@ export default function CustomerEditScreen({ route, navigation }: Props): JSX.El
   const isNew = !id;
 
   const [access, setAccess] = useState<Access['access']>();
-  const [model, setModel] = useState<CustomerPayload>({ nama: '', notelp: '', alamat: '' });
+  const [model, setModel] = useState<CustomerPayload>({ nama: '', notelp: '', alamat: '', markup: '' });
   const [loading, setLoading] = useState(false);
 
   useEffect(() => { navigation.setOptions({ title: isNew ? 'Tambah Customer' : 'Customer' }); }, [isNew, navigation]);
@@ -29,7 +30,7 @@ export default function CustomerEditScreen({ route, navigation }: Props): JSX.El
         const res = await ApiService.authenticatedRequest('/get/customer');
         if (res?.status) {
           const found = (res.data || []).find((it: any) => Number(it.id) === Number(id));
-          if (found) setModel({ nama: found.nama || '', notelp: found.notelp || '', alamat: found.alamat || '' });
+          if (found) setModel({ nama: found.nama || '', notelp: found.notelp || '', alamat: found.alamat || '', markup: found.markup_persen == null ? '' : String(parseFloat(found.markup_persen)) });
         }
       } catch (e) { console.error('Load customer error', e); }
     };
@@ -45,12 +46,15 @@ export default function CustomerEditScreen({ route, navigation }: Props): JSX.El
     if (!canCreate) { Alert.alert('Permission', 'You do not have permission to create'); return; }
     if (!nameValid) { Alert.alert('Validation', 'Nama is required'); return; }
     if (model.notelp && !phoneValid) { Alert.alert('Validation', 'No Telp is not valid'); return; }
+    // Markup kosong = tidak diatur (ikut harga jual offline master barang); 0 = jual tepat di HPP.
+    const markupBersih = (model.markup || '').trim() === '' ? null : normalisasiMarkupPersen(model.markup);
+    if ((model.markup || '').trim() !== '' && markupBersih === null) { Alert.alert('Validation', 'Markup harus angka persen 0 atau lebih (contoh: 20), atau dikosongkan'); return; }
 
     setLoading(true);
     try {
       const res = await ApiService.authenticatedRequest('/customer', {
         method: 'POST',
-        body: JSON.stringify({ data: [{ nama: model.nama, notelp: model.notelp, alamat: model.alamat }] })
+        body: JSON.stringify({ data: [{ nama: model.nama, notelp: model.notelp, alamat: model.alamat, ...(markupBersih !== null ? { markup_persen: markupBersih } : {}) }] })
       });
       if (res?.status) { Alert.alert('Success', 'Customer created'); navigation.navigate('CustomerList'); }
     } catch (e) { console.error('Save error', e); }
@@ -72,6 +76,11 @@ export default function CustomerEditScreen({ route, navigation }: Props): JSX.El
           <Text style={styles.label}>Alamat</Text>
           <TextInput style={styles.input} value={model.alamat} onChangeText={(v) => setModel(s => ({ ...s, alamat: v }))} placeholder="Alamat" />
         </View>
+        <View style={styles.field}>
+          <Text style={styles.label}>Markup dari HPP (%)</Text>
+          <TextInput style={styles.input} value={model.markup} onChangeText={(v) => setModel(s => ({ ...s, markup: v }))} placeholder="Kosong = harga jual offline master barang" keyboardType="decimal-pad" />
+          <Text style={styles.hint}>Harga jual otomatis = HPP master barang + markup (dibulatkan ke atas). Kosongkan bila ikut harga jual offline.</Text>
+        </View>
 
         <View style={styles.actions}>
           <TouchableOpacity style={[styles.button, (!canCreate || loading) && styles.buttonDisabled]} disabled={!canCreate || loading} onPress={onSave}>
@@ -89,6 +98,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: '#374151', marginBottom: 6 },
   input: { backgroundColor: 'white', borderRadius: 8, paddingHorizontal: 12, height: 44, borderWidth: 1, borderColor: '#e5e7eb' },
   invalid: { borderColor: '#ef4444' },
+  hint: { fontSize: 12, color: '#6b7280', marginTop: 4 },
   actions: { flexDirection: 'row', gap: 12 as any, marginTop: 8 },
   button: { flex: 1, backgroundColor: '#2563eb', padding: 12, borderRadius: 10, alignItems: 'center' },
   buttonDisabled: { opacity: 0.5 },

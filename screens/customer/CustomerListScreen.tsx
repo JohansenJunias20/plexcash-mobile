@@ -6,8 +6,9 @@ import { useNavigation, DrawerActions } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
+import { normalisasiMarkupPersen } from '../../utils/hargaMarkup';
 
-export type Customer = { id: number; nama: string; notelp: string; alamat: string };
+export type Customer = { id: number; nama: string; notelp: string; alamat: string; markup_persen?: number | null };
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'CustomerList'>;
 
@@ -36,7 +37,7 @@ export default function CustomerListScreen(): JSX.Element {
       const start = 0; const end = PAGE_SIZE;
       const res = await ApiService.authenticatedRequest(`/get/customer?start=${start}&end=${end}`);
       if (res?.status && Array.isArray(res.data)) {
-        const data: Customer[] = res.data.map((it: any) => ({ id: Number(it.id), nama: String(it.nama || ''), notelp: String(it.notelp || ''), alamat: String(it.alamat || '') }));
+        const data: Customer[] = res.data.map((it: any) => ({ id: Number(it.id), nama: String(it.nama || ''), notelp: String(it.notelp || ''), alamat: String(it.alamat || ''), markup_persen: normalisasiMarkupPersen(it.markup_persen) }));
         setItems(data);
         setVisibleItems(data.slice(0, PAGE_SIZE));
         setPage(1);
@@ -64,7 +65,7 @@ export default function CustomerListScreen(): JSX.Element {
       const start = page * PAGE_SIZE; const end = start + PAGE_SIZE;
       const res = await ApiService.authenticatedRequest(`/get/customer?start=${start}&end=${end}`);
       if (res?.status && Array.isArray(res.data)) {
-        const more: Customer[] = res.data.map((it: any) => ({ id: Number(it.id), nama: String(it.nama || ''), notelp: String(it.notelp || ''), alamat: String(it.alamat || '') }));
+        const more: Customer[] = res.data.map((it: any) => ({ id: Number(it.id), nama: String(it.nama || ''), notelp: String(it.notelp || ''), alamat: String(it.alamat || ''), markup_persen: normalisasiMarkupPersen(it.markup_persen) }));
         if (more.length === 0) setHasMore(false); else {
           const merged = [...items, ...more];
           setItems(merged);
@@ -110,6 +111,9 @@ export default function CustomerListScreen(): JSX.Element {
         <Text style={styles.title} numberOfLines={1}>{item.nama}</Text>
         <Text style={styles.subtitle}>{item.notelp || '-'}</Text>
         <Text style={styles.badge}>{item.alamat || '-'}</Text>
+        {item.markup_persen !== null && item.markup_persen !== undefined && (
+          <Text style={styles.badgeMarkup}>Harga jual: HPP + {item.markup_persen}%</Text>
+        )}
       </View>
       <TouchableOpacity style={styles.kebab} onPress={() => confirmDelete(item)}>
         <Ionicons name="ellipsis-vertical" size={18} color="#6B7280" />
@@ -168,6 +172,7 @@ const styles = StyleSheet.create({
   card: { flexDirection: 'row', backgroundColor: 'white', marginHorizontal: 12, marginVertical: 6, padding: 12, borderRadius: 10, elevation: 2 },
   title: { fontSize: 16, fontWeight: '600', color: '#111827' },
   subtitle: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  badgeMarkup: { backgroundColor: '#ecfdf5', color: '#047857', marginTop: 4, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12 },
   badge: { backgroundColor: '#eef2ff', color: '#3730a3', marginTop: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, fontSize: 12 },
   kebab: { paddingHorizontal: 8, justifyContent: 'center' },
   fab: { position: 'absolute', bottom: 20, right: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: '#f59e0b', alignItems: 'center', justifyContent: 'center', elevation: 4 },

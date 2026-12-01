@@ -19,6 +19,8 @@ import DateTimePicker from '../../../components/AppDateTimePicker';
 import { API_BASE_URL } from '../../../services/api';
 import { findMasterBarangByCode } from '../../../services/masterBarangLookup';
 import { getTokenAuth } from '../../../services/token';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { hargaDenganMarkup, normalisasiMarkupPersen } from '../../../utils/hargaMarkup';
 import SearchCustomerModal, { CustomerItem } from '../../../components/penjualan/SearchCustomerModal';
 import SearchBaganAkunModal, { BaganAkunItem } from '../../../components/pembelian/SearchBaganAkunModal';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
@@ -47,6 +49,9 @@ interface ItemDetail {
   harga_grosir?: number;
   qty_grosir?: number;
   harga_normal?: number;
+  // Markup customer: HPP master barang + harga jual offline (untuk dikembalikan bila customer diganti)
+  hpp?: number;
+  harga_offline?: number;
   is_wholesale_active?: boolean;
 }
 
@@ -109,6 +114,8 @@ export default function PenjualanTambahScreen() {
 
   // Item details
   const [itemDetails, setItemDetails] = useState<ItemDetail[]>([]);
+  // Markup % dari HPP milik customer terpilih (null = tidak diatur -> harga jual offline master barang)
+  const [markupCustomer, setMarkupCustomer] = useState<number | null>(null);
   // Barang yang ditolak server karena stok tidak cukup (kartunya ditandai merah)
   const [stokKurang, setStokKurang] = useState<{
     sku: string;
@@ -153,6 +160,51 @@ export default function PenjualanTambahScreen() {
         isWholesale: false,
       };
     }
+  };
+
+  // Harga "normal" barang untuk customer terpilih: HPP + markup customer (dibulatkan ke atas) bila diatur,
+  // selain itu harga jual offline master barang (SAMA seperti web: hargaNormalCustomer).
+  const hargaNormalCustomer = (hargaOffline: number, hpp: unknown, markup: number | null = markupCustomer): number =>
+    hargaDenganMarkup(hpp, markup) ?? hargaOffline;
+
+  // Hitung ulang harga baris barang saat markup customer berubah. Baris yang harganya sudah diubah manual
+  // dan baris tanpa HPP (mis. manual/bundling) tidak ditimpa.
+  const repriceUntukMarkup = (items: ItemDetail[], markup: number | null): ItemDetail[] =>
+    items.map((it) => {
+      if (!it.id_barang || it.id_bundling || !(Number(it.hpp) > 0)) return it;
+      const qty = parseInt(it.qty) || 1;
+      const hargaSekarang = parseFloat(it.hargajual);
+      if (Math.abs(hargaSekarang - calculatePrice(it, qty).price) > 0.5) return it;
+      const hargaOffline = it.harga_offline ?? it.harga_normal ?? hargaSekarang;
+      const baru: ItemDetail = { ...it, harga_offline: hargaOffline, harga_normal: hargaNormalCustomer(hargaOffline, it.hpp, markup) };
+      const hasil = calculatePrice(baru, qty);
+      if (Math.abs(hasil.price - hargaSekarang) <= 0.5) return it;
+      return {
+        ...baru,
+        hargajual: hasil.price.toString(),
+        hargajual_exp: ((hasil.price * 100) / (100 + ppnRate)).toString(),
+        is_wholesale_active: hasil.isWholesale,
+      };
+    });
+
+  // Anti respons usang (aturan 35): ganti customer saat fetch lama belum selesai tidak boleh menimpa markup customer baru.
+  const markupGuard = useRequestGuard();
+  const refreshMarkupCustomer = async (id: number) => {
+    const requestId = markupGuard.begin();
+    let markup: number | null = null;
+    try {
+      const token = await getTokenAuth();
+      const res = await fetch(`${API_BASE_URL}/get/customer/condition/and/id:equal:${id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (!markupGuard.isCurrent(requestId)) return;
+      if (json.status && json.data && json.data.length > 0) markup = normalisasiMarkupPersen(json.data[0].markup_persen);
+    } catch (e) {
+      if (!markupGuard.isCurrent(requestId)) return;
+    }
+    setMarkupCustomer(markup);
+    setItemDetails((prev) => repriceUntukMarkup(prev, markup));
   };
 
   // Helper method: Calculate total with PPN (always use include price) - SAMA seperti web
@@ -417,6 +469,7 @@ export default function PenjualanTambahScreen() {
       const customerData = await customerRes.json();
       if (customerData.status && customerData.data && customerData.data.length > 0) {
         setCustomerName(customerData.data[0].nama);
+        refreshMarkupCustomer(1);
       }
     } catch (error) {
       console.error('Load initial data error:', error);
@@ -428,6 +481,7 @@ export default function PenjualanTambahScreen() {
   const handleCustomerSelect = (customer: CustomerItem) => {
     setIdCustomer(customer.id);
     setCustomerName(customer.nama);
+    refreshMarkupCustomer(customer.id);
   };
 
   const handleBaganAkunSelect = (item: BaganAkunItem) => {
@@ -466,7 +520,8 @@ export default function PenjualanTambahScreen() {
         // Item baru - add to list
         const initialQty = 1;
         const shouldUseWholesale = item.harga_grosir && item.qty_grosir && initialQty >= item.qty_grosir;
-        const finalPrice = shouldUseWholesale ? item.harga_grosir! : item.hargajual!;
+        const hargaNormal = hargaNormalCustomer(item.hargajual || 0, item.hpp);
+        const finalPrice = shouldUseWholesale ? item.harga_grosir! : hargaNormal;
 
         newItemDetails.push({
           id_barang: item.id,
@@ -484,7 +539,9 @@ export default function PenjualanTambahScreen() {
           stok: item.stok, // Store stock for validation
           harga_grosir: item.harga_grosir,
           qty_grosir: item.qty_grosir,
-          harga_normal: item.hargajual,
+          harga_normal: hargaNormal,
+          hpp: item.hpp,
+          harga_offline: item.hargajual,
           is_wholesale_active: !!shouldUseWholesale,
         });
       }
@@ -595,7 +652,8 @@ export default function PenjualanTambahScreen() {
         const initialQty = 1;
         const hasWholesale = !!(row.harga_grosir && row.qty_grosir && row.harga_grosir > 0 && row.qty_grosir > 0);
         const useWholesale = hasWholesale && initialQty >= row.qty_grosir;
-        const basePrice = row.hargajual || 0;
+        const hargaOfflineScan = row.hargajual || 0;
+        const basePrice = hargaNormalCustomer(hargaOfflineScan, row.hpp);
         const finalPrice = useWholesale ? row.harga_grosir : basePrice;
 
         const newItem: ItemDetail = {
@@ -615,6 +673,8 @@ export default function PenjualanTambahScreen() {
           harga_grosir: row.harga_grosir,
           qty_grosir: row.qty_grosir,
           harga_normal: basePrice,
+          hpp: Number(row.hpp) || undefined,
+          harga_offline: hargaOfflineScan,
           is_wholesale_active: useWholesale,
         };
 
