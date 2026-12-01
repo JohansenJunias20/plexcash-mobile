@@ -154,6 +154,64 @@ const defaultPermissions: Permissions = {
   customer: { rakitpc: false },
 };
 
+// Izin lain yang ada di Edit User WEB tetapi dulu belum bisa diatur dari mobile (tanpa perubahan server: izin disimpan
+// di akses user yang sama). Dibaca/ditulis lewat jalur (path) agar objek akses yang sudah ada tidak hilang bagian lainnya.
+type IzinTambahan = { label: string; path: string[]; bawaan?: boolean };
+const IZIN_MASTER_TAMBAHAN: IzinTambahan[] = [
+  { label: 'Dashboard', path: ['master', 'dashboard'] },
+  { label: 'Kategori', path: ['master', 'kategori'] },
+  { label: 'Karyawan', path: ['master', 'karyawan'] },
+  { label: 'Bahan Baku', path: ['master', 'bahan_baku'] },
+  { label: 'Recipe', path: ['master', 'recipe'] },
+  { label: 'Master Rak', path: ['master', 'rak'] },
+  { label: 'Master Ekspedisi', path: ['master', 'ekspedisi'] },
+];
+const IZIN_TRANSAKSI_TAMBAHAN: IzinTambahan[] = [
+  { label: 'Pembelian: Hutang', path: ['transaksi', 'pembelian', 'hutang'] },
+  { label: 'Pembelian: Pre Order', path: ['transaksi', 'pembelian', 'preorder'] },
+  { label: 'Penjualan: Piutang', path: ['transaksi', 'penjualan', 'piutang'] },
+  { label: 'Penjualan: Pos Kasir', path: ['transaksi', 'penjualan', 'pos_kasir'] },
+  // Belum diatur = boleh cetak ulang (sama dengan web: post_print ?? true)
+  { label: 'Penjualan: Cetak Ulang Nota (Rincian)', path: ['transaksi', 'penjualan', 'post_print'], bawaan: true },
+  { label: 'Jurnal: Biaya', path: ['transaksi', 'jurnal', 'biaya'] },
+  { label: 'Penawaran Harga', path: ['transaksi', 'penawaran_harga'] },
+  { label: 'Mutasi Gudang', path: ['transaksi', 'mutasi_gudang'] },
+  { label: 'Transfer Gudang', path: ['transaksi', 'transfer_gudang'] },
+  { label: 'Auto Fill Stock', path: ['transaksi', 'auto_refill_stock'] },
+  { label: 'Cetak Barcode', path: ['transaksi', 'cetak_barcode'] },
+  { label: 'Rakit PC', path: ['transaksi', 'rakitpc'] },
+  { label: 'Produksi: Perintah', path: ['transaksi', 'produksi', 'perintah'] },
+  { label: 'Produksi: Penyelesaian', path: ['transaksi', 'produksi', 'penyelesaian_produksi'] },
+  { label: 'Bahan Baku: Pembelian', path: ['transaksi', 'transaksi_bahanbaku', 'pembelian_bahanbaku'] },
+  { label: 'Bahan Baku: Pelunasan', path: ['transaksi', 'transaksi_bahanbaku', 'pelunasan_bahanbaku'] },
+];
+const IZIN_LAPORAN_TAMBAHAN: IzinTambahan[] = [
+  { label: 'Penjualan', path: ['laporan', 'laporan_penjualan'] },
+  { label: 'Laba Marketplace', path: ['laporan', 'labarugi_online'] },
+  { label: 'Shopee Real Time', path: ['laporan', 'shopee_realtime'] },
+  { label: 'Riwayat Saldo', path: ['laporan', 'riwayat_saldo'] },
+  { label: 'Perangkat', path: ['laporan', 'perangkat'] },
+];
+const IZIN_ECOMMERCE_TAMBAHAN: IzinTambahan[] = [
+  { label: 'Pesanan V2', path: ['ecommerce', 'pesanan_v2'] },
+  { label: 'Cetak Resi', path: ['ecommerce', 'cetak_resi'] },
+  { label: 'Scan Out', path: ['ecommerce', 'scanout'] },
+  { label: 'Scan In', path: ['ecommerce', 'scanin'] },
+  { label: 'Pack', path: ['ecommerce', 'pack'] },
+  { label: 'Proses Otomatis', path: ['ecommerce', 'proses_otomatis'] },
+  { label: 'Naikkan Produk', path: ['ecommerce', 'naikkan_produk'] },
+  { label: 'Flash Sale', path: ['ecommerce', 'flashsale'] },
+  { label: 'Kesehatan Toko', path: ['ecommerce', 'kesehatan_toko'] },
+  { label: 'Iklan Shopee', path: ['ecommerce', 'iklan_shopee'] },
+  { label: 'Tools: Urutan Harga Variasi', path: ['ecommerce', 'urutan_harga'] },
+];
+
+const getPath = (o: any, path: string[]): any => path.reduce((a, k) => (a == null ? undefined : a[k]), o);
+const setPath = (o: any, path: string[], v: any): any => {
+  const [k, ...rest] = path;
+  return { ...(o || {}), [k]: rest.length ? setPath(o?.[k], rest, v) : v };
+};
+
 export default function UserEditScreen({ route, navigation }: Props): JSX.Element {
   const email = route.params?.email;
   const isNew = !email;
@@ -395,6 +453,15 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
     </View>
   );
 
+  // Daftar izin tambahan (lihat IZIN_*_TAMBAHAN di atas): nilai dibaca aman walau bagian akses user belum lengkap.
+  const renderIzinTambahan = (daftar: IzinTambahan[]) => daftar.map((it) => (
+    <React.Fragment key={it.path.join('.')}>
+      {renderCheckbox(it.label, !!(getPath(permissions, it.path) ?? it.bawaan ?? false), (v) =>
+        setPermissions((p) => setPath(p, it.path, v) as Permissions)
+      )}
+    </React.Fragment>
+  ));
+
   const renderCollapsibleSection = (title: string, key: string, icon: string, children: React.ReactNode) => (
     <View style={styles.section}>
       <TouchableOpacity style={styles.sectionHeader} onPress={() => toggleSection(key)}>
@@ -512,9 +579,10 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             {renderCheckbox('Show HPP', permissions.master.show_hpp, (v) => 
               setPermissions(p => ({ ...p, master: { ...p.master, show_hpp: v } }))
             )}
-            {renderCheckbox('Gudang (Warehouse)', permissions.master.warehouse, (v) => 
+            {renderCheckbox('Gudang (Warehouse)', permissions.master.warehouse, (v) =>
               setPermissions(p => ({ ...p, master: { ...p.master, warehouse: v } }))
             )}
+            {renderIzinTambahan(IZIN_MASTER_TAMBAHAN)}
           </>
         ))}
 
@@ -591,9 +659,10 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             {renderCheckbox('Absensi', !!permissions.transaksi.absensi, (v) => 
               setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, absensi: v } }))
             )}
-            {renderCheckbox('Bayar Gaji', !!permissions.transaksi.bayar_gaji, (v) => 
+            {renderCheckbox('Bayar Gaji', !!permissions.transaksi.bayar_gaji, (v) =>
               setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, bayar_gaji: v } }))
             )}
+            {renderIzinTambahan(IZIN_TRANSAKSI_TAMBAHAN)}
           </>
         ))}
 
@@ -615,9 +684,10 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             {renderCheckbox('Laporan Barang', permissions.laporan.laporanbarang, (v) => 
               setPermissions(p => ({ ...p, laporan: { ...p.laporan, laporanbarang: v } }))
             )}
-            {renderCheckbox('Iklan', permissions.laporan.iklan, (v) => 
+            {renderCheckbox('Iklan', permissions.laporan.iklan, (v) =>
               setPermissions(p => ({ ...p, laporan: { ...p.laporan, iklan: v } }))
             )}
+            {renderIzinTambahan(IZIN_LAPORAN_TAMBAHAN)}
           </>
         ))}
 
@@ -660,9 +730,10 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             {renderCheckbox('Diskon & Promo', permissions.ecommerce.diskon, (v) => 
               setPermissions(p => ({ ...p, ecommerce: { ...p.ecommerce, diskon: v } }))
             )}
-            {renderCheckbox('Tools / Produk', permissions.ecommerce.ecommerce_tools.product, (v) => 
-              setPermissions(p => ({ ...p, ecommerce: { ...p.ecommerce, ecommerce_tools: { product: v } } }))
+            {renderCheckbox('Tools / Produk', !!permissions.ecommerce?.ecommerce_tools?.product, (v) =>
+              setPermissions(p => ({ ...p, ecommerce: { ...p.ecommerce, ecommerce_tools: { ...p.ecommerce?.ecommerce_tools, product: v } } }))
             )}
+            {renderIzinTambahan(IZIN_ECOMMERCE_TAMBAHAN)}
           </>
         ))}
 
