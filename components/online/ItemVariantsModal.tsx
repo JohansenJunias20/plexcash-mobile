@@ -28,10 +28,21 @@ export interface ItemVariantsTarget {
   product_name?: string;
 }
 
-/** Status promo satu varian: bisa ikut Diskon dan Flash Sale sekaligus. */
+/** Promo program/kampanye Shopee (mis. "Deep Discount"): ikut menurunkan harga tayang, tetapi bukan Diskon toko / Flash Sale toko. */
+export interface CampaignInfo {
+  id: number;
+  tipe: string;
+  price: number;
+  staging: string;
+  start_time?: number;
+  end_time?: number;
+}
+
+/** Status promo satu varian: bisa ikut Diskon dan Flash Sale sekaligus (campaign hanya informasi, ada di versi server baru). */
 export interface VariantPromos {
   flash: FlashInfo | null;
   discount: DiscountInfo | null;
+  campaign?: CampaignInfo[];
 }
 
 export interface ItemVariantRow extends VariantPromos {

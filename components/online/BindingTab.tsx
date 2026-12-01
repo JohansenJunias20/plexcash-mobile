@@ -753,7 +753,7 @@ export default function BindingTab({ productId, from = 'masterbarang' }: Binding
             {platforms[currentIndex].original_price_marketplace != null &&
              platforms[currentIndex].original_price_marketplace !== platforms[currentIndex].price_marketplace && (
               <View style={styles.priceRow}>
-                <Text style={styles.priceLabel}>Harga Asli (sebelum diskon)</Text>
+                <Text style={styles.priceLabel}>Harga Asli (sebelum promo)</Text>
                 <Text style={styles.priceOriginal}>
                   {formatCurrency(platforms[currentIndex].original_price_marketplace)}
                 </Text>

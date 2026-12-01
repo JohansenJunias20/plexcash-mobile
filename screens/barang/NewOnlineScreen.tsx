@@ -139,7 +139,9 @@ export default function NewOnlineScreen(): JSX.Element {
             const found: Record<string, VariantPromos> = {};
             list.filter((q) => dropped(q) && q.id_ecommerce === p.id_ecommerce && itemOf(q) === itemId).forEach((q) => {
               const entry = byModel[q.isVariant ? String(q.id) : '0'] || byModel['0'];
-              found[`${q.id_ecommerce}:${q.id}`] = { flash: entry?.flash || null, discount: entry?.discount || null };
+              // Campaign Shopee tingkat produk (kunci '0') berlaku juga untuk varian; campaign model didahulukan
+              const campaign = [...((q.isVariant && byModel[String(q.id)]?.campaign) || []), ...(byModel['0']?.campaign || [])];
+              found[`${q.id_ecommerce}:${q.id}`] = { flash: entry?.flash || null, discount: entry?.discount || null, campaign };
             });
             setPromoBadges((prev) => ({ ...prev, ...found }));
           }
@@ -358,6 +360,15 @@ export default function NewOnlineScreen(): JSX.Element {
   const formatCurrency = (value: number | null | undefined): string => {
     if (value == null || value === 0) return 'Rp 0';
     return `Rp ${value.toLocaleString('id-ID')}`;
+  };
+
+  // Detik epoch Shopee -> "25 Nov 00:00" (WIB)
+  const formatWaktuWib = (sec?: number): string => {
+    if (!sec) return '-';
+    const d = new Date(sec * 1000 + 7 * 3600 * 1000);
+    const bln = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getUTCDate()} ${bln[d.getUTCMonth()]} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
   };
 
   const getPlatformColor = (platform: string): string => {
@@ -634,15 +645,30 @@ export default function NewOnlineScreen(): JSX.Element {
 
                     {(() => {
                       const promo = promoBadges[`${p.id_ecommerce}:${p.id}`];
-                      if (!promo || (!promo.flash && !promo.discount)) return null;
+                      if (!promo) return null;
+                      const campaign = promo.campaign || [];
+                      const dikenal = !!promo.flash || !!promo.discount || campaign.length > 0;
                       return (
                         <View style={styles.promoBadgeRow}>
                           {promo.discount ? (
                             <View style={[styles.promoBadge, styles.promoBadgeDiscount]}>
                               <Ionicons name="pricetag" size={12} color="#6d28d9" />
                               <Text style={[styles.promoBadgeText, { color: '#6d28d9' }]}>
-                                {`Sedang Diskon${promo.discount.name ? ` · ${promo.discount.name}` : ''}`}
+                                {`Sedang Diskon toko${promo.discount.name ? ` · ${promo.discount.name}` : ''}`}
                               </Text>
+                            </View>
+                          ) : null}
+                          {campaign.map((c) => (
+                            <View key={`${c.id}-${c.staging}`} style={[styles.promoBadge, styles.promoBadgeCampaign]}>
+                              <Ionicons name="pricetag" size={12} color="#92400e" />
+                              <Text style={[styles.promoBadgeText, { color: '#92400e' }]}>
+                                {`${c.staging === 'ongoing' ? 'Sedang' : 'Akan datang:'} Campaign Shopee · ${c.tipe || 'Promo'} · ${formatCurrency(c.price)} (${formatWaktuWib(c.start_time)} – ${formatWaktuWib(c.end_time)} WIB)`}
+                              </Text>
+                            </View>
+                          ))}
+                          {!dikenal ? (
+                            <View style={[styles.promoBadge, styles.promoBadgeUnknown]}>
+                              <Text style={[styles.promoBadgeText, { color: '#4b5563' }]}>Harga turun, sumber promo tidak terdeteksi (cek Seller Centre)</Text>
                             </View>
                           ) : null}
                           {promo.flash ? (
@@ -1283,6 +1309,8 @@ const styles = StyleSheet.create({
   },
   promoBadgeFlash: { backgroundColor: '#ffedd5' },
   promoBadgeDiscount: { backgroundColor: '#ede9fe' },
+  promoBadgeCampaign: { backgroundColor: '#fef3c7' },
+  promoBadgeUnknown: { backgroundColor: '#f3f4f6' },
   promoBadgeText: { fontSize: 12, fontWeight: '700' },
   editPriceBtn: {
     alignSelf: 'flex-start',
