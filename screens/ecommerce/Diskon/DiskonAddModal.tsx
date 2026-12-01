@@ -111,7 +111,9 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       item.variants.forEach((v: any) => {
         // id dari endpoint analisis bisa item_id Shopee (belum ter-bind) -> hanya pakai id_masterbarang
         const vId = v.id_masterbarang;
-        if (vId && !selectedItems.find(i => itemKey(i) === keyOf(vId, v.is_bundling))) {
+        // Cek juga baris yang SEDANG ditambahkan di batch ini: barang/bundling yang terpetakan ke beberapa listing muncul
+        // sebagai beberapa varian ber-id sama (dulu masuk dua kali -> Shopee menolak "model id ... duplicated").
+        if (vId && !selectedItems.find(i => itemKey(i) === keyOf(vId, v.is_bundling)) && !newItemsToAdd.find(i => itemKey(i) === keyOf(vId, v.is_bundling))) {
           const parentName = item.nama || item.NAMA || item.local_nama || '';
           const fullName = v.nama
             ? (v.nama.toLowerCase().includes(parentName.toLowerCase())
@@ -296,6 +298,7 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
       auto_renew: autoRenew,
       details: (() => {
         let flattened: any[] = [];
+        const sudahDikirim = new Set<string>(); // satu (item, model) hanya sekali; Shopee menolak seluruh promo bila ganda
         selectedItems.forEach(i => {
           const itemMappings = onlineMappings.filter(m => mapKey(m) === itemKey(i));
           let includedIds = i.included_id_onlines;
@@ -306,6 +309,9 @@ export default function DiskonAddModal({ onClose, onSuccess, initialItems, initi
           itemMappings.forEach(m => {
             if (includedIds.includes(m.id_online)) {
               const isVariant = m.id_parent !== null && m.id_parent !== "" && m.id_parent !== "0" && m.id_parent !== 0;
+              const kunciModel = `${isVariant ? m.id_parent : m.id_online}:${isVariant ? m.id_online : 0}`;
+              if (sudahDikirim.has(kunciModel)) return;
+              sudahDikirim.add(kunciModel);
               flattened.push({
                 id_masterbarang: i.id_masterbarang,
                 id_online: isVariant ? m.id_parent : m.id_online,
