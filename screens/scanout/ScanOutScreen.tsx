@@ -12,6 +12,7 @@ import { Audio } from 'expo-av';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import ScanItemDetailPanel, { ScanDetail } from '../../components/ScanItemDetailPanel';
 import { useScanDetailSetting } from '../../hooks/useScanDetailSetting';
+import ScanOutExportLogModal from '../../components/ScanOutExportLogModal';
 
 interface ScannedOrder {
   orderNumber: string;
@@ -40,6 +41,8 @@ export default function ScanOutScreen(): JSX.Element {
   const [settingsLoading, setSettingsLoading] = useState(false);
   const [settingsSaving, setSettingsSaving] = useState(false);
   const settingsGuard = useRequestGuard();
+  // Riwayat Export PDF Scan Out (dibuat dari web; di sini hanya dilihat)
+  const [exportLogVisible, setExportLogVisible] = useState(false);
   // Notifikasi hasil terima otomatis pesanan instant (berhasil/gagal), tampil sebentar di atas layar.
   const [autoAcceptNotice, setAutoAcceptNotice] = useState<{ ok: boolean; message: string } | null>(null);
   const autoAcceptNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -622,6 +625,8 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
         </View>
       </Modal>
 
+      <ScanOutExportLogModal visible={exportLogVisible} onClose={() => setExportLogVisible(false)} />
+
       {/* Tabs */}
       <View style={styles.tabContainer}>
         <TouchableOpacity 
@@ -654,6 +659,15 @@ const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number
           ) : laporanData ? (
             <View style={styles.laporanContent}>
               
+              <TouchableOpacity style={styles.exportLogBtn} onPress={() => setExportLogVisible(true)}>
+                <Ionicons name="time-outline" size={20} color="#B45309" />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exportLogBtnTitle}>Riwayat Export PDF</Text>
+                  <Text style={styles.exportLogBtnSub}>Siapa, kapan, dan ekspedisi apa yang disertakan atau tidak</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#B45309" />
+              </TouchableOpacity>
+
               {/* Filter Section */}
               <View style={styles.laporanCard}>
                 <Text style={styles.laporanCardTitle}>Cari & Filter Scan</Text>
@@ -1018,6 +1032,9 @@ const styles = StyleSheet.create({
   topHeaderTitle: { fontSize: 18, fontWeight: '600', color: '#111827', flex: 1, textAlign: 'center', marginLeft: 38 },
   cameraToggleButton: { padding: 5, marginRight: 8 },
   headerRight: { width: 38 },
+  exportLogBtn: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FCD34D', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 12 },
+  exportLogBtnTitle: { fontSize: 14, fontWeight: '800', color: '#92400E' },
+  exportLogBtnSub: { fontSize: 12, color: '#B45309', marginTop: 1 },
   autoAcceptBanner: { position: 'absolute', left: 12, right: 12, zIndex: 50, elevation: 6, flexDirection: 'row', alignItems: 'center', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10 },
   autoAcceptBannerOk: { backgroundColor: '#059669' },
   autoAcceptBannerFail: { backgroundColor: '#dc2626' },
