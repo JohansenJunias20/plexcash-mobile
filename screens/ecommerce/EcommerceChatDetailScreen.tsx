@@ -284,8 +284,9 @@ export default function EcommerceChatDetailScreen() {
     setLoadingOrders(true);
     setCancelOrderFetch(false);
 
-    // Get initial estimate and start tracking
-    const estimate = loadingTimeEstimator.getEstimate();
+    // Mode cepat (database lokal) biasanya selesai dalam beberapa detik; estimasi tetap kecil, bukan rata-rata riwayat
+    // (riwayat bersama dengan layar lain sempat menampilkan "~391 detik").
+    const estimate: LoadingEstimate = { estimatedSeconds: 4, estimatedRange: { min: 1, max: 12 }, confidence: 'low' };
     startProgressTracking(estimate);
 
     try {
@@ -300,7 +301,11 @@ export default function EcommerceChatDetailScreen() {
       const endDate = moment().unix();
       const startDate = moment().subtract(30, 'days').unix();
 
-      const result = await fetchOrders(idEcommerce, startDate, endDate);
+      // Hanya order pembeli ini (server: mode cepat_chat), bukan seluruh order toko 30 hari
+      const result = await fetchOrders(idEcommerce, startDate, endDate, {
+        id: buyer?.id ? String(buyer.id) : undefined,
+        name: buyer?.name,
+      });
 
       // Calculate actual loading time
       const loadingDuration = Date.now() - loadingStartTimeRef.current;
@@ -317,8 +322,7 @@ export default function EcommerceChatDetailScreen() {
         console.log('✅ [ChatDetail] Orders fetched:', result.data.length);
         console.log('⏱️ [ChatDetail] Actual loading time:', (loadingDuration / 1000).toFixed(1), 'seconds');
 
-        // Record loading time for future estimates
-        await loadingTimeEstimator.recordLoadingTime(result.data.length, loadingDuration);
+        // Durasi chat sengaja TIDAK dicatat ke riwayat estimasi bersama (mencemari estimasi layar lain)
 
         // Debug: Log first order to see structure
         if (result.data.length > 0) {

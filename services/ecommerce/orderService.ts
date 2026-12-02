@@ -58,7 +58,10 @@ export interface IOrder {
 export const fetchOrders = async (
   idEcommerce: number,
   startDate: number,
-  endDate: number
+  endDate: number,
+  // Bila diisi, server memakai mode cepat_chat: mencari riwayat order pembeli itu di database lokal dulu (milidetik),
+  // cadangan Shopee live 14 hari. Tanpa ini server menarik SEMUA order toko pada rentang tanggal (bisa menit).
+  buyer?: { id?: string; name?: string; orderId?: string }
 ): Promise<{ status: boolean; data: IOrder[]; message?: string }> => {
   try {
     console.log('📦 [OrderService] Fetching orders:', {
@@ -67,7 +70,13 @@ export const fetchOrders = async (
       endDate,
     });
 
-    const endpoint = `/get/ecommerce/order/date/${startDate}/${endDate}?id_ecommerce=${idEcommerce}`;
+    let endpoint = `/get/ecommerce/order/date/${startDate}/${endDate}?id_ecommerce=${idEcommerce}`;
+    const buyerId = String(buyer?.id ?? '').trim();
+    const buyerName = String(buyer?.name ?? '').trim();
+    if (buyerId || buyerName) {
+      endpoint += `&mode=cepat_chat&buyer_id=${encodeURIComponent(buyerId)}&buyer_name=${encodeURIComponent(buyerName)}`;
+      if (buyer?.orderId) endpoint += `&order_id=${encodeURIComponent(String(buyer.orderId))}`;
+    }
     const response = await ApiService.authenticatedRequest(endpoint, {
       method: 'GET',
     });
