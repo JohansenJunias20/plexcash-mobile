@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
 import KartuStokModal from '../../components/KartuStokModal';
+import ItemTerikatInfo, { ItemTerikatData } from '../../components/ItemTerikatInfo';
 import { openNewOnline } from '../../components/TopJualItemMenu';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 
@@ -220,7 +221,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const [isTolakPesananLoading, setIsTolakPesananLoading] = useState(false);
   const [rakMap, setRakMap] = useState<RakMap>({ hasRak: false, skuRakMap: {}, onlineRakMap: {} });
   const [finance, setFinance] = useState<OrderFinance | null>(null);
-  const [orderHppItems, setOrderHppItems] = useState<{ sku?: string; id_online?: string; qty: number; harga_jual: number; hpp: number | null }[]>([]);
+  const [orderHppItems, setOrderHppItems] = useState<{ sku?: string; id_online?: string; qty: number; harga_jual: number; hpp: number | null; terikat?: ItemTerikatData | null }[]>([]);
 
   const resolveItemHpp = (it: { sku?: string; id_online?: string; hpp?: number | null }): number | null => {
     if (!showHpp) return null;
@@ -233,6 +234,18 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     if (skuTrim && skuTrim !== '-') {
       const bySku = orderHppItems.find(h => String(h.sku || '').trim() === skuTrim && h.hpp != null && h.hpp > 0);
       if (bySku?.hpp != null) return Number(bySku.hpp);
+    }
+    return null;
+  };
+
+  // Barang/bundling yang terikat di PlexSeller (dari daftar Pesanan V2), dicocokkan lewat id_online lalu SKU
+  const getTerikat = (it: { sku?: string; id_online?: string }): ItemTerikatData | null => {
+    const byOnline = it.id_online ? orderHppItems.find(h => h.id_online && String(h.id_online) === String(it.id_online) && h.terikat) : undefined;
+    if (byOnline?.terikat) return byOnline.terikat;
+    const skuTrim = String(it.sku || '').trim();
+    if (skuTrim && skuTrim !== '-') {
+      const bySku = orderHppItems.find(h => String(h.sku || '').trim() === skuTrim && h.terikat);
+      if (bySku?.terikat) return bySku.terikat;
     }
     return null;
   };
@@ -564,6 +577,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               qty: Number(it.qty || 0),
               harga_jual: Number(it.harga_jual || 0),
               hpp: it.hpp != null ? Number(it.hpp) : null,
+              terikat: it.terikat || null,
             }))
           : []
       );
@@ -1794,6 +1808,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
                     <Text style={styles.itemDetailLabel}>SKU:</Text>
                     <Text style={styles.itemDetailValue}>{it.sku}</Text>
                   </View>
+                  <ItemTerikatInfo terikat={getTerikat(it)} skuMarketplace={it.sku} qty={it.qty} />
                   <View style={styles.itemDetailRow}>
                     <Text style={styles.itemDetailLabel}>Quantity:</Text>
                     <Text style={styles.itemQtyBadge}>×{it.qty}</Text>

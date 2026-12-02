@@ -14,6 +14,7 @@ import { getTokenAuth } from '../../../services/token';
 import { Audio } from 'expo-av';
 import * as Speech from 'expo-speech';
 import ScanItemDetailPanel, { ScanDetail } from '../../../components/ScanItemDetailPanel';
+import ItemTerikatInfo from '../../../components/ItemTerikatInfo';
 import { useScanDetailSetting } from '../../../hooks/useScanDetailSetting';
 
 interface ScannedOrder {
@@ -1035,7 +1036,10 @@ export default function PackScreen(): React.JSX.Element {
                 <Text style={styles.sectionTitle}>Daftar Barang</Text>
                 {orderDetails.items?.map((item: any, idx: number) => (
                   <View key={idx} style={styles.itemRow}>
-                    <Text style={styles.itemName}>{item.nama}</Text>
+                    <View style={{ flex: 1, marginRight: 12 }}>
+                      <Text style={styles.itemName}>{item.nama}</Text>
+                      <ItemTerikatInfo terikat={item.terikat} skuMarketplace={item.sku} qty={item.qty} />
+                    </View>
                     <Text style={styles.itemQty}>{item.qty}x</Text>
                   </View>
                 ))}

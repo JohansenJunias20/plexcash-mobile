@@ -9,6 +9,7 @@ import { showMessage } from 'react-native-flash-message';
 import { sendPaymentReminder } from '../services/ecommerce/paymentReminderService';
 import { SUPPORTED_CANCEL_PLATFORMS } from '../services/ecommerce/orderService';
 import * as Clipboard from 'expo-clipboard';
+import ItemTerikatInfo from './ItemTerikatInfo';
 
 const C = {
   primary: '#D97706',
@@ -455,6 +456,7 @@ export default function PesananV2WebOrderCard({
                 <Text style={styles.productSku} numberOfLines={1}>
                   SKU: {firstItem.sku || '-'}
                 </Text>
+                <ItemTerikatInfo terikat={firstItem.terikat} skuMarketplace={firstItem.sku} qty={firstItem.qty} />
                 {(firstItem.nama_variasi || firstItem.nama_variasi2) && (
                   <Text style={styles.productVariant} numberOfLines={1}>
                     Variasi: {[firstItem.nama_variasi, firstItem.nama_variasi2].filter(Boolean).join(' / ')}
@@ -680,6 +682,7 @@ export default function PesananV2WebOrderCard({
                   <View style={{ flex: 1, marginLeft: 12 }}>
                     <Text style={styles.modalItemTitle}>{item.nama || item.name || '-'}</Text>
                     <Text style={styles.modalItemSku}>SKU: {item.sku || '-'}</Text>
+                    <ItemTerikatInfo terikat={item.terikat} skuMarketplace={item.sku} qty={item.qty} />
                     {(item.nama_variasi || item.nama_variasi2) && (
                       <Text style={styles.modalItemVariant}>
                         Variasi: {[item.nama_variasi, item.nama_variasi2].filter(Boolean).join(' / ')}

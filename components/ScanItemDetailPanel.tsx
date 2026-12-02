@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import ItemTerikatInfo, { ItemTerikatData } from './ItemTerikatInfo';
 
 export interface ScanDetailItem {
   id?: number;
@@ -10,6 +11,8 @@ export interface ScanDetailItem {
   image_url?: string | null;
   nama_variasi?: string | null;
   nama_variasi2?: string | null;
+  // Barang/bundling yang terikat di PlexSeller (SKU marketplace bisa berbeda)
+  terikat?: ItemTerikatData | null;
 }
 
 export interface ScanDetail {
@@ -78,6 +81,7 @@ export default function ScanItemDetailPanel({ detail, title = 'Scan Berhasil', o
                     </View>
                   )}
                   {!!it.sku && <Text style={styles.sku} numberOfLines={2}>SKU: {it.sku}</Text>}
+                  <ItemTerikatInfo terikat={it.terikat} skuMarketplace={it.sku} qty={qty} large />
                   <View style={[styles.qtyBadge, qty > 1 && styles.qtyBadgeMulti]}>
                     <Text style={[styles.qtyText, qty > 1 && styles.qtyTextMulti]}>Qty: {qty}</Text>
                   </View>
