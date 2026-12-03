@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../../../hooks/useScreenInsets';
+import { useRequestGuard } from '../../../../hooks/useRequestGuard';
 import {
   FlashSaleService,
   IFlashSaleSession,
@@ -41,10 +42,12 @@ export default function FlashSaleDetailModal({
   onSessionUpdated,
 }: FlashSaleDetailModalProps) {
   const insets = useScreenInsets();
+  const { begin, isCurrent, invalidate } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [items, setItems] = useState<IFlashSaleSessionItem[]>([]);
   const [lookupMap, setLookupMap] = useState<Record<string, any>>({});
+  const [canSeeSessionHpp, setCanSeeSessionHpp] = useState<boolean>(true);
   const [isEditing, setIsEditing] = useState(false);
 
   // Edit states: itemId -> value
@@ -56,23 +59,33 @@ export default function FlashSaleDetailModal({
   const [rejections, setRejections] = useState<IShopeeRejection[]>([]);
   const [rejectionGeneralReason, setRejectionGeneralReason] = useState('');
 
+  const getRowKey = (it: IFlashSaleSessionItem) =>
+    it.model_id && Number(it.model_id) > 0 ? String(it.model_id) : String(it.item_id);
+
   useEffect(() => {
     if (visible && session) {
       loadItems();
       setIsEditing(false);
+    } else if (!visible) {
+      invalidate();
     }
-  }, [visible, session]);
+  }, [visible, session, idEcommerce]);
 
   const loadItems = async () => {
     if (!session) return;
+    const requestId = begin();
     setLoading(true);
     try {
       const [res, catalog] = await Promise.all([
         FlashSaleService.getSessionItems(session.flash_sale_id || session.id, idEcommerce),
         FlashSaleService.getProductCatalog(idEcommerce),
       ]);
+      if (!isCurrent(requestId)) return;
       if (catalog && catalog.lookupMap) {
         setLookupMap(catalog.lookupMap);
+      }
+      if (typeof res.can_see_hpp === 'boolean') {
+        setCanSeeSessionHpp(res.can_see_hpp);
       }
       if (res.status && Array.isArray(res.data)) {
         setItems(res.data);
@@ -80,7 +93,7 @@ export default function FlashSaleDetailModal({
         const pMap: Record<string, string> = {};
         const sMap: Record<string, string> = {};
         res.data.forEach((it) => {
-          const key = String(it.item_id || it.model_id);
+          const key = getRowKey(it);
           pMap[key] = String(it.flash_price || '');
           sMap[key] = String(it.stock_allocated || '');
         });
@@ -88,9 +101,12 @@ export default function FlashSaleDetailModal({
         setEditStockMap(sMap);
       }
     } catch (err) {
+      if (!isCurrent(requestId)) return;
       console.error('[FlashSaleDetailModal] Error loading items:', err);
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+      }
     }
   };
 
@@ -108,15 +124,22 @@ export default function FlashSaleDetailModal({
     if (!session) return;
 
     // Validate all items
-    const payloadItems: Array<{ item_id: string | number; flash_price: number; stock_allocated: number }> = [];
+    const payloadItems: Array<{
+      item_id: string | number;
+      flash_price: number;
+      stock_allocated: number;
+      isVariant?: boolean;
+      parent_id?: string | number;
+    }> = [];
 
     for (const item of items) {
-      const key = String(item.item_id || item.model_id);
+      const hasModel = Boolean(item.model_id && Number(item.model_id) > 0);
+      const key = getRowKey(item);
       const priceNum = parseInt(editPriceMap[key] || '0', 10);
       const stockNum = parseInt(editStockMap[key] || '0', 10);
 
       if (!priceNum || priceNum <= 0) {
-        Alert.alert('Perhatian', `Harga flash sale untuk "${item.name || key}" belum diisi.`);
+        Alert.alert('Perhatian', `Harga flash sale untuk "${item.item_name || item.name || key}" belum diisi.`);
         return;
       }
 
@@ -126,7 +149,7 @@ export default function FlashSaleDetailModal({
       if (discountPct < 5) {
         Alert.alert(
           'Validasi Shopee Gagal',
-          `Diskon untuk "${item.name || key}" adalah ${discountPct}%. Minimal diskon Shopee adalah 5%.`
+          `Diskon untuk "${item.item_name || item.name || key}" adalah ${discountPct}%. Minimal diskon Shopee adalah 5%.`
         );
         return;
       }
@@ -134,13 +157,15 @@ export default function FlashSaleDetailModal({
       if (stockNum < 1 || stockNum > 350) {
         Alert.alert(
           'Validasi Kuota Shopee',
-          `Alokasi stok untuk "${item.name || key}" harus antara 1 sampai 350 unit (saat ini: ${stockNum}).`
+          `Alokasi stok untuk "${item.item_name || item.name || key}" harus antara 1 sampai 350 unit (saat ini: ${stockNum}).`
         );
         return;
       }
 
       payloadItems.push({
-        item_id: item.item_id || item.model_id!,
+        item_id: hasModel ? item.model_id! : item.item_id,
+        isVariant: hasModel,
+        parent_id: hasModel ? item.item_id : undefined,
         flash_price: priceNum,
         stock_allocated: stockNum,
       });
@@ -150,7 +175,8 @@ export default function FlashSaleDetailModal({
     try {
       const res = await FlashSaleService.updateSessionItems(
         session.flash_sale_id || session.id,
-        payloadItems
+        payloadItems,
+        idEcommerce
       );
 
       if (res.status) {
@@ -268,10 +294,10 @@ export default function FlashSaleDetailModal({
         ) : (
           <FlatList
             data={items}
-            keyExtractor={(it, idx) => `${it.item_id || it.model_id}-${idx}`}
+            keyExtractor={(it, idx) => `${getRowKey(it)}-${idx}`}
             contentContainerStyle={styles.listContent}
             renderItem={({ item }) => {
-              const key = String(item.item_id || item.model_id);
+              const key = getRowKey(item);
               const currentPrice = isEditing
                 ? parseInt(editPriceMap[key] || '0', 10)
                 : item.flash_price;
@@ -280,7 +306,7 @@ export default function FlashSaleDetailModal({
                 : item.stock_allocated;
 
               const itemIdStr = String(item.item_id);
-              const modelIdStr = item.model_id ? String(item.model_id) : '';
+              const modelIdStr = item.model_id && Number(item.model_id) > 0 ? String(item.model_id) : '';
               const cat = (modelIdStr && lookupMap[modelIdStr]) || lookupMap[itemIdStr];
 
               const displayName =
@@ -291,10 +317,14 @@ export default function FlashSaleDetailModal({
                 `Produk Shopee #${item.item_id}`;
               const displayImage = cat?.picture || item.image || item.picture;
               const displaySku = cat?.sku || item.sku || '';
-              const effectiveHpp = item.hpp || cat?.hpp || 0;
+              const effectiveIsBound = Boolean(item.is_bound || cat?.is_bound);
+              const canSeeHpp = item.can_see_hpp ?? cat?.can_see_hpp ?? canSeeSessionHpp;
+              const effectiveHpp = canSeeHpp
+                ? Number(item.hpp || 0) || Number(cat?.hpp || 0)
+                : 0;
 
               const discountPct = calculateDiscountPercent(item.original_price, currentPrice);
-              const hppMargin = effectiveHpp ? calculateHppMargin(currentPrice, effectiveHpp) : null;
+              const hppMargin = effectiveHpp > 0 ? calculateHppMargin(currentPrice, effectiveHpp) : null;
               const isBelowHpp = effectiveHpp > 0 && currentPrice < effectiveHpp;
               const isInvalidDiscount = discountPct < 5;
 
@@ -316,9 +346,13 @@ export default function FlashSaleDetailModal({
                       <Text style={styles.itemOriginalPrice}>
                         Harga Normal: Rp {(item.original_price || 0).toLocaleString('id-ID')}
                       </Text>
-                      {effectiveHpp > 0 ? (
+                      {effectiveIsBound ? (
                         <Text style={styles.itemHppText}>
-                          Modal (HPP): Rp {effectiveHpp.toLocaleString('id-ID')}
+                          {!canSeeHpp
+                            ? 'Modal (HPP): —'
+                            : effectiveHpp > 0
+                            ? `Modal (HPP): Rp ${effectiveHpp.toLocaleString('id-ID')}`
+                            : 'Modal (HPP): — (HPP belum ada)'}
                         </Text>
                       ) : null}
                       {item.sold_count !== undefined ? (
@@ -395,7 +429,7 @@ export default function FlashSaleDetailModal({
                         </View>
                       )}
 
-                      {!item.is_bound && (
+                      {!effectiveIsBound && (
                         <View style={styles.unboundBadge}>
                           <Text style={styles.unboundText}>Belum Binding HPP</Text>
                         </View>

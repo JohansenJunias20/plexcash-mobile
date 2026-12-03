@@ -61,6 +61,7 @@ export interface IFlashSaleProductItem {
   models?: IFlashSaleProductItem[];
   hpp?: number;
   is_bound?: boolean;
+  can_see_hpp?: boolean;
   category_id?: number;
   picture?: string;
   image?: string;
@@ -103,6 +104,7 @@ export interface IFlashSaleSessionItem {
   sold_count?: number;
   hpp?: number;
   is_bound?: boolean;
+  can_see_hpp?: boolean;
   status?: string;
   reject_reason?: string;
 }
@@ -325,20 +327,24 @@ export class FlashSaleService {
   /**
    * Fetch products with price, variants, category, HPP, and binding status
    */
-  /**
-   * Fetch products with price, variants, category, HPP, and binding status
-   */
   static async getProductsWithPrice(
     idEcommerce: number
-  ): Promise<{ status: boolean; data: IFlashSaleProductItem[]; categories: IProductCategory[]; message?: string }> {
+  ): Promise<{
+    status: boolean;
+    data: IFlashSaleProductItem[];
+    categories: IProductCategory[];
+    can_see_hpp?: boolean;
+    message?: string;
+  }> {
     try {
       const res = await ApiService.get(`/get/ecommerce/products-with-price?id_ecommerce=${idEcommerce}`);
       if (res && (res.status || Array.isArray(res.data))) {
         const rawData = Array.isArray(res.data) ? res.data : [];
         const rawCategories = Array.isArray(res.categories) ? res.categories : [];
+        const canSeeHpp = typeof res.can_see_hpp === 'boolean' ? res.can_see_hpp : true;
 
-        // Normalize images, pictures, and names for every product & variant
-        const normalizedProducts: IFlashSaleProductItem[] = rawData.map((item: any) => {
+        // 1. Normalize images, pictures, and names for every product & variant
+        const flatItems: IFlashSaleProductItem[] = rawData.map((item: any) => {
           const rawImages = Array.isArray(item.images) ? item.images : [];
           const rawPic =
             item.picture ||
@@ -364,8 +370,9 @@ export class FlashSaleService {
                   price: m.price || m.current_price || 0,
                   current_price: m.current_price || m.price || 0,
                   stock: m.stock || m.qty || 0,
-                  hpp: m.hpp || 0,
+                  hpp: Number(m.hpp || 0),
                   is_bound: !!m.is_bound,
+                  can_see_hpp: typeof m.can_see_hpp === 'boolean' ? m.can_see_hpp : canSeeHpp,
                   isVariant: true,
                   parent_id: item.item_id ? String(item.item_id) : undefined,
                 };
@@ -382,16 +389,79 @@ export class FlashSaleService {
             price: item.price || item.current_price || 0,
             current_price: item.current_price || item.price || 0,
             stock: item.stock || item.qty || 0,
-            hpp: item.hpp || 0,
+            hpp: Number(item.hpp || 0),
             is_bound: !!item.is_bound,
+            can_see_hpp: typeof item.can_see_hpp === 'boolean' ? item.can_see_hpp : canSeeHpp,
+            isParent: !!item.isParent,
+            isVariant: !!item.isVariant,
+            parent_id: item.parent_id ? String(item.parent_id) : undefined,
             models,
           };
         });
+
+        // 2. Kelompokkan baris flat ber-parent_id ke dalam parent.models (selaras Web FlashSaleConfigForm)
+        const parentMap = new Map<string, IFlashSaleProductItem>();
+        for (const item of flatItems) {
+          if (item.isParent || (!item.isVariant && !item.parent_id)) {
+            parentMap.set(String(item.item_id), item);
+          }
+        }
+
+        const attachedChildIds = new Set<string>();
+        for (const item of flatItems) {
+          const pid = item.parent_id ? String(item.parent_id) : '';
+          const iid = String(item.item_id);
+          if ((item.isVariant || pid) && pid && pid !== iid && parentMap.has(pid)) {
+            const parent = parentMap.get(pid)!;
+            if (!parent.models) parent.models = [];
+            if (!parent.models.some((m) => String(m.item_id) === iid)) {
+              parent.models.push({
+                ...item,
+                isVariant: true,
+                parent_id: pid,
+                picture: item.picture || parent.picture,
+              });
+            }
+            attachedChildIds.add(iid);
+          }
+        }
+
+        const normalizedProducts: IFlashSaleProductItem[] = flatItems
+          .filter((item) => !attachedChildIds.has(String(item.item_id)))
+          .map((item) => {
+            if (item.models && item.models.length > 0) {
+              const positivePrices = item.models
+                .map((m) => m.price || m.current_price || 0)
+                .filter((p) => p > 0);
+              const totalStock = item.models.reduce((sum, m) => sum + (m.stock || 0), 0);
+              const allVariantsBound = item.models.every((m) => !!m.is_bound);
+              const positiveHpps = item.models
+                .filter((m) => m.is_bound && (m.hpp || 0) > 0)
+                .map((m) => Number(m.hpp));
+              return {
+                ...item,
+                isParent: true,
+                price: item.price || (positivePrices.length > 0 ? Math.min(...positivePrices) : 0),
+                current_price:
+                  item.current_price ||
+                  item.price ||
+                  (positivePrices.length > 0 ? Math.min(...positivePrices) : 0),
+                stock: item.stock || totalStock,
+                is_bound: allVariantsBound,
+                hpp:
+                  allVariantsBound && positiveHpps.length > 0
+                    ? Math.min(...positiveHpps)
+                    : 0,
+              };
+            }
+            return item;
+          });
 
         return {
           status: true,
           data: normalizedProducts,
           categories: rawCategories,
+          can_see_hpp: canSeeHpp,
         };
       }
       return {
@@ -462,7 +532,9 @@ export class FlashSaleService {
             name: resolvedName,
             picture: m.picture || prod.picture,
             sku: m.sku || prod.sku,
-            hpp: m.hpp || prod.hpp,
+            hpp: m.is_bound ? Number(m.hpp || 0) : 0,
+            is_bound: !!m.is_bound,
+            can_see_hpp: m.can_see_hpp ?? prod.can_see_hpp,
           };
         });
       }
@@ -535,7 +607,15 @@ export class FlashSaleService {
    */
   static async createAutoFlashSale(
     idEcommerce: number,
-    products: Array<{ item_id: string | number; flash_price: number; stock_allocated: number }>,
+    products: Array<{
+      item_id: string | number;
+      flash_price: number;
+      stock_allocated: number;
+      parent_id?: string | number;
+      isVariant?: boolean;
+      name?: string;
+      sku?: string;
+    }>,
     endDate?: string | null
   ): Promise<{ status: boolean; message?: string; reason?: string }> {
     try {
@@ -595,13 +675,14 @@ export class FlashSaleService {
   static async getSessionItems(
     flashSaleId: number,
     idEcommerce: number
-  ): Promise<{ status: boolean; data: IFlashSaleSessionItem[]; message?: string }> {
+  ): Promise<{ status: boolean; data: IFlashSaleSessionItem[]; can_see_hpp?: boolean; message?: string }> {
     try {
       const res = await ApiService.get(`/api/flash-sale/${flashSaleId}/items?id_ecommerce=${idEcommerce}`);
       if (res && res.status) {
         return {
           status: true,
           data: Array.isArray(res.data) ? res.data : [],
+          can_see_hpp: typeof res.can_see_hpp === 'boolean' ? res.can_see_hpp : undefined,
         };
       }
       return {
@@ -624,11 +705,19 @@ export class FlashSaleService {
    */
   static async updateSessionItems(
     flashSaleId: number,
-    items: Array<{ item_id: number | string; flash_price: number; stock_allocated: number }>
+    items: Array<{
+      item_id: number | string;
+      flash_price: number;
+      stock_allocated: number;
+      isVariant?: boolean;
+      parent_id?: number | string;
+    }>,
+    idEcommerce?: number
   ): Promise<{ status: boolean; reason?: string; failure_list?: IShopeeRejection[]; message?: string }> {
     try {
       const res = await ApiService.post(`/api/flash-sale/${flashSaleId}/update-items`, {
         items,
+        ...(idEcommerce ? { id_ecommerce: idEcommerce } : {}),
       });
       return res;
     } catch (error: any) {

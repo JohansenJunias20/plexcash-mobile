@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useScreenInsets } from '../../../hooks/useScreenInsets';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import {
   View,
   Text,
@@ -39,6 +40,7 @@ type CreateFlashSaleRouteParams = {
 
 export default function CreateFlashSaleScreen() {
   const insets = useScreenInsets();
+  const timeslotGuard = useRequestGuard();
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<CreateFlashSaleRouteParams, 'CreateFlashSale'>>();
   const { id_ecommerce, shop_name } = route.params;
@@ -71,12 +73,15 @@ export default function CreateFlashSaleScreen() {
 
   useEffect(() => {
     fetchTimeslots();
+    return () => timeslotGuard.invalidate();
   }, [id_ecommerce]);
 
   const fetchTimeslots = async () => {
+    const requestId = timeslotGuard.begin();
     setLoadingTimeslots(true);
     try {
       const res = await FlashSaleService.getTimeSlots(id_ecommerce);
+      if (!timeslotGuard.isCurrent(requestId)) return;
       if (res.status && Array.isArray(res.timeslot_list)) {
         setTimeslots(res.timeslot_list);
         if (res.timeslot_list.length > 0) {
@@ -84,9 +89,12 @@ export default function CreateFlashSaleScreen() {
         }
       }
     } catch (err) {
+      if (!timeslotGuard.isCurrent(requestId)) return;
       console.error('[CreateFlashSaleScreen] Error fetching timeslots:', err);
     } finally {
-      setLoadingTimeslots(false);
+      if (timeslotGuard.isCurrent(requestId)) {
+        setLoadingTimeslots(false);
+      }
     }
   };
 
@@ -240,11 +248,21 @@ export default function CreateFlashSaleScreen() {
 
       // 3. Register auto flash sale if toggled
       if (autoRenew) {
-        const autoProducts = itemsPayload.map((p) => ({
-          item_id: p.item_id,
-          flash_price: p.flash_price,
-          stock_allocated: p.stock,
-        }));
+        const selectedByKey = new Map(
+          selectedItems.map((it) => [String(it.item_id), it])
+        );
+        const autoProducts = itemsPayload.map((p) => {
+          const meta = selectedByKey.get(String(p.item_id));
+          return {
+            item_id: p.item_id,
+            parent_id: p.parent_id,
+            isVariant: p.isVariant,
+            name: meta?.name,
+            sku: meta?.sku,
+            flash_price: p.flash_price,
+            stock_allocated: p.stock,
+          };
+        });
 
         const formattedEndDate = endDate ? moment(endDate).format('YYYY-MM-DD') : null;
 
@@ -561,11 +579,13 @@ export default function CreateFlashSaleScreen() {
               const flashPriceNum = parseInt(priceMap[key] || '0', 10);
               const stockNum = parseInt(stockMap[key] || '0', 10);
 
+              const canSeeHpp = item.can_see_hpp !== false;
+              const effectiveHpp = canSeeHpp ? Number(item.hpp || 0) : 0;
               const discountPct = calculateDiscountPercent(originalPrice, flashPriceNum);
               const isInvalidDiscount = discountPct < 5 || discountPct > 100;
               const isInvalidStock = stockNum < 1 || stockNum > 350;
-              const isBelowHpp = item.hpp && flashPriceNum < item.hpp;
-              const hppMargin = item.hpp ? calculateHppMargin(flashPriceNum, item.hpp) : null;
+              const isBelowHpp = effectiveHpp > 0 && flashPriceNum < effectiveHpp;
+              const hppMargin = effectiveHpp > 0 ? calculateHppMargin(flashPriceNum, effectiveHpp) : null;
 
               return (
                 <View key={key} style={styles.itemCard}>
@@ -588,9 +608,13 @@ export default function CreateFlashSaleScreen() {
                       <Text style={styles.itemOriginalPrice}>
                         Harga Reguler: Rp {originalPrice.toLocaleString('id-ID')}
                       </Text>
-                      {item.hpp ? (
+                      {item.is_bound ? (
                         <Text style={styles.itemHpp}>
-                          Modal (HPP): Rp {item.hpp.toLocaleString('id-ID')}
+                          {!canSeeHpp
+                            ? 'Modal (HPP): —'
+                            : effectiveHpp > 0
+                            ? `Modal (HPP): Rp ${effectiveHpp.toLocaleString('id-ID')}`
+                            : 'Modal (HPP): — (HPP belum ada)'}
                         </Text>
                       ) : null}
                     </View>

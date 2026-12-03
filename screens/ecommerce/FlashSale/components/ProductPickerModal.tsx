@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../../../hooks/useScreenInsets';
+import { useRequestGuard } from '../../../../hooks/useRequestGuard';
 import {
   FlashSaleService,
   IFlashSaleProductItem,
@@ -34,6 +35,7 @@ export default function ProductPickerModal({
   alreadySelectedIds = [],
 }: ProductPickerModalProps) {
   const insets = useScreenInsets();
+  const { begin, isCurrent, invalidate } = useRequestGuard();
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<IFlashSaleProductItem[]>([]);
   const [categories, setCategories] = useState<IProductCategory[]>([]);
@@ -47,26 +49,56 @@ export default function ProductPickerModal({
   useEffect(() => {
     if (visible && idEcommerce) {
       loadProducts();
-      // Initialize pre-selected items map
-      const initialMap: Record<string, any> = {};
-      alreadySelectedIds.forEach((id) => {
-        initialMap[String(id)] = true;
-      });
+    } else if (!visible) {
+      invalidate();
     }
   }, [visible, idEcommerce]);
 
   const loadProducts = async () => {
+    const requestId = begin();
     setLoading(true);
     try {
       const res = await FlashSaleService.getProductsWithPrice(idEcommerce);
+      if (!isCurrent(requestId)) return;
       if (res.status) {
         setProducts(res.data);
         setCategories(res.categories || []);
+        const preselectedSet = new Set(alreadySelectedIds.map((id) => String(id)));
+        const initialMap: Record<string, IFlashSaleProductItem> = {};
+        if (preselectedSet.size > 0) {
+          for (const prod of res.data) {
+            if (prod.models && prod.models.length > 0) {
+              for (const m of prod.models) {
+                const mKey = String(m.item_id);
+                if (preselectedSet.has(mKey)) {
+                  initialMap[mKey] = {
+                    ...m,
+                    parent_id: prod.item_id,
+                    isVariant: true,
+                    picture: m.picture || prod.picture,
+                  };
+                }
+              }
+            } else {
+              const pKey = String(prod.item_id);
+              if (preselectedSet.has(pKey)) {
+                initialMap[pKey] = {
+                  ...prod,
+                  isVariant: !!prod.isVariant,
+                };
+              }
+            }
+          }
+        }
+        setSelectedMap(initialMap);
       }
     } catch (err) {
+      if (!isCurrent(requestId)) return;
       console.error('[ProductPickerModal] Load products error:', err);
     } finally {
-      setLoading(false);
+      if (isCurrent(requestId)) {
+        setLoading(false);
+      }
     }
   };
 
@@ -74,7 +106,11 @@ export default function ProductPickerModal({
   const filteredProducts = useMemo(() => {
     return products.filter((prod) => {
       // Category filter
-      if (selectedCategoryId !== null && prod.category_id !== selectedCategoryId) {
+      if (
+        selectedCategoryId !== null &&
+        prod.category_id !== selectedCategoryId &&
+        !(prod.models && prod.models.some((m) => m.category_id === selectedCategoryId))
+      ) {
         return false;
       }
       // Search filter
@@ -140,14 +176,14 @@ export default function ProductPickerModal({
         return next;
       });
     } else {
-      // Standalone product
+      // Standalone product (preserve isVariant if orphan variant)
       const key = String(parent.item_id);
       setSelectedMap((prev) => {
         const next = { ...prev };
         if (next[key]) {
           delete next[key];
         } else {
-          next[key] = { ...parent, isVariant: false };
+          next[key] = { ...parent, isVariant: !!parent.isVariant };
         }
         return next;
       });
@@ -322,10 +358,46 @@ export default function ProductPickerModal({
                         <Text style={styles.productStock}>Stok: {item.stock || 0}</Text>
                       </View>
                       <View style={styles.badgeRow}>
-                        {item.is_bound ? (
+                        {hasVariants && item.models ? (
+                          (() => {
+                            const boundVarCount = item.models.filter((m) => !!m.is_bound).length;
+                            const totalVarCount = item.models.length;
+                            if (boundVarCount === 0) {
+                              return (
+                                <View style={styles.unboundBadge}>
+                                  <Text style={styles.unboundBadgeText}>Belum Binding HPP</Text>
+                                </View>
+                              );
+                            }
+                            if (boundVarCount < totalVarCount) {
+                              return (
+                                <View style={styles.boundBadge}>
+                                  <Text style={styles.boundBadgeText}>
+                                    Ter-bind {boundVarCount}/{totalVarCount} Varian
+                                  </Text>
+                                </View>
+                              );
+                            }
+                            return (
+                              <View style={styles.boundBadge}>
+                                <Text style={styles.boundBadgeText}>
+                                  {item.can_see_hpp === false
+                                    ? 'HPP: —'
+                                    : (item.hpp || 0) > 0
+                                    ? `HPP mulai Rp ${(item.hpp || 0).toLocaleString('id-ID')}`
+                                    : 'HPP belum ada'}
+                                </Text>
+                              </View>
+                            );
+                          })()
+                        ) : item.is_bound ? (
                           <View style={styles.boundBadge}>
                             <Text style={styles.boundBadgeText}>
-                              HPP: Rp {(item.hpp || 0).toLocaleString('id-ID')}
+                              {item.can_see_hpp === false
+                                ? 'HPP: —'
+                                : (item.hpp || 0) > 0
+                                ? `HPP: Rp ${(item.hpp || 0).toLocaleString('id-ID')}`
+                                : 'HPP belum ada'}
                             </Text>
                           </View>
                         ) : (
@@ -385,11 +457,17 @@ export default function ProductPickerModal({
                                   Rp {(variant.price || 0).toLocaleString('id-ID')}
                                 </Text>
                                 <Text style={styles.variantStock}>Stok: {variant.stock || 0}</Text>
-                                {variant.is_bound && variant.hpp ? (
+                                {!variant.is_bound ? (
+                                  <Text style={styles.variantUnbound}>Belum ter-bind</Text>
+                                ) : variant.can_see_hpp === false ? (
+                                  <Text style={styles.variantHppMuted}>HPP: —</Text>
+                                ) : (variant.hpp || 0) > 0 ? (
                                   <Text style={styles.variantHpp}>
-                                    HPP: Rp {variant.hpp.toLocaleString('id-ID')}
+                                    HPP: Rp {(variant.hpp || 0).toLocaleString('id-ID')}
                                   </Text>
-                                ) : null}
+                                ) : (
+                                  <Text style={styles.variantHppMuted}>HPP belum ada</Text>
+                                )}
                               </View>
                             </View>
                           </TouchableOpacity>
@@ -674,6 +752,16 @@ const styles = StyleSheet.create({
   variantHpp: {
     fontSize: 10,
     color: '#1D4ED8',
+    fontWeight: '500',
+  },
+  variantHppMuted: {
+    fontSize: 10,
+    color: '#6B7280',
+    fontWeight: '500',
+  },
+  variantUnbound: {
+    fontSize: 10,
+    color: '#B45309',
     fontWeight: '500',
   },
   bottomBar: {
