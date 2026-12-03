@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
@@ -38,18 +38,35 @@ const formatTanggalDibuat = (v?: string | null): string | null => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : null;
 };
 
+// Riwayat kenaikan harga terakhir (Edit Harga Massal); waktu = ISO UTC dari server
+export interface HargaLog { harga_lama: number; harga_baru: number; persen: number; waktu: string; user: string | null; status: string }
+
+const tandaHarga = (log?: HargaLog): string | null => {
+  if (!log) return null;
+  const d = new Date(log.waktu);
+  const tgl = isNaN(d.getTime()) ? '' : d.toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `↑ naik ${log.persen}% · ${tgl}`;
+};
+
 interface ProductCardProps {
   item: IDefaultBarang;
   isSelected: boolean;
   onToggleSelection: (id: number | string) => void;
+  idEcommerce?: number;
+  hargaLog?: Record<number, HargaLog>;
+  refreshKey?: number;
 }
 
 const ProductCard: React.FC<ProductCardProps> = React.memo(({
   item,
   isSelected,
   onToggleSelection,
+  idEcommerce,
+  hargaLog,
+  refreshKey,
 }) => {
   const [variantExpanded, setVariantExpanded] = useState(false);
+  const [variantLog, setVariantLog] = useState<Record<number, HargaLog>>({});
   const [variants, setVariants] = useState<IVariant[]>([]);
   const [variantLoading, setVariantLoading] = useState(false);
 
@@ -57,6 +74,13 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
   // Also check id prefix 'v-' as fallback (legacy format).
   const isVarParent = item.row_type === 'VAR_PARENT' || String(item.id).startsWith('v-');
   const hasVariant = isVarParent && (item.variantCount ?? 0) > 0;
+
+  // Setelah Edit Harga Massal, daftar varian yang di-cache harus dimuat ulang agar harga barunya tampil.
+  useEffect(() => {
+    setVariants([]);
+    setVariantLog({});
+    setVariantExpanded(false);
+  }, [refreshKey]);
 
   const handleToggleVariant = useCallback(async (e: any) => {
     // Prevent card selection when tapping variant badge
@@ -76,6 +100,17 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
             return true;
           });
           setVariants(unique);
+          if (idEcommerce) {
+            const ids = unique.map((v: any) => v.id).filter((n: any) => Number.isFinite(Number(n))).slice(0, 500);
+            if (ids.length) {
+              try {
+                const lg = await ApiService.get(`/import/harga-massal/riwayat?id_ecommerce=${idEcommerce}&ids=${ids.join(',')}`);
+                const peta: Record<number, HargaLog> = {};
+                (lg?.data || []).forEach((x: any) => { peta[x.import_id] = x; });
+                setVariantLog(peta);
+              } catch { /* penanda saja */ }
+            }
+          }
         }
       } catch (err) {
         console.error('Failed to load variants:', err);
@@ -84,7 +119,7 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
       }
     }
     setVariantExpanded(prev => !prev);
-  }, [variantExpanded, variants.length, item.id]);
+  }, [variantExpanded, variants.length, item.id, idEcommerce]);
 
   const formatPrice = (price: number) => {
     return new Intl.NumberFormat('id-ID', {
@@ -193,6 +228,7 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
 
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(item.harga_jual || 0)}</Text>
+            {tandaHarga(hargaLog?.[Number(item.id)]) && <Text style={styles.hargaTanda}>{tandaHarga(hargaLog?.[Number(item.id)])}</Text>}
             {item.binded ? getStatusIcon('bound') : getStatusIcon('unbound')}
           </View>
 
@@ -255,6 +291,9 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
                 <View style={styles.variantRow}>
                   <Text style={styles.variantSku}>SKU: {v.sku || '-'}</Text>
                   <Text style={styles.variantPrice}>{formatPrice(v.harga_jual || 0)}</Text>
+                </View>
+                <View style={styles.variantRow}>
+                  <Text style={styles.hargaTanda}>{tandaHarga(variantLog[Number(v.id)]) || ''}</Text>
                 </View>
               </View>
             ))
@@ -408,6 +447,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#374151',
     fontWeight: '500',
+  },
+  hargaTanda: {
+    fontSize: 10,
+    color: '#2e7d32',
+    marginLeft: 8,
   },
   variantPrice: {
     fontSize: 11,

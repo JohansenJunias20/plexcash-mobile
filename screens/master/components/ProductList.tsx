@@ -30,6 +30,9 @@ interface ProductListProps {
   selectedIds: (number | string)[];
   onToggleSelection: (id: number | string) => void;
   onRefresh: () => void;
+  idEcommerce?: number;
+  hargaLog?: Record<number, any>;
+  refreshKey?: number;
 }
 
 const ProductList: React.FC<ProductListProps> = ({
@@ -39,12 +42,18 @@ const ProductList: React.FC<ProductListProps> = ({
   selectedIds,
   onToggleSelection,
   onRefresh,
+  idEcommerce,
+  hargaLog,
+  refreshKey,
 }) => {
   const renderItem = ({ item }: { item: IDefaultBarang }) => (
     <ProductCard
       item={item}
       isSelected={selectedIds.includes(item.id)}
       onToggleSelection={onToggleSelection}
+      idEcommerce={idEcommerce}
+      hargaLog={hargaLog}
+      refreshKey={refreshKey}
     />
   );
 

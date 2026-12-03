@@ -17,6 +17,7 @@ interface SelectionBarProps {
   onClearSelection: () => void;
   onBind: () => void;
   onMigrate: () => void;
+  onEditHarga: () => void;
 }
 
 const SelectionBar: React.FC<SelectionBarProps> = ({
@@ -28,6 +29,7 @@ const SelectionBar: React.FC<SelectionBarProps> = ({
   onClearSelection,
   onBind,
   onMigrate,
+  onEditHarga,
 }) => {
   const isAllSelected = allSelected && selectedCount > 0;
 
@@ -67,6 +69,15 @@ const SelectionBar: React.FC<SelectionBarProps> = ({
         >
           <Ionicons name="link-outline" size={18} color="#ffffff" />
           <Text style={styles.actionButtonText}>Bind</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionButton, styles.hargaButton, selectedCount === 0 && styles.actionButtonDisabled]}
+          onPress={onEditHarga}
+          disabled={selectedCount === 0}
+        >
+          <Ionicons name="trending-up-outline" size={18} color="#ffffff" />
+          <Text style={styles.actionButtonText}>Harga</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -124,7 +135,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 10,
     borderRadius: 8,
-    minWidth: 72,
+    minWidth: 60,
     justifyContent: 'center',
   },
   actionButtonDisabled: {
@@ -135,6 +146,9 @@ const styles = StyleSheet.create({
   },
   migrateButton: {
     backgroundColor: '#10b981',
+  },
+  hargaButton: {
+    backgroundColor: '#f97316',
   },
   actionButtonText: {
     fontSize: 13,

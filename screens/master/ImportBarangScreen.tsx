@@ -21,6 +21,7 @@ import FilterBar, { BindedFilter, ImportSort } from './components/FilterBar';
 import SelectionBar from './components/SelectionBar';
 import BindMassalModal from './components/BindMassalModal';
 import MigrateModal from './components/MigrateModal';
+import EditHargaModal from './components/EditHargaModal';
 
 // Types
 interface Marketplace {
@@ -92,6 +93,11 @@ const ImportBarangScreen: React.FC = () => {
   // Modals
   const [showBindModal, setShowBindModal] = useState(false);
   const [showMigrateModal, setShowMigrateModal] = useState(false);
+  const [showEditHargaModal, setShowEditHargaModal] = useState(false);
+  // Riwayat kenaikan harga (Edit Harga Massal) untuk baris yang tampil; refreshKey memuat ulang kartu (varian) setelah edit
+  const [hargaLog, setHargaLog] = useState<Record<number, any>>({});
+  const [hargaRefreshKey, setHargaRefreshKey] = useState(0);
+  const hargaLogGuard = useRequestGuard();
 
   // Import progress
   const [marketplaceStatus, setMarketplaceStatus] = useState<Map<number, MarketplaceStatus>>(new Map());
@@ -405,6 +411,47 @@ const ImportBarangScreen: React.FC = () => {
     fetchProducts();
   }, [fetchProducts]);
 
+  const handleOpenEditHargaModal = useCallback(() => {
+    if (selectedIds.length === 0) {
+      showMessage({
+        message: 'Peringatan',
+        description: 'Pilih minimal 1 produk untuk diedit harganya',
+        type: 'warning',
+      });
+      return;
+    }
+    setShowEditHargaModal(true);
+  }, [selectedIds]);
+
+  const handleEditHargaClose = useCallback((adaPerubahan: boolean) => {
+    setShowEditHargaModal(false);
+    if (adaPerubahan) {
+      setSelectedIds([]);
+      setAllSelected(false);
+      setHargaRefreshKey(k => k + 1);
+      fetchProducts(false);
+    }
+  }, [fetchProducts]);
+
+  // Muat penanda riwayat kenaikan harga untuk baris yang tampil. Anti respons usang (AGENTS #35).
+  useEffect(() => {
+    const shop = listShop[currentMarketplaceIndex];
+    const ids = products.map(p => Number(p.id)).filter(n => Number.isFinite(n)).slice(0, 500);
+    const requestId = hargaLogGuard.begin();
+    if (!shop || shop.platform === 'DEALPOS' || ids.length === 0) {
+      setHargaLog({});
+      return;
+    }
+    ApiService.get(`/import/harga-massal/riwayat?id_ecommerce=${shop.id}&ids=${ids.join(',')}`)
+      .then((resp: any) => {
+        if (!hargaLogGuard.isCurrent(requestId)) return;
+        const peta: Record<number, any> = {};
+        (resp?.data || []).forEach((x: any) => { peta[x.import_id] = x; });
+        setHargaLog(peta);
+      })
+      .catch(() => { /* penanda saja */ });
+  }, [products, currentMarketplaceIndex, listShop, hargaLogGuard]);
+
   const handleMigrateSuccess = useCallback(() => {
     setShowMigrateModal(false);
     setSelectedIds([]);
@@ -484,6 +531,7 @@ const ImportBarangScreen: React.FC = () => {
           onClearSelection={handleClearSelection}
           onBind={handleOpenBindModal}
           onMigrate={handleOpenMigrateModal}
+          onEditHarga={handleOpenEditHargaModal}
         />
       )}
 
@@ -496,6 +544,9 @@ const ImportBarangScreen: React.FC = () => {
         selectedIds={selectedIds}
         onToggleSelection={handleToggleSelection}
         onRefresh={handleRefresh}
+        idEcommerce={currentMarketplace?.id}
+        hargaLog={hargaLog}
+        refreshKey={hargaRefreshKey}
       />
 
       {/* Pagination */}
@@ -530,6 +581,14 @@ const ImportBarangScreen: React.FC = () => {
         idEcommerce={currentMarketplace?.id || 0}
         onClose={() => setShowBindModal(false)}
         onSuccess={handleBindSuccess}
+      />
+
+      {/* Edit Harga Massal Modal */}
+      <EditHargaModal
+        visible={showEditHargaModal}
+        selectedIds={selectedIds}
+        idEcommerce={currentMarketplace?.id || 0}
+        onClose={handleEditHargaClose}
       />
 
       {/* Migrate Modal */}
