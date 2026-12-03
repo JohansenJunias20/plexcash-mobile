@@ -39,13 +39,13 @@ const formatTanggalDibuat = (v?: string | null): string | null => {
 };
 
 // Riwayat kenaikan harga terakhir (Edit Harga Massal); waktu = ISO UTC dari server
-export interface HargaLog { harga_lama: number; harga_baru: number; persen: number; waktu: string; user: string | null; status: string }
+export interface HargaLog { harga_lama: number; harga_baru: number; label: string; waktu: string; user: string | null; status: string }
 
 const tandaHarga = (log?: HargaLog): string | null => {
   if (!log) return null;
   const d = new Date(log.waktu);
   const tgl = isNaN(d.getTime()) ? '' : d.toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `↑ naik ${log.persen}% · ${tgl}`;
+  return `↑ ${log.label} · ${tgl}`;
 };
 
 interface ProductCardProps {
