@@ -14,6 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import moment from 'moment';
 import ApiService from '../../services/api';
+import PinGuard from '../../components/PinGuard';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 
 // Laba Marketplace (sama dengan web /laba_marketplace):
@@ -133,6 +134,15 @@ const IKLAN_LABEL: Record<string, string> = {
 const PAGE = 50;
 
 export default function LabaMarketplaceScreen() {
+  const navigation = useNavigation();
+  return (
+    <PinGuard title="Laba Marketplace" onCancel={() => navigation.goBack()}>
+      <LabaMarketplaceContent />
+    </PinGuard>
+  );
+}
+
+function LabaMarketplaceContent() {
   const navigation = useNavigation();
   const { width, height } = useWindowDimensions();
   // iPad / tablet landscape: tampil seperti web.
