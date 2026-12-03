@@ -48,12 +48,25 @@ const tandaHarga = (log?: HargaLog): string | null => {
   return `↑ ${log.label} · ${tgl}`;
 };
 
+// Ringkasan varian yang pernah dinaikkan (untuk kartu induk varian)
+export interface HargaParent { total: number; dinaikkan: number; labels: { label: string; jumlah: number }[]; waktu: string; user: string | null }
+
+const tandaHargaInduk = (p?: HargaParent): string | null => {
+  if (!p) return null;
+  const d = new Date(p.waktu);
+  const tgl = isNaN(d.getTime()) ? '' : d.toLocaleString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const label = p.labels.length === 1 ? p.labels[0].label : 'beragam';
+  const awal = p.dinaikkan >= p.total ? `semua ${p.total} varian` : `${p.dinaikkan} dari ${p.total} varian`;
+  return `↑ ${awal}: ${label} · ${tgl}`;
+};
+
 interface ProductCardProps {
   item: IDefaultBarang;
   isSelected: boolean;
   onToggleSelection: (id: number | string) => void;
   idEcommerce?: number;
   hargaLog?: Record<number, HargaLog>;
+  hargaParent?: Record<string, HargaParent>;
   refreshKey?: number;
 }
 
@@ -63,6 +76,7 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
   onToggleSelection,
   idEcommerce,
   hargaLog,
+  hargaParent,
   refreshKey,
 }) => {
   const [variantExpanded, setVariantExpanded] = useState(false);
@@ -229,6 +243,7 @@ const ProductCard: React.FC<ProductCardProps> = React.memo(({
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(item.harga_jual || 0)}</Text>
             {tandaHarga(hargaLog?.[Number(item.id)]) && <Text style={styles.hargaTanda}>{tandaHarga(hargaLog?.[Number(item.id)])}</Text>}
+            {isVarParent && tandaHargaInduk(hargaParent?.[String(item.id)]) && <Text style={styles.hargaTanda}>{tandaHargaInduk(hargaParent?.[String(item.id)])}</Text>}
             {item.binded ? getStatusIcon('bound') : getStatusIcon('unbound')}
           </View>
 

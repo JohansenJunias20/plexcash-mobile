@@ -96,6 +96,8 @@ const ImportBarangScreen: React.FC = () => {
   const [showEditHargaModal, setShowEditHargaModal] = useState(false);
   // Riwayat kenaikan harga (Edit Harga Massal) untuk baris yang tampil; refreshKey memuat ulang kartu (varian) setelah edit
   const [hargaLog, setHargaLog] = useState<Record<number, any>>({});
+  // Ringkasan per induk varian (kunci 'v-N') agar terlihat di kartu induk tanpa membuka varian
+  const [hargaParent, setHargaParent] = useState<Record<string, any>>({});
   const [hargaRefreshKey, setHargaRefreshKey] = useState(0);
   const hargaLogGuard = useRequestGuard();
 
@@ -437,17 +439,25 @@ const ImportBarangScreen: React.FC = () => {
   useEffect(() => {
     const shop = listShop[currentMarketplaceIndex];
     const ids = products.map(p => Number(p.id)).filter(n => Number.isFinite(n)).slice(0, 500);
+    const induk = products
+      .map(p => (String(p.id).startsWith('v-') ? parseInt(String(p.id).slice(2), 10) : NaN))
+      .filter(n => Number.isFinite(n))
+      .slice(0, 500);
     const requestId = hargaLogGuard.begin();
-    if (!shop || shop.platform === 'DEALPOS' || ids.length === 0) {
+    if (!shop || shop.platform === 'DEALPOS' || (ids.length === 0 && induk.length === 0)) {
       setHargaLog({});
+      setHargaParent({});
       return;
     }
-    ApiService.get(`/import/harga-massal/riwayat?id_ecommerce=${shop.id}&ids=${ids.join(',')}`)
+    ApiService.get(`/import/harga-massal/riwayat?id_ecommerce=${shop.id}&ids=${ids.join(',')}&parents=${induk.join(',')}`)
       .then((resp: any) => {
         if (!hargaLogGuard.isCurrent(requestId)) return;
         const peta: Record<number, any> = {};
         (resp?.data || []).forEach((x: any) => { peta[x.import_id] = x; });
         setHargaLog(peta);
+        const petaInduk: Record<string, any> = {};
+        (resp?.parents || []).forEach((x: any) => { petaInduk[`v-${x.parent_id}`] = x; });
+        setHargaParent(petaInduk);
       })
       .catch(() => { /* penanda saja */ });
   }, [products, currentMarketplaceIndex, listShop, hargaLogGuard]);
@@ -546,6 +556,7 @@ const ImportBarangScreen: React.FC = () => {
         onRefresh={handleRefresh}
         idEcommerce={currentMarketplace?.id}
         hargaLog={hargaLog}
+        hargaParent={hargaParent}
         refreshKey={hargaRefreshKey}
       />
 

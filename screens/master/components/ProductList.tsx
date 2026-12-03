@@ -32,6 +32,7 @@ interface ProductListProps {
   onRefresh: () => void;
   idEcommerce?: number;
   hargaLog?: Record<number, any>;
+  hargaParent?: Record<string, any>;
   refreshKey?: number;
 }
 
@@ -44,6 +45,7 @@ const ProductList: React.FC<ProductListProps> = ({
   onRefresh,
   idEcommerce,
   hargaLog,
+  hargaParent,
   refreshKey,
 }) => {
   const renderItem = ({ item }: { item: IDefaultBarang }) => (
@@ -53,6 +55,7 @@ const ProductList: React.FC<ProductListProps> = ({
       onToggleSelection={onToggleSelection}
       idEcommerce={idEcommerce}
       hargaLog={hargaLog}
+      hargaParent={hargaParent}
       refreshKey={refreshKey}
     />
   );
