@@ -7,6 +7,7 @@ import { AccessProvider } from './context/AccessContext';
 import { OrderAlarmProvider } from './context/OrderAlarmContext';
 import OrderAlarmModal from './components/OrderAlarmModal';
 import PoAturLinkHandler from './components/pesanBarang/PoAturSupplierModal';
+import IntegrationLinkHandler from './components/ecommerce/IntegrationLinkHandler';
 import { DeveloperModeProvider, useDeveloperMode } from './context/DeveloperModeContext';
 import { NavigationContainer } from '@react-navigation/native';
 import RootNavigator from './navigation/RootNavigator';
@@ -171,6 +172,8 @@ const AppContent = (): React.JSX.Element => {
 
       {/* Tautan "Atur qty & Export PDF" per supplier dari email Reminder PO (plexcash://po-reminder) */}
       <PoAturLinkHandler />
+      {/* Kembali dari otorisasi marketplace di browser (plexcash://integration) */}
+      <IntegrationLinkHandler />
       <PendingDeletionGate />
     </View>
   );

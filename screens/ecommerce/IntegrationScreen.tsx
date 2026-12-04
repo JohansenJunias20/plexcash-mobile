@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
+import type { IntegrationReturn } from '../../components/ecommerce/IntegrationLinkHandler';
 
 import ModalMarketplace from './components/ModalMarketplace';
 import ModalTokopediaApiKey from './components/ModalTokopediaApiKey';
@@ -38,6 +39,7 @@ interface Shop {
 
 export default function IntegrationScreen() {
   const navigation = useNavigation();
+  const route = useRoute();
 
   const [shops, setShops] = useState<Shop[]>([]);
   const [loading, setLoading] = useState(false);
@@ -63,7 +65,7 @@ export default function IntegrationScreen() {
   const [editShopTarget, setEditShopTarget] = useState<Shop | null>(null);
   const [editNameValue, setEditNameValue] = useState('');
 
-  const fetchShops = async () => {
+  const fetchShops = async (): Promise<Shop[] | null> => {
     try {
       setLoading(true);
       const res = await ApiService.get('/get/ecommerce');
@@ -74,6 +76,7 @@ export default function IntegrationScreen() {
           setUnintegratedShops(unintegrated);
           setModalChatOpen(true);
         }
+        return res.data as Shop[];
       }
     } catch (e) {
       console.error(e);
@@ -81,6 +84,7 @@ export default function IntegrationScreen() {
     } finally {
       setLoading(false);
     }
+    return null;
   };
 
   const onRefresh = async () => {
@@ -93,16 +97,44 @@ export default function IntegrationScreen() {
     fetchShops();
   }, []);
 
-  const handleAddPlatform = async (platform: string) => {
-    if (platform === 'SHOPEE') {
-      const res = await ApiService.get('/get/shopee/auth_url');
-      if (res.status && res.data) {
-        Linking.openURL(res.data);
+  // Kembali dari otorisasi marketplace di browser (plexcash://integration?... lewat IntegrationLinkHandler di App).
+  const returned = (route.params as { returned?: IntegrationReturn } | undefined)?.returned;
+  useEffect(() => {
+    if (!returned) return;
+    (navigation as any).setParams({ returned: undefined });
+    (async () => {
+      const list = await fetchShops();
+      if (returned.status !== 'ok') {
+        Alert.alert('Integrasi gagal', returned.message || 'Terjadi kesalahan saat menghubungkan toko.');
+      } else if (returned.pendingName) {
+        const shop = list?.find((s) => String(s.shop_id) === returned.pendingName);
+        if (shop) handleEditName(shop); // toko baru: minta nama (sama seperti web)
+        else Alert.alert('Berhasil', 'Toko berhasil terhubung. Silakan beri nama toko.');
+      } else {
+        Alert.alert('Berhasil', 'Toko berhasil disambungkan ulang.');
       }
-    } else if (platform === 'TIKTOK') {
-      Linking.openURL('https://services.tiktokshop.com/open/authorize?service_id=7345804330824320774');
-    } else if (platform === 'LAZADA') {
-      Linking.openURL('https://auth.lazada.com/oauth/authorize?response_type=code&client_id=129019');
+    })();
+  }, [returned?.ts]);
+
+  // Tautan bertiket (?mobile=1): backend mengenali user dari tiket (browser HP tak punya sesi web) dan
+  // menutup alur dengan membuka aplikasi lagi. Backend lama mengabaikan ?mobile=1 (Shopee tetap jalan);
+  // untuk TikTok/Lazada jatuh ke URL otorisasi lama.
+  const MARKETPLACE_FALLBACK_URL: Record<string, string> = {
+    TIKTOK: 'https://services.tiktokshop.com/open/authorize?service_id=7345804330824320774',
+    LAZADA: 'https://auth.lazada.com/oauth/authorize?response_type=code&client_id=129019',
+  };
+  const handleAddPlatform = async (platform: string) => {
+    if (platform === 'SHOPEE' || platform === 'TIKTOK' || platform === 'LAZADA') {
+      let url: string | undefined;
+      try {
+        const res = await ApiService.get(`/get/${platform.toLowerCase()}/auth_url?mobile=1`);
+        if (res.status && res.data) url = res.data;
+      } catch (e) {
+        console.error(e);
+      }
+      url = url || MARKETPLACE_FALLBACK_URL[platform];
+      if (url) Linking.openURL(url);
+      else Alert.alert('Error', 'Gagal membuka halaman otorisasi. Coba lagi.');
     } else {
       // Tokopedia or Blibli
       setSelectedPlatform(platform);
