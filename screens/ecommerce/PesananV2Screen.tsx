@@ -7,8 +7,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
 import { buildResiSortRanks, normalizeResiSortMethod, sortLabelsByRank } from '../../utils/resiSort';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
-import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
-import { useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
+import CatatanReturModal from '../../components/CatatanReturModal';
+import { perluCatatanRetur, useMintaCatatanRetur } from '../../services/ecommerce/returCatatan';
 import moment from 'moment';
 import PesananV2FilterModal from '../../components/PesananV2FilterModal';
 import PesananV2OrderCard from '../../components/PesananV2OrderCard';
@@ -1076,19 +1076,20 @@ export default function PesananV2Screen() {
           // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
           if (!(await konfirmasiResepRetur(selectedArr, 'membuat retur'))) return;
 
-          // Pesanan SELESAI: server menolak retur tanpa catatan alasan >= 20 karakter. Catatan diminta SEKALI di sini
-          // (sebelum ProgressModal terbuka; dua Modal tidak bisa tampil bersamaan di iOS) dan berlaku untuk semuanya.
-          const selesai = target.filter(o => String(o.status || '').toUpperCase() === 'SELESAI');
-          let catatanSelesai: string | undefined;
-          if (selesai.length > 0) {
+          // Status tidak wajar (mis. Selesai, Pesanan Baru, Siap Dikirim): server menolak retur tanpa catatan alasan >= 20
+          // karakter. Catatan diminta SEKALI di sini (sebelum ProgressModal terbuka; dua Modal tidak bisa tampil bersamaan
+          // di iOS) dan berlaku untuk semua pesanan tersebut.
+          const perluCatatan = target.filter(o => perluCatatanRetur(o.status));
+          let catatanRetur: string | undefined;
+          if (perluCatatan.length > 0) {
               const c = await mintaCatatanRetur.minta(
-                  selesai[0].id_online,
-                  `${selesai.length} pesanan berstatus SELESAI. Retur akan menambah stok di gudang retur padahal pesanan sudah selesai. Catatan ini berlaku untuk semua pesanan SELESAI yang dipilih.`
+                  perluCatatan[0].id_online,
+                  `${perluCatatan.length} pesanan berstatus tidak wajar untuk diretur (mis. Selesai atau belum dikirim). Retur akan menambah stok di gudang retur. Catatan ini berlaku untuk semua pesanan tersebut.`
               );
               if (!c) return;
-              catatanSelesai = c;
+              catatanRetur = c;
           }
-          executeBulkBuatRetur(selectedArr, catatanSelesai);
+          executeBulkBuatRetur(selectedArr, catatanRetur);
       };
 
       if (aktif.length === 0) {
@@ -1134,7 +1135,7 @@ export default function PesananV2Screen() {
       );
   };
 
-  const executeBulkBuatRetur = async (selectedArr: string[], catatanSelesai?: string) => {
+  const executeBulkBuatRetur = async (selectedArr: string[], catatanRetur?: string) => {
       setBuatProgress({ open: true, processed: 0, total: selectedArr.length, status: 'Mempersiapkan...', title: 'Membuat Retur...' });
 
       const idSet = new Set(selectedArr);
@@ -1178,7 +1179,7 @@ export default function PesananV2Screen() {
                           orderType: d.orderType,
                           isBookingOrder: !!d.booking_sn,
                           update_stok: true,
-                          catatan: catatanSelesai && String(o.status || '').toUpperCase() === 'SELESAI' ? catatanSelesai : undefined,
+                          catatan: catatanRetur && perluCatatanRetur(o.status) ? catatanRetur : undefined,
                       };
                   } catch (e: any) {
                       return { _error: true, message: e?.message || `Error mengambil detail pesanan ${o.id_online}` };
@@ -1728,7 +1729,7 @@ export default function PesananV2Screen() {
       />
 
       {/* Catatan alasan retur untuk pesanan SELESAI (min. 20 karakter) */}
-      <CatatanReturSelesaiModal
+      <CatatanReturModal
           visible={!!mintaCatatanRetur.state}
           pesan={mintaCatatanRetur.state?.pesan}
           onCancel={mintaCatatanRetur.batal}

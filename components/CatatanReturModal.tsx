@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Modal, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import { MIN_CATATAN_RETUR_SELESAI } from '../services/ecommerce/returSelesaiCatatan';
+import { MIN_CATATAN_RETUR } from '../services/ecommerce/returCatatan';
 
 interface Props {
   visible: boolean;
@@ -10,24 +10,24 @@ interface Props {
   onSubmit: (catatan: string) => void;
 }
 
-/** Dialog catatan alasan retur untuk pesanan berstatus SELESAI (minimal 20 karakter). Paritas dengan prompt di website. */
-export default function CatatanReturSelesaiModal({ visible, pesan, onCancel, onSubmit }: Props) {
+/** Dialog catatan alasan retur untuk pesanan yang statusnya tidak wajar diretur (minimal 20 karakter). Paritas dengan prompt di website. */
+export default function CatatanReturModal({ visible, pesan, onCancel, onSubmit }: Props) {
   const [teks, setTeks] = useState('');
   useEffect(() => {
     if (visible) setTeks('');
   }, [visible]);
 
   const panjang = teks.trim().length;
-  const cukup = panjang >= MIN_CATATAN_RETUR_SELESAI;
+  const cukup = panjang >= MIN_CATATAN_RETUR;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.container}>
-          <Text style={styles.title}>Pesanan sudah SELESAI</Text>
+          <Text style={styles.title}>Status pesanan tidak wajar diretur</Text>
           <Text style={styles.subtitle}>
-            {pesan || 'Retur pesanan yang sudah selesai akan menambah stok di gudang retur.'}
-            {'\n\n'}Jika barang fisik memang dikembalikan, tulis alasan retur (minimal {MIN_CATATAN_RETUR_SELESAI} karakter).
+            {pesan || 'Retur akan menambah stok di gudang retur, padahal pesanan ini bukan pesanan gagal kirim, dibatalkan, atau sedang dikembalikan.'}
+            {'\n\n'}Jika barang fisik memang dikembalikan, tulis alasan retur (minimal {MIN_CATATAN_RETUR} karakter).
           </Text>
           <TextInput
             style={styles.input}
@@ -40,7 +40,7 @@ export default function CatatanReturSelesaiModal({ visible, pesan, onCancel, onS
             textAlignVertical="top"
           />
           <Text style={[styles.counter, cukup && styles.counterOk]}>
-            {panjang}/{MIN_CATATAN_RETUR_SELESAI} karakter
+            {panjang}/{MIN_CATATAN_RETUR} karakter
           </Text>
           <View style={styles.actions}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onCancel}>

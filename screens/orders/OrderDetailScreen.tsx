@@ -22,8 +22,8 @@ import KartuStokModal from '../../components/KartuStokModal';
 import ItemTerikatInfo, { ItemTerikatData } from '../../components/ItemTerikatInfo';
 import { openNewOnline } from '../../components/TopJualItemMenu';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
-import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
-import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
+import CatatanReturModal from '../../components/CatatanReturModal';
+import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returCatatan';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
@@ -2345,7 +2345,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           )}
         </Pressable>
       </Modal>
-      <CatatanReturSelesaiModal
+      <CatatanReturModal
         visible={!!mintaCatatanRetur.state}
         pesan={mintaCatatanRetur.state?.pesan}
         onCancel={mintaCatatanRetur.batal}

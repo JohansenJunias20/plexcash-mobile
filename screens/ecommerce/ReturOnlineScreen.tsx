@@ -21,8 +21,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
-import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
-import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
+import CatatanReturModal from '../../components/CatatanReturModal';
+import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returCatatan';
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
@@ -2899,7 +2899,7 @@ export default function ReturOnlineScreen() {
       </Modal>
 
       {/* Catatan alasan retur untuk pesanan SELESAI (min. 20 karakter) */}
-      <CatatanReturSelesaiModal
+      <CatatanReturModal
         visible={!!mintaCatatanRetur.state}
         pesan={mintaCatatanRetur.state?.pesan}
         onCancel={mintaCatatanRetur.batal}

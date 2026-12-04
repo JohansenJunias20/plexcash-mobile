@@ -1,12 +1,21 @@
-// Gerbang retur pesanan SELESAI (paritas dengan website: kirimPembatalanRetur.ts).
-// Backend POST /ecommerce/pembatalan menolak retur pesanan berstatus SELESAI kecuali ada `catatan` >= 20 karakter
-// (kode penolakan ORDER_SELESAI_BUTUH_CATATAN). Helper ini menangkap penolakan itu, meminta catatan lewat `minta`,
+// Gerbang retur berdasarkan status order (paritas dengan website: kirimPembatalanRetur.ts).
+// Backend POST /ecommerce/pembatalan menolak retur pesanan yang statusnya tidak wajar (SELESAI, PESANAN BARU, DIPROSES,
+// BELUM DIBAYAR, dst) kecuali ada `catatan` >= 20 karakter (kode penolakan RETUR_BUTUH_CATATAN). Helper ini menangkap penolakan itu, meminta catatan lewat `minta`,
 // lalu mengirim ulang HANYA pesanan yang ditolak. Backend tetap pengaman utama (aplikasi lama tanpa gerbang hanya
 // melihat pesan penolakan).
 import { useCallback, useRef, useState } from 'react';
 
-export const MIN_CATATAN_RETUR_SELESAI = 20;
-export const KODE_BUTUH_CATATAN = 'ORDER_SELESAI_BUTUH_CATATAN';
+export const MIN_CATATAN_RETUR = 20;
+export const KODE_BUTUH_CATATAN = 'RETUR_BUTUH_CATATAN';
+
+/** Cermin Penjualan.STATUS_RETUR_WAJAR di backend (API/Penjualan.ts); ubah keduanya bersamaan. */
+const STATUS_RETUR_WAJAR = ['PERJALANAN', 'SAMPAI TUJUAN', 'PENGIRIMAN GAGAL', 'DIBATALKAN', 'PEMBATALAN', 'DIRETUR', 'LAIN-LAIN'];
+
+/** true = retur untuk status ini wajib catatan >= 20 karakter. Status kosong tidak digerbang (sama dengan backend). */
+export function perluCatatanRetur(status?: string | null): boolean {
+  const s = String(status ?? '').trim().toUpperCase();
+  return s !== '' && !STATUS_RETUR_WAJAR.includes(s);
+}
 
 export interface HasilPembatalan {
   status: boolean;
@@ -41,7 +50,7 @@ export async function kirimPembatalanDenganCatatan(
     const asal = payload.find((p) => p.id === r.id);
     const catatan = asal ? await minta(String(r.id), r.reason) : null;
     if (asal && catatan) ulang.push({ ...asal, catatan });
-    else dibatalkan.push({ id: r.id, reason: `Retur ${r.id} dibatalkan: pesanan berstatus SELESAI dan catatan alasan tidak diisi.` });
+    else dibatalkan.push({ id: r.id, reason: `Retur ${r.id} dibatalkan: status pesanan tidak wajar untuk diretur dan catatan alasan tidak diisi.` });
   }
   const kedua = ulang.length > 0 ? normal(await post(ulang)) : { status: true, data: [], reason: [] as any[] };
   const reason = [...pertama.reason.filter((r) => !(r && r.code === KODE_BUTUH_CATATAN)), ...kedua.reason, ...dibatalkan];
@@ -49,7 +58,7 @@ export async function kirimPembatalanDenganCatatan(
 }
 
 /**
- * Hook: `minta` memunculkan dialog catatan lewat state layar. Pasang `state` ke <CatatanReturSelesaiModal>:
+ * Hook: `minta` memunculkan dialog catatan lewat state layar. Pasang `state` ke <CatatanReturModal>:
  *   visible={!!state} pesan={state?.pesan} onCancel={batal} onSubmit={kirim}
  * Catatan: dua <Modal> tidak bisa tampil bersamaan di iOS, jangan panggil `minta` saat ProgressModal terbuka
  * (alur massal meminta catatan SEBELUM progres dibuka).
