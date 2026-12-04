@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Platform, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, Platform, TextInput, Linking } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,7 +16,9 @@ import { auth } from '../config/firebase';
 import { useDeveloperMode } from '../context/DeveloperModeContext';
 import { useAuth } from '../context/AuthContext';
 
-const getEmailLoginErrorMessage = (code?: string): string => {
+const SUPPORT_WHATSAPP_NUMBER = '6285190991706';
+
+const getEmailLoginErrorMessage =(code?: string): string => {
   switch (code) {
     case 'auth/invalid-email':
       return 'Format email tidak valid.';
@@ -83,6 +85,26 @@ const LoginScreen = (): React.JSX.Element => {
     );
   };
   const handlePINLogin = () => setShowPINLogin(true);
+
+  // Bantuan login lewat WhatsApp CS. Pesan terisi otomatis (email yang diketik + pesan error di layar)
+  // supaya CS langsung tahu masalahnya tanpa bertanya ulang.
+  const handleContactSupport = async () => {
+    const lines = ['Halo CS Plex Seller, saya tidak bisa login di aplikasi mobile.'];
+    const typedEmail = email.trim();
+    if (typedEmail) lines.push(`Email: ${typedEmail}`);
+    if (inlineError) lines.push(`Pesan di layar: ${inlineError}`);
+    lines.push(`Perangkat: ${Platform.OS === 'ios' ? 'iPhone/iPad' : 'Android'}`);
+    const url = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
+    try {
+      await Linking.openURL(url);
+    } catch (error) {
+      Alert.alert(
+        'Hubungi CS',
+        `WhatsApp tidak dapat dibuka. Silakan hubungi CS Plex Seller di nomor +${SUPPORT_WHATSAPP_NUMBER}.`,
+        [{ text: 'OK' }]
+      );
+    }
+  };
 
   const handleAppleLogin = async () => {
     setIsLoading(true);
@@ -423,6 +445,20 @@ const LoginScreen = (): React.JSX.Element => {
                   <TouchableOpacity style={styles.emailLoginButton} onPress={handleEmailLogin} activeOpacity={0.8}>
                     <Text style={styles.emailLoginButtonText}>Masuk</Text>
                   </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.supportButton}
+                    onPress={handleContactSupport}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Hubungi CS lewat WhatsApp"
+                  >
+                    <Ionicons name="logo-whatsapp" size={22} color="#128C7E" style={styles.supportIcon} />
+                    <View style={styles.supportTextContainer}>
+                      <Text style={styles.supportTitle}>Tidak bisa login? Hubungi CS</Text>
+                      <Text style={styles.supportSubtext}>Chat WhatsApp, kami bantu</Text>
+                    </View>
+                  </TouchableOpacity>
                 </>
               )}
 
@@ -717,6 +753,34 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 18,
     fontWeight: '700',
+  },
+  supportButton: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  supportIcon: {
+    marginRight: 12,
+  },
+  supportTextContainer: {
+    flex: 1,
+  },
+  supportTitle: {
+    color: '#065F46',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  supportSubtext: {
+    color: '#047857',
+    fontSize: 12,
+    marginTop: 2,
   },
   buttonContent: {
     flexDirection: 'row',
