@@ -13,6 +13,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
+  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import moment from 'moment';
@@ -138,6 +139,9 @@ export default function BarangTidakLakuTab() {
   const [preOrderModalItem, setPreOrderModalItem] = useState<{ id: number; nama: string } | null>(null);
   const { canOpenPreOrder, openPreOrder } = usePreOrderNavigation();
   const loadingMoreRef = useRef(false);
+  // Gambar produk per id master (undefined = belum dimuat, null = tidak ada). Berkunci id, jadi respons terlambat tak bisa salah tampil.
+  const [images, setImages] = useState<Record<number, string | null>>({});
+  const imageRequested = useRef<Set<number>>(new Set());
 
   const queryString = (p: number, f: Filters, key: SortKey, desc: boolean, min: string, withSummary: boolean) => {
     const params: Record<string, string> = {
@@ -209,6 +213,25 @@ export default function BarangTidakLakuTab() {
   useEffect(() => {
     loadFirstPage(EMPTY_FILTERS, 'hari_tidak_terjual', true, '1', true);
   }, [loadFirstPage]);
+
+  useEffect(() => {
+    const ids = data.map((r: any) => Number(r.id)).filter(id => id && !imageRequested.current.has(id));
+    if (ids.length === 0) return;
+    ids.forEach(id => imageRequested.current.add(id));
+    (async () => {
+      for (let i = 0; i < ids.length; i += 20) {
+        const chunk = ids.slice(i, i + 20);
+        let found: Record<number, string | null> = {};
+        try {
+          const res = await ApiService.get(`/get/ecommerce/images/batch?productIds=${encodeURIComponent(JSON.stringify(chunk))}`);
+          chunk.forEach(id => { found[id] = (res && res.status && res.data && res.data[id]) || null; });
+        } catch {
+          chunk.forEach(id => { found[id] = null; });
+        }
+        setImages(prev => ({ ...prev, ...found }));
+      }
+    })();
+  }, [data]);
 
   const activeFilterTexts = useMemo(() => describeFilters(filters), [filters]);
   const sortLabel = SORT_OPTIONS.find(o => o.key === sortKey)?.label || '';
@@ -292,6 +315,13 @@ export default function BarangTidakLakuTab() {
     return (
       <View style={styles.card}>
         <View style={styles.cardHeader}>
+          {images[item.id] ? (
+            <Image source={{ uri: images[item.id] as string }} style={styles.thumb} resizeMode="contain" />
+          ) : (
+            <View style={[styles.thumb, styles.thumbEmpty]}>
+              {images[item.id] === undefined ? <ActivityIndicator size="small" color="#9CA3AF" /> : <Ionicons name="image-outline" size={20} color="#D1D5DB" />}
+            </View>
+          )}
           <View style={{ flex: 1 }}>
             <Text style={styles.itemName}>{item.nama}</Text>
             <Text style={styles.itemSku}>SKU: {item.sku}</Text>
@@ -616,6 +646,8 @@ export default function BarangTidakLakuTab() {
 }
 
 const styles = StyleSheet.create({
+  thumb: { width: 52, height: 52, borderRadius: 6, marginRight: 10, backgroundColor: '#F3F4F6' },
+  thumbEmpty: { alignItems: 'center', justifyContent: 'center' },
   container: {
     flex: 1,
     backgroundColor: '#f3f4f6',
