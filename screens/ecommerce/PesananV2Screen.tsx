@@ -7,6 +7,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
 import { buildResiSortRanks, normalizeResiSortMethod, sortLabelsByRank } from '../../utils/resiSort';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
+import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
+import { useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
 import moment from 'moment';
 import PesananV2FilterModal from '../../components/PesananV2FilterModal';
 import PesananV2OrderCard from '../../components/PesananV2OrderCard';
@@ -96,6 +98,7 @@ function deduplicateOrders(list: any[]) {
 
 export default function PesananV2Screen() {
   const navigation = useNavigation<Nav>();
+  const mintaCatatanRetur = useMintaCatatanRetur();
   const insets = useSafeAreaInsets();
   const orientation = useOrientation();
   const isTabletLandscape = orientation.isTablet && orientation.isLandscape;
@@ -1071,7 +1074,21 @@ export default function PesananV2Screen() {
       });
       const lanjut = async () => {
           // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
-          if (await konfirmasiResepRetur(selectedArr, 'membuat retur')) executeBulkBuatRetur(selectedArr);
+          if (!(await konfirmasiResepRetur(selectedArr, 'membuat retur'))) return;
+
+          // Pesanan SELESAI: server menolak retur tanpa catatan alasan >= 20 karakter. Catatan diminta SEKALI di sini
+          // (sebelum ProgressModal terbuka; dua Modal tidak bisa tampil bersamaan di iOS) dan berlaku untuk semuanya.
+          const selesai = target.filter(o => String(o.status || '').toUpperCase() === 'SELESAI');
+          let catatanSelesai: string | undefined;
+          if (selesai.length > 0) {
+              const c = await mintaCatatanRetur.minta(
+                  selesai[0].id_online,
+                  `${selesai.length} pesanan berstatus SELESAI. Retur akan menambah stok di gudang retur padahal pesanan sudah selesai. Catatan ini berlaku untuk semua pesanan SELESAI yang dipilih.`
+              );
+              if (!c) return;
+              catatanSelesai = c;
+          }
+          executeBulkBuatRetur(selectedArr, catatanSelesai);
       };
 
       if (aktif.length === 0) {
@@ -1117,7 +1134,7 @@ export default function PesananV2Screen() {
       );
   };
 
-  const executeBulkBuatRetur = async (selectedArr: string[]) => {
+  const executeBulkBuatRetur = async (selectedArr: string[], catatanSelesai?: string) => {
       setBuatProgress({ open: true, processed: 0, total: selectedArr.length, status: 'Mempersiapkan...', title: 'Membuat Retur...' });
 
       const idSet = new Set(selectedArr);
@@ -1160,7 +1177,8 @@ export default function PesananV2Screen() {
                           booking_sn: d.booking_sn,
                           orderType: d.orderType,
                           isBookingOrder: !!d.booking_sn,
-                          update_stok: true
+                          update_stok: true,
+                          catatan: catatanSelesai && String(o.status || '').toUpperCase() === 'SELESAI' ? catatanSelesai : undefined,
                       };
                   } catch (e: any) {
                       return { _error: true, message: e?.message || `Error mengambil detail pesanan ${o.id_online}` };
@@ -1190,6 +1208,9 @@ export default function PesananV2Screen() {
                           } else {
                               errorReasons.push(err);
                           }
+                      } else if (Array.isArray(err) && err.length > 0) {
+                          // reason dari server = [{ id, reason }]; tampilkan teksnya (mis. penolakan pesanan SELESAI tanpa catatan)
+                          err.forEach((r: any) => errorReasons.push(typeof r === 'string' ? r : (r?.reason ?? JSON.stringify(r))));
                       } else if (err) {
                           errorReasons.push(JSON.stringify(err));
                       } else if (typeof res === 'string' && (res.includes('<html') || res.includes('<!DOCTYPE'))) {
@@ -1704,6 +1725,14 @@ export default function PesananV2Screen() {
           progress={buatProgress.total > 0 ? (buatProgress.processed / buatProgress.total) : 0}
           processed={buatProgress.processed}
           total={buatProgress.total}
+      />
+
+      {/* Catatan alasan retur untuk pesanan SELESAI (min. 20 karakter) */}
+      <CatatanReturSelesaiModal
+          visible={!!mintaCatatanRetur.state}
+          pesan={mintaCatatanRetur.state?.pesan}
+          onCancel={mintaCatatanRetur.batal}
+          onSubmit={mintaCatatanRetur.kirim}
       />
 
       {/* Accept Progress Modal */}

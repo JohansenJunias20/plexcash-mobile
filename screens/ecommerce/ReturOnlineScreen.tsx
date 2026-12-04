@@ -21,6 +21,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
+import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
+import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
@@ -379,6 +381,7 @@ function FilterSection({ title, children }: { title: string; children: React.Rea
 
 export default function ReturOnlineScreen() {
   const navigation = useNavigation();
+  const mintaCatatanRetur = useMintaCatatanRetur();
   // Parameter opsional dari Dashboard: buka layar ini langsung terfilter ke satu pesanan (route.params.search)
   const route = useRoute<any>();
   const routeSearch: string | undefined = route.params?.search;
@@ -1022,7 +1025,10 @@ export default function ReturOnlineScreen() {
                 barang: [],
               }));
               const endpoint = dbLink ? '/ecommerce/retur_handoko' : '/ecommerce/pembatalan';
-              const res = await ApiService.post(endpoint, filterData);
+              // Pesanan SELESAI: server menolak kecuali ada catatan >= 20 karakter -> minta catatan lalu kirim ulang.
+              const res: any = dbLink
+                ? await ApiService.post(endpoint, filterData)
+                : await kirimPembatalanDenganCatatan((items) => ApiService.post(endpoint, items), filterData, mintaCatatanRetur.minta);
               if (res?.status) {
                 Alert.alert('Sukses', 'Sukses buat retur dibatalkan!');
                 patchRows('lainnya', ids, approvedPatch);
@@ -2891,6 +2897,14 @@ export default function ReturOnlineScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Catatan alasan retur untuk pesanan SELESAI (min. 20 karakter) */}
+      <CatatanReturSelesaiModal
+        visible={!!mintaCatatanRetur.state}
+        pesan={mintaCatatanRetur.state?.pesan}
+        onCancel={mintaCatatanRetur.batal}
+        onSubmit={mintaCatatanRetur.kirim}
+      />
 
       {/* 8. Transaction Details modal sheet */}
       <Modal visible={showDetailModal} transparent animationType="fade" onRequestClose={() => setShowDetailModal(false)}>

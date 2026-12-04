@@ -22,6 +22,8 @@ import KartuStokModal from '../../components/KartuStokModal';
 import ItemTerikatInfo, { ItemTerikatData } from '../../components/ItemTerikatInfo';
 import { openNewOnline } from '../../components/TopJualItemMenu';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
+import CatatanReturSelesaiModal from '../../components/CatatanReturSelesaiModal';
+import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returSelesaiCatatan';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
@@ -172,6 +174,7 @@ type Props = NativeStackScreenProps<AppStackParamList, 'OrderDetail'>;
 
 export default function OrderDetailScreen({ route, navigation }: Props) {
   const insets = useScreenInsets();
+  const mintaCatatanRetur = useMintaCatatanRetur();
   const {
     id,
     id_ecommerce,
@@ -1225,17 +1228,19 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         update_stok: true,
       }];
 
-      const res = await ApiService.authenticatedRequest('/ecommerce/pembatalan', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      // Pesanan SELESAI: server menolak kecuali ada catatan >= 20 karakter -> minta catatan lalu kirim ulang.
+      const res = await kirimPembatalanDenganCatatan(
+        (items) => ApiService.authenticatedRequest('/ecommerce/pembatalan', { method: 'POST', body: JSON.stringify(items) }),
+        payload,
+        mintaCatatanRetur.minta
+      );
 
-      if (res?.status) {
+      if (res.status) {
         Alert.alert('Sukses', 'Retur pesanan berhasil dibuat.');
         setDetail(prev => prev ? { ...prev, has_retur: true } : null);
       } else {
-        const err = res?.reason || res?.message || 'Gagal membuat retur';
-        Alert.alert('Gagal', typeof err === 'string' ? err : JSON.stringify(err));
+        const err = res.reason.map((r: any) => (typeof r === 'string' ? r : r?.reason ?? JSON.stringify(r))).join('\n') || 'Gagal membuat retur';
+        Alert.alert('Gagal', err);
       }
     } catch (e: any) {
       Alert.alert('Error', e?.message || 'Gagal membuat retur');
@@ -2340,6 +2345,12 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           )}
         </Pressable>
       </Modal>
+      <CatatanReturSelesaiModal
+        visible={!!mintaCatatanRetur.state}
+        pesan={mintaCatatanRetur.state?.pesan}
+        onCancel={mintaCatatanRetur.batal}
+        onSubmit={mintaCatatanRetur.kirim}
+      />
     </SafeAreaView>
   );
 }
