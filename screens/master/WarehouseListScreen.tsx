@@ -18,6 +18,7 @@ import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
 import WarehouseFormModal from './warehouse/WarehouseFormModal';
+import WarehouseKartuStokGlobalModal from './warehouse/WarehouseKartuStokGlobalModal';
 import {
   EcommerceShop,
   WarehouseRecord,
@@ -52,6 +53,7 @@ export default function WarehouseListScreen(): React.JSX.Element {
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | WarehouseType>('ALL');
 
+  const [globalWarehouse, setGlobalWarehouse] = useState<WarehouseRecord | null>(null); // Kartu Stok Global
   const [formVisible, setFormVisible] = useState(false);
   const [editingWarehouse, setEditingWarehouse] = useState<WarehouseRecord | null>(null);
   const [submittingForm, setSubmittingForm] = useState(false);
@@ -341,6 +343,14 @@ export default function WarehouseListScreen(): React.JSX.Element {
           </TouchableOpacity>
 
           <View style={styles.actionIcons}>
+            <TouchableOpacity
+              style={styles.iconActionBtn}
+              onPress={() => setGlobalWarehouse(item)}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityLabel="Kartu Stok Global"
+            >
+              <Ionicons name="receipt-outline" size={19} color="#b45309" />
+            </TouchableOpacity>
             {canUpdate && (
               <TouchableOpacity
                 style={styles.iconActionBtn}
@@ -499,6 +509,11 @@ export default function WarehouseListScreen(): React.JSX.Element {
           <Ionicons name="add" size={28} color="#fff" />
         </TouchableOpacity>
       )}
+
+      <WarehouseKartuStokGlobalModal
+        warehouse={globalWarehouse}
+        onClose={() => setGlobalWarehouse(null)}
+      />
 
       <WarehouseFormModal
         visible={formVisible}
