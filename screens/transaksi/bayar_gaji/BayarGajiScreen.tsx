@@ -18,6 +18,7 @@ import { useNavigation, DrawerActions } from '@react-navigation/native';
 import DateTimePicker, { type DateTimePickerEvent } from '../../../components/AppDateTimePicker';
 import moment from 'moment';
 import ApiService from '../../../services/api';
+import { useRequestGuard } from '../../../hooks/useRequestGuard';
 
 interface Karyawan {
   id: number;
@@ -48,6 +49,31 @@ interface PaymentHistory {
   jumlah_karyawan: number;
   nama_karyawan: string;
 }
+
+interface HariKalender {
+  tanggal: string;
+  status: 'hadir' | 'melanggar' | 'tidak_masuk' | 'libur';
+  jam_masuk: string | null;
+  jam_keluar: string | null;
+  menit_terlambat: number;
+  alasan: string[];
+  dibayar: boolean;
+}
+
+interface KalenderKaryawan {
+  karyawan_id: number;
+  karyawan_nama: string;
+  piutang_saldo: number;
+  ringkasan: { hadir: number; melanggar: number; tidak_masuk: number; terlambat: number };
+  hari: HariKalender[];
+}
+
+const WARNA_HARI: Record<string, { bg: string; fg: string }> = {
+  hadir: { bg: '#2e7d32', fg: '#fff' },
+  melanggar: { bg: '#ed6c02', fg: '#fff' },
+  tidak_masuk: { bg: '#d32f2f', fg: '#fff' },
+  libur: { bg: '#e5e7eb', fg: '#6b7280' },
+};
 
 interface ChartOfAccount {
   kode: string;
@@ -101,6 +127,16 @@ export default function BayarGajiScreen(): React.JSX.Element {
   const [selectedCoa, setSelectedCoa] = useState<string>('');
   const [paymentKeterangan, setPaymentKeterangan] = useState<string>('');
   const [processingPayment, setProcessingPayment] = useState(false);
+
+  // Kalender kehadiran, piutang, dan pilihan karyawan yang dibayar
+  const kalenderGuard = useRequestGuard();
+  const [kalenderTab, setKalenderTab] = useState<'harian' | 'bulanan' | 'bonus' | ''>('');
+  const [kalender, setKalender] = useState<KalenderKaryawan[]>([]);
+  const [kalenderLoading, setKalenderLoading] = useState(false);
+  const [kalenderDetail, setKalenderDetail] = useState<{ nama: string; hari: HariKalender } | null>(null);
+  const [paySelected, setPaySelected] = useState<Record<number, boolean>>({});
+  const [potongPiutang, setPotongPiutang] = useState<Record<number, string>>({});
+  const piutangOf = (id: number) => kalender.find((k) => k.karyawan_id === id)?.piutang_saldo || 0;
 
   // Initial load: fetch karyawan, CoA, history
   useEffect(() => {
@@ -192,6 +228,9 @@ export default function BayarGajiScreen(): React.JSX.Element {
 
       if (res?.status) {
         setDailyCalculations(res.data || []);
+        if ((res.data || []).length > 0) {
+          loadKalender('harian', (res.data || []).map((c: PaymentCalculation) => c.karyawan_id), moment(dailyStartDate).format('YYYY-MM-DD'), moment(dailyEndDate).format('YYYY-MM-DD'));
+        }
         if ((res.data || []).length === 0) {
           Alert.alert('Info', 'Tidak ada data absensi untuk karyawan pada periode ini');
         }
@@ -224,6 +263,9 @@ export default function BayarGajiScreen(): React.JSX.Element {
 
       if (res?.status) {
         setMonthlyCalculations(res.data || []);
+        if ((res.data || []).length > 0) {
+          loadKalender('bulanan', (res.data || []).map((c: PaymentCalculation) => c.karyawan_id), moment(monthlyDate).startOf('month').format('YYYY-MM-DD'), moment(monthlyDate).endOf('month').format('YYYY-MM-DD'));
+        }
         if ((res.data || []).length === 0) {
           Alert.alert('Info', 'Tidak ada data gaji bulanan untuk karyawan yang dipilih');
         }
@@ -267,6 +309,14 @@ export default function BayarGajiScreen(): React.JSX.Element {
 
       if (res?.status) {
         setBonusCalculations(res.data || []);
+        if ((res.data || []).length > 0) {
+          loadKalender(
+            'bonus',
+            (res.data || []).map((c: PaymentCalculation) => c.karyawan_id),
+            bonusType === 'weekly' ? moment(bonusStartDate).format('YYYY-MM-DD') : moment(bonusMonthDate).startOf('month').format('YYYY-MM-DD'),
+            bonusType === 'weekly' ? moment(bonusEndDate).format('YYYY-MM-DD') : moment(bonusMonthDate).endOf('month').format('YYYY-MM-DD'),
+          );
+        }
         if ((res.data || []).length === 0) {
           Alert.alert('Info', 'Tidak ada bonus yang memenuhi syarat');
         }
@@ -278,6 +328,36 @@ export default function BayarGajiScreen(): React.JSX.Element {
     } finally {
       setBonusLoading(false);
     }
+  };
+
+  // Kalender kehadiran + saldo piutang (dimuat setelah perhitungan)
+  const loadKalender = async (tab: 'harian' | 'bulanan' | 'bonus', ids: number[], start: string, end: string) => {
+    const requestId = kalenderGuard.begin();
+    setKalenderTab(tab);
+    setKalender([]);
+    setKalenderLoading(true);
+    try {
+      const res = await ApiService.authenticatedRequest('/api/bayar-gaji/kalender', {
+        method: 'POST',
+        body: JSON.stringify({ karyawan_ids: ids, start_date: start, end_date: end }),
+      });
+      if (!kalenderGuard.isCurrent(requestId)) return;
+      if (res?.status) setKalender(res.data || []);
+    } catch (e) {
+      // kalender hanya pelengkap; perhitungan gaji tetap bisa dipakai
+    } finally {
+      if (kalenderGuard.isCurrent(requestId)) setKalenderLoading(false);
+    }
+  };
+
+  const openPaymentModal = () => {
+    const sel: Record<number, boolean> = {};
+    currentUnpaidCalculations().forEach((c) => {
+      sel[c.karyawan_id] = true;
+    });
+    setPaySelected(sel);
+    setPotongPiutang({});
+    setPaymentModalVisible(true);
   };
 
   // Process payment execution
@@ -296,12 +376,12 @@ export default function BayarGajiScreen(): React.JSX.Element {
       tipe_pembayaran = 'harian';
       periode_awal = moment(dailyStartDate).format('YYYY-MM-DD');
       periode_akhir = moment(dailyEndDate).format('YYYY-MM-DD');
-      details = dailyCalculations.filter((c) => !c.sudah_dibayar);
+      details = dailyCalculations.filter((c) => !c.sudah_dibayar && paySelected[c.karyawan_id]);
     } else if (activeTab === 'bulanan') {
       tipe_pembayaran = 'bulanan';
       periode_awal = moment(monthlyDate).startOf('month').format('YYYY-MM-DD');
       periode_akhir = moment(monthlyDate).endOf('month').format('YYYY-MM-DD');
-      details = monthlyCalculations.filter((c) => !c.sudah_dibayar);
+      details = monthlyCalculations.filter((c) => !c.sudah_dibayar && paySelected[c.karyawan_id]);
     } else if (activeTab === 'bonus') {
       tipe_pembayaran = 'bonus';
       if (bonusType === 'weekly') {
@@ -311,12 +391,24 @@ export default function BayarGajiScreen(): React.JSX.Element {
         periode_awal = moment(bonusMonthDate).startOf('month').format('YYYY-MM-DD');
         periode_akhir = moment(bonusMonthDate).endOf('month').format('YYYY-MM-DD');
       }
-      details = bonusCalculations.filter((c) => !c.sudah_dibayar);
+      details = bonusCalculations.filter((c) => !c.sudah_dibayar && paySelected[c.karyawan_id]);
     }
 
     if (details.length === 0) {
-      Alert.alert('Peringatan', 'Tidak ada data karyawan yang belum dibayar');
+      Alert.alert('Peringatan', 'Pilih minimal 1 karyawan yang akan dibayar');
       return;
+    }
+
+    for (const d of details) {
+      const potong = parseInt(potongPiutang[d.karyawan_id] || '0', 10) || 0;
+      if (potong > piutangOf(d.karyawan_id)) {
+        Alert.alert('Validasi', `Potongan piutang ${d.karyawan_nama} melebihi saldo piutang (${formatCurrency(piutangOf(d.karyawan_id))})`);
+        return;
+      }
+      if (potong > d.total) {
+        Alert.alert('Validasi', `Potongan piutang ${d.karyawan_nama} melebihi total gaji yang dibayarkan`);
+        return;
+      }
     }
 
     try {
@@ -330,7 +422,7 @@ export default function BayarGajiScreen(): React.JSX.Element {
           coa_payment: selectedCoa,
           tanggal_bayar: moment(paymentDate).format('YYYY-MM-DD'),
           keterangan: paymentKeterangan.trim(),
-          details,
+          details: details.map((d) => ({ ...d, potong_piutang: parseInt(potongPiutang[d.karyawan_id] || '0', 10) || 0 })),
         }),
       });
 
@@ -366,6 +458,57 @@ export default function BayarGajiScreen(): React.JSX.Element {
 
   const unpaidItems = currentUnpaidCalculations();
   const totalUnpaidAmount = unpaidItems.reduce((sum, item) => sum + (item.total || 0), 0);
+
+  const renderKalender = (tab: 'harian' | 'bulanan' | 'bonus') => {
+    if (kalenderTab !== tab || (kalender.length === 0 && !kalenderLoading)) return null;
+    return (
+      <View style={styles.kalenderBox}>
+        <Text style={styles.kalenderTitle}>Kalender Kehadiran</Text>
+        <View style={styles.kalenderLegend}>
+          {[
+            ['hadir', 'Masuk'],
+            ['melanggar', 'Melanggar'],
+            ['tidak_masuk', 'Tidak masuk'],
+            ['libur', 'Libur'],
+          ].map(([k, label]) => (
+            <View key={k} style={styles.kalenderLegendItem}>
+              <View style={[styles.kalenderLegendDot, { backgroundColor: WARNA_HARI[k].bg }]} />
+              <Text style={styles.kalenderLegendText}>{label}</Text>
+            </View>
+          ))}
+        </View>
+        {kalenderLoading && <ActivityIndicator size="small" color="#f59e0b" style={{ marginVertical: 8 }} />}
+        {kalender.map((k) => (
+          <View key={k.karyawan_id} style={styles.kalenderRow}>
+            <Text style={styles.kalenderNama}>{k.karyawan_nama}</Text>
+            <Text style={styles.kalenderSub}>
+              Masuk {k.ringkasan.hadir} · Melanggar {k.ringkasan.melanggar} · Absen {k.ringkasan.tidak_masuk}
+            </Text>
+            <Text style={[styles.kalenderPiutang, k.piutang_saldo > 0 && { color: '#b45309', fontWeight: '700' }]}>
+              {k.piutang_saldo > 0 ? `Piutang ${formatCurrency(k.piutang_saldo)}` : 'Tanpa piutang'}
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator>
+              {k.hari.map((h) => (
+                <TouchableOpacity
+                  key={h.tanggal}
+                  activeOpacity={0.7}
+                  onPress={() => setKalenderDetail({ nama: k.karyawan_nama, hari: h })}
+                  style={[
+                    styles.kalenderHari,
+                    { backgroundColor: WARNA_HARI[h.status].bg, opacity: h.dibayar ? 0.55 : 1 },
+                    h.menit_terlambat > 0 && { borderWidth: 2, borderColor: '#fbc02d' },
+                  ]}
+                >
+                  <Text style={[styles.kalenderHariDow, { color: WARNA_HARI[h.status].fg }]}>{moment(h.tanggal).format('dd')}</Text>
+                  <Text style={[styles.kalenderHariTgl, { color: WARNA_HARI[h.status].fg }]}>{moment(h.tanggal).format('D')}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        ))}
+      </View>
+    );
+  };
 
   const renderCalculationCard = (item: PaymentCalculation, idx: number) => {
     return (
@@ -584,6 +727,7 @@ export default function BayarGajiScreen(): React.JSX.Element {
                 <Text style={styles.resultHeading}>
                   Hasil Perhitungan ({dailyCalculations.length} Karyawan)
                 </Text>
+                {renderKalender('harian')}
                 {dailyCalculations.map((item, idx) => renderCalculationCard(item, idx))}
               </View>
             )}
@@ -657,6 +801,7 @@ export default function BayarGajiScreen(): React.JSX.Element {
                 <Text style={styles.resultHeading}>
                   Hasil Perhitungan ({monthlyCalculations.length} Karyawan)
                 </Text>
+                {renderKalender('bulanan')}
                 {monthlyCalculations.map((item, idx) => renderCalculationCard(item, idx))}
               </View>
             )}
@@ -807,6 +952,7 @@ export default function BayarGajiScreen(): React.JSX.Element {
                 <Text style={styles.resultHeading}>
                   Hasil Bonus ({bonusCalculations.length} Karyawan)
                 </Text>
+                {renderKalender('bonus')}
                 {bonusCalculations.map((item, idx) => renderCalculationCard(item, idx))}
               </View>
             )}
@@ -870,7 +1016,7 @@ export default function BayarGajiScreen(): React.JSX.Element {
           </View>
           <TouchableOpacity
             style={styles.bottomBarBtn}
-            onPress={() => setPaymentModalVisible(true)}
+            onPress={openPaymentModal}
           >
             <Ionicons name="cash" size={18} color="#fff" />
             <Text style={styles.bottomBarBtnText}>Bayar Gaji</Text>
@@ -894,15 +1040,70 @@ export default function BayarGajiScreen(): React.JSX.Element {
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={{ maxHeight: 360 }}>
-              {/* Summary Card */}
-              <View style={styles.modalSummaryCard}>
-                <Text style={styles.modalSummaryLabel}>Total Pengeluaran Gaji</Text>
-                <Text style={styles.modalSummaryValue}>{formatCurrency(totalUnpaidAmount)}</Text>
-                <Text style={styles.modalSummarySub}>
-                  Untuk {unpaidItems.length} karyawan terpilih
-                </Text>
-              </View>
+            <ScrollView style={{ maxHeight: 460 }}>
+              {/* Pilih karyawan + potong piutang */}
+              {(() => {
+                const rows = currentUnpaidCalculations();
+                const bayarRows = rows.filter((c) => paySelected[c.karyawan_id]);
+                const totalGaji = bayarRows.reduce((sum, c) => sum + (c.total || 0), 0);
+                const totalPotong = bayarRows.reduce((sum, c) => sum + (parseInt(potongPiutang[c.karyawan_id] || '0', 10) || 0), 0);
+                return (
+                  <>
+                    <View style={styles.modalSummaryCard}>
+                      <Text style={styles.modalSummaryLabel}>Uang yang dibayarkan</Text>
+                      <Text style={styles.modalSummaryValue}>{formatCurrency(totalGaji - totalPotong)}</Text>
+                      <Text style={styles.modalSummarySub}>
+                        Gaji {formatCurrency(totalGaji)} − potong piutang {formatCurrency(totalPotong)} · {bayarRows.length}/{rows.length} karyawan
+                      </Text>
+                    </View>
+                    {rows.map((c) => {
+                      const saldo = piutangOf(c.karyawan_id);
+                      const checked = !!paySelected[c.karyawan_id];
+                      const potong = parseInt(potongPiutang[c.karyawan_id] || '0', 10) || 0;
+                      const maxPotong = Math.max(0, Math.min(saldo, c.total || 0));
+                      return (
+                        <View key={c.karyawan_id} style={[styles.payRow, !checked && { opacity: 0.5 }]}>
+                          <TouchableOpacity
+                            style={styles.payRowHead}
+                            onPress={() => setPaySelected({ ...paySelected, [c.karyawan_id]: !checked })}
+                          >
+                            <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={22} color={checked ? '#f59e0b' : '#9ca3af'} />
+                            <Text style={styles.payRowName}>{c.karyawan_nama}</Text>
+                            <Text style={styles.payRowAmount}>{formatCurrency(c.total)}</Text>
+                          </TouchableOpacity>
+                          {saldo > 0 && checked && (
+                            <View style={styles.payPotongBox}>
+                              <Text style={styles.payWarn}>
+                                {potong === 0
+                                  ? `Punya piutang ${formatCurrency(saldo)}. Gaji dibayar penuh tanpa potongan.`
+                                  : potong >= saldo
+                                    ? 'Piutang lunas dengan potongan ini.'
+                                    : `Sisa piutang setelah dipotong: ${formatCurrency(saldo - potong)}.`}
+                              </Text>
+                              <View style={styles.payPotongRow}>
+                                <TextInput
+                                  style={[styles.modalInput, { flex: 1 }, potong > maxPotong && { borderColor: '#dc2626' }]}
+                                  keyboardType="number-pad"
+                                  placeholder="Potong piutang (Rp)"
+                                  value={potongPiutang[c.karyawan_id] || ''}
+                                  onChangeText={(t) => setPotongPiutang({ ...potongPiutang, [c.karyawan_id]: t.replace(/[^0-9]/g, '') })}
+                                />
+                                <TouchableOpacity
+                                  style={styles.payMaxBtn}
+                                  onPress={() => setPotongPiutang({ ...potongPiutang, [c.karyawan_id]: String(Math.round(maxPotong)) })}
+                                >
+                                  <Text style={styles.payMaxText}>Maks</Text>
+                                </TouchableOpacity>
+                              </View>
+                              <Text style={styles.payNet}>Dibayar: {formatCurrency((c.total || 0) - potong)}</Text>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </>
+                );
+              })()}
 
               {/* Tanggal Bayar */}
               <View style={styles.modalFormGroup}>
@@ -987,6 +1188,31 @@ export default function BayarGajiScreen(): React.JSX.Element {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* Detail hari kalender */}
+      <Modal visible={!!kalenderDetail} transparent animationType="fade" onRequestClose={() => setKalenderDetail(null)}>
+        <TouchableOpacity activeOpacity={1} style={styles.modalOverlay} onPress={() => setKalenderDetail(null)}>
+          {kalenderDetail && (
+            <View style={styles.kalenderPopup}>
+              <Text style={styles.kalenderNama}>{kalenderDetail.nama}</Text>
+              <Text style={styles.kalenderSub}>{moment(kalenderDetail.hari.tanggal).format('dddd, DD MMM YYYY')}</Text>
+              <Text style={styles.payWarn}>
+                {{ hadir: 'Masuk', melanggar: 'Masuk tapi melanggar aturan', tidak_masuk: 'Tidak masuk (hari kerja)', libur: 'Libur / di luar jadwal' }[kalenderDetail.hari.status]}
+              </Text>
+              {(kalenderDetail.hari.jam_masuk || kalenderDetail.hari.jam_keluar) && (
+                <Text style={styles.kalenderSub}>
+                  Masuk {kalenderDetail.hari.jam_masuk ? kalenderDetail.hari.jam_masuk.slice(0, 5) : '-'} · Keluar {kalenderDetail.hari.jam_keluar ? kalenderDetail.hari.jam_keluar.slice(0, 5) : '-'}
+                </Text>
+              )}
+              {kalenderDetail.hari.menit_terlambat > 0 && <Text style={styles.kalenderSub}>Terlambat {kalenderDetail.hari.menit_terlambat} menit</Text>}
+              {kalenderDetail.hari.alasan.map((a, i) => (
+                <Text key={i} style={styles.kalenderSub}>• {a}</Text>
+              ))}
+              {kalenderDetail.hari.dibayar && <Text style={styles.kalenderSub}>✔ Sudah dibayar</Text>}
+            </View>
+          )}
+        </TouchableOpacity>
       </Modal>
 
       {/* Multi-Select Karyawan Modal */}
@@ -1376,6 +1602,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 12,
   },
+  kalenderBox: { backgroundColor: '#fff', borderRadius: 12, padding: 12, marginBottom: 12, borderWidth: 1, borderColor: '#e5e7eb' },
+  kalenderTitle: { fontSize: 14, fontWeight: '700', color: '#111827', marginBottom: 6 },
+  kalenderLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 6 },
+  kalenderLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  kalenderLegendDot: { width: 12, height: 12, borderRadius: 3 },
+  kalenderLegendText: { fontSize: 11, color: '#6b7280' },
+  kalenderRow: { paddingTop: 8, marginTop: 8, borderTopWidth: 1, borderTopColor: '#f3f4f6' },
+  kalenderNama: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  kalenderSub: { fontSize: 12, color: '#6b7280', marginTop: 2 },
+  kalenderPiutang: { fontSize: 12, color: '#6b7280', marginVertical: 4 },
+  kalenderHari: { width: 36, height: 44, borderRadius: 6, marginRight: 4, alignItems: 'center', justifyContent: 'center' },
+  kalenderHariDow: { fontSize: 9 },
+  kalenderHariTgl: { fontSize: 14, fontWeight: '700' },
+  kalenderPopup: { width: '100%', maxWidth: 320, backgroundColor: '#fff', borderRadius: 12, padding: 16 },
+  payRow: { borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, padding: 10, marginBottom: 8 },
+  payRowHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  payRowName: { flex: 1, fontSize: 14, fontWeight: '600', color: '#111827' },
+  payRowAmount: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  payPotongBox: { marginTop: 8 },
+  payWarn: { fontSize: 12, color: '#b45309', marginBottom: 6 },
+  payPotongRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  payMaxBtn: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 8, backgroundColor: '#fef3c7' },
+  payMaxText: { fontSize: 12, fontWeight: '700', color: '#b45309' },
+  payNet: { fontSize: 12, fontWeight: '700', color: '#166534', marginTop: 6 },
   karyawanDoneText: { color: '#fff', fontSize: 14, fontWeight: '700' },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', marginTop: 50 },
   emptyText: { marginTop: 10, fontSize: 14, color: '#9ca3af' },
