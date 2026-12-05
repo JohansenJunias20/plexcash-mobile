@@ -502,7 +502,9 @@ export default function WidgetDetailScreen() {
   const [packingSort, setPackingSort] = useState<'rak' | 'terbanyak' | 'tersedikit'>('rak');
   // Barang Packing List yang diketuk: tampilkan pesanan terpilih yang berisi barang itu
   const [packingDetail, setPackingDetail] = useState<{ key: string; sku: string; nama: string } | null>(null);
-  useEffect(() => { if (!packingOpen) setPackingDetail(null); }, [packingOpen]);
+  // Ketuk barang Packing List: menu pilihan barang (sama dengan detail pesanan) + "Cek Penjualan" (pesanan terpilih yang memuat barang itu)
+  const [packingMenuItem, setPackingMenuItem] = useState<{ key: string; sku: string; nama: string } | null>(null);
+  useEffect(() => { if (!packingOpen) { setPackingDetail(null); setPackingMenuItem(null); } }, [packingOpen]);
   const [skuGambar, setSkuGambar] = useState<Record<string, string>>({});
   useEffect(() => { if (selected.size === 0) setPackingOpen(false); }, [selected.size]);
   useEffect(() => {
@@ -988,7 +990,7 @@ export default function WidgetDetailScreen() {
             contentContainerStyle={{ padding: 12, paddingBottom: insets.bottom + 24 }}
             ListEmptyComponent={<Text style={styles.empty}>Pesanan terpilih tidak punya daftar barang (mis. kode booking Kilat yang belum jadi pesanan).</Text>}
             renderItem={({ item }) => (
-              <TouchableOpacity style={styles.packRow} activeOpacity={0.7} onPress={() => setPackingDetail({ key: item.key, sku: item.sku, nama: item.nama })}>
+              <TouchableOpacity style={styles.packRow} activeOpacity={0.7} onPress={() => setPackingMenuItem({ key: item.key, sku: item.sku, nama: item.nama })}>
                 {item.sku && skuGambar[item.sku] ? (
                   <Image source={{ uri: skuGambar[item.sku] }} style={styles.packImg} resizeMode="cover" />
                 ) : (
@@ -1008,6 +1010,17 @@ export default function WidgetDetailScreen() {
           />
           </>
           )}
+          <TopJualItemMenu
+            item={packingMenuItem ? { nama: packingMenuItem.nama, sku: packingMenuItem.sku } : null}
+            onClose={() => setPackingMenuItem(null)}
+            onNavigate={() => setPackingOpen(false)}
+            extraOptions={[{
+              icon: 'cart-outline',
+              title: 'Cek Penjualan',
+              sub: 'Pesanan di Packing List ini yang memuat barang ini',
+              onPress: () => { if (packingMenuItem) setPackingDetail(packingMenuItem); },
+            }]}
+          />
         </View>
       </Modal>
     </SafeAreaView>

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,8 @@ import PreOrderBarangModal from './PreOrderBarangModal';
 import { useAccess } from '../context/AccessContext';
 import { useAuth } from '../context/AuthContext';
 import { usePreOrderNavigation } from '../hooks/usePreOrderNavigation';
+import { useRequestGuard } from '../hooks/useRequestGuard';
+import ApiService from '../services/api';
 
 const ADMIN_EMAILS = ['johansen.junias17@gmail.com']; // sama dengan CustomDrawerContent
 
@@ -29,9 +31,17 @@ export function openNewOnline(navigation: any, id: number) {
 }
 
 export interface TopJualItem {
-  id: number;
+  /** Id Master Barang. Kosong = dicari lewat SKU saat menu dibuka (mis. dari Packing List). */
+  id?: number | null;
   nama: string;
   sku?: string | null;
+}
+
+export interface TopJualExtraOption {
+  icon: any;
+  title: string;
+  sub: string;
+  onPress: () => void;
 }
 
 /**
@@ -40,7 +50,7 @@ export interface TopJualItem {
  * dari baris widget sehingga tidak perlu mencari lewat SKU. Atur Diskon / Flash Sale tidak ikut karena
  * keduanya khusus satu toko, sedangkan peringkat ini gabungan semua toko.
  */
-export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem | null; onClose: () => void }) {
+export default function TopJualItemMenu({ item, onClose, extraOptions, onNavigate }: { item: TopJualItem | null; onClose: () => void; extraOptions?: TopJualExtraOption[]; onNavigate?: () => void }) {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const { access, role } = useAccess();
@@ -50,21 +60,55 @@ export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem |
   const canMasterBarang = isAdmin || izinAktif((access as any)?.master?.barang);
   const canLaporanBarang = isAdmin || izinAktif((access as any)?.laporan?.laporanbarang);
 
-  const [kartuStok, setKartuStok] = useState<TopJualItem | null>(null);
-  const [preOrder, setPreOrder] = useState<TopJualItem | null>(null);
+  const [kartuStok, setKartuStok] = useState<{ id: number; nama: string } | null>(null);
+  const [preOrder, setPreOrder] = useState<{ id: number; nama: string } | null>(null);
+
+  // Id Master Barang: dari item bila ada, selain itu dicari lewat SKU (barang biasa, lalu bundling untuk Laporan Barang).
+  const [resolved, setResolved] = useState<{ id: number; bundling: boolean } | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const lookupGuard = useRequestGuard();
+  useEffect(() => {
+    const requestId = lookupGuard.begin();
+    setResolved(null);
+    setResolving(false);
+    if (!item) return;
+    if (item.id) { setResolved({ id: Number(item.id), bundling: false }); return; }
+    const sku = String(item.sku || '').trim();
+    if (!sku || sku === '-') return;
+    setResolving(true);
+    (async () => {
+      try {
+        const res = await ApiService.get(`/get/masterbarang/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`);
+        if (!lookupGuard.isCurrent(requestId)) return;
+        const found = res?.status && Array.isArray(res.data) ? res.data[0] : null;
+        if (found?.id) { setResolved({ id: Number(found.id), bundling: false }); return; }
+        const resB = await ApiService.get(`/get/bundling/condition/and/0/1?query=sku:equal:${encodeURIComponent(sku)}`);
+        if (!lookupGuard.isCurrent(requestId)) return;
+        const foundB = resB?.status && Array.isArray(resB.data) ? resB.data[0] : null;
+        if (foundB?.id) setResolved({ id: Number(foundB.id), bundling: true });
+      } catch { /* barang tidak ditemukan: pilihan berbasis barang tidak ditampilkan */ }
+      finally { if (lookupGuard.isCurrent(requestId)) setResolving(false); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.id, item?.sku, item?.nama]);
+  const masterId = resolved && !resolved.bundling ? resolved.id : null;
 
   // iOS: tunggu animasi tutup menu selesai sebelum membuka modal lain (modal bertumpuk bisa menahan sentuhan)
-  const bukaModal = (setter: (it: TopJualItem) => void) => {
-    const target = item;
+  const bukaModal = (setter: (it: { id: number; nama: string }) => void) => {
+    const target = item && masterId ? { id: masterId, nama: item.nama } : null;
     onClose();
     if (target) setTimeout(() => setter(target), 400);
   };
   // Pindah layar juga menunggu menu tertutup (iOS bisa mengabaikan navigasi saat Modal masih beranimasi)
-  const pindah = (go: (it: TopJualItem) => void) => {
-    const target = item;
+  const pindah = (go: (it: { id: number; nama: string; sku?: string | null }) => void) => {
+    const target = item && resolved ? { id: resolved.id, nama: item.nama, sku: item.sku } : null;
     onClose();
-    if (target) setTimeout(() => go(target), 400);
+    if (!target) return;
+    // Bila menu berada di dalam Modal layar penuh (Packing List): tutup Modal itu dulu agar layar tujuan terlihat.
+    if (onNavigate) setTimeout(() => { onNavigate(); setTimeout(() => go(target), 400); }, 400);
+    else setTimeout(() => go(target), 400);
   };
+  const pilihExtra = (fn: () => void) => { onClose(); setTimeout(fn, 400); };
 
   const Option = ({ icon, title, sub, onPress }: { icon: any; title: string; sub: string; onPress: () => void }) => (
     <TouchableOpacity style={styles.option} onPress={onPress}>
@@ -83,24 +127,41 @@ export default function TopJualItemMenu({ item, onClose }: { item: TopJualItem |
         <Pressable style={styles.overlay} onPress={onClose}>
           <Pressable style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
             <Text style={styles.title} numberOfLines={2}>{item?.nama}</Text>
-            {canMasterBarang && (
+            {(extraOptions || []).map((o) => (
+              <Option key={o.title} icon={o.icon} title={o.title} sub={o.sub} onPress={() => pilihExtra(o.onPress)} />
+            ))}
+            {resolving && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10 }}>
+                <ActivityIndicator size="small" color="#d97706" />
+                <Text style={styles.optionSub}>Mencari data barang...</Text>
+              </View>
+            )}
+            {canMasterBarang && masterId && (
               <Option
                 icon="globe-outline" title="Kelola Online & Harga" sub="Ikatan produk marketplace dan harga online"
                 onPress={() => pindah((target) => openNewOnline(navigation, target.id))}
               />
             )}
-            {canMasterBarang && (
+            {canMasterBarang && masterId && (
               <Option icon="receipt-outline" title="Kartu Stok" sub="Riwayat keluar masuk stok barang ini" onPress={() => bukaModal(setKartuStok)} />
             )}
-            {canMasterBarang && (
+            {canMasterBarang && masterId && (
               <Option icon="time-outline" title="Pre Order" sub="Pre Order yang masih berjalan untuk barang ini" onPress={() => bukaModal(setPreOrder)} />
             )}
-            {canLaporanBarang && (
+            {canLaporanBarang && resolved && (
               <Option
                 icon="bar-chart-outline" title="Laporan Barang" sub="Grafik dan ringkasan penjualan barang ini"
-                onPress={() => pindah((target) => navigation.navigate('LaporanBarang', { barang: { id_barang: target.id, nama: target.nama, sku: String(target.sku || '') }, ts: Date.now() }))}
+                onPress={() => pindah((target) => navigation.navigate('LaporanBarang', {
+                  barang: resolved?.bundling
+                    ? { id_bundling: target.id, nama: target.nama, sku: String(target.sku || '') }
+                    : { id_barang: target.id, nama: target.nama, sku: String(target.sku || '') },
+                  ts: Date.now(),
+                }))}
               />
             )}
+            {!resolving && !resolved && (item?.sku || item?.id) ? (
+              <Text style={styles.optionSub}>Barang ini tidak ditemukan di Master Barang maupun Bundling (pilihan Kelola Online, Kartu Stok, Pre Order dan Laporan tidak tersedia).</Text>
+            ) : null}
             {!canMasterBarang && !canLaporanBarang && (
               <Text style={styles.optionSub}>Akun ini tidak punya izin ke menu Barang atau Laporan Barang.</Text>
             )}
