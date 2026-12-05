@@ -22,6 +22,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import IklanItemVariants from '../../components/ads/IklanItemVariants';
+import RentangTanggalModal, { MAX_RANGE_DAYS, diffDays, formatRentang } from '../../components/ads/RentangTanggalModal';
 
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
 // Baca: /get/shopee/ads/{balance,report,list,gms_detail}
@@ -175,9 +176,9 @@ interface AdReport {
   daily: { date: string; expense?: number; broad_gmv?: number; impression?: number; clicks?: number }[];
 }
 
-type PeriodKey = 'today' | 'yesterday' | '7d' | '30d';
+type PeriodKey = 'today' | 'yesterday' | '7d' | '30d' | 'custom';
 
-const PERIOD_OPTIONS: { key: PeriodKey; days: number; startAgo: number; endAgo: number; label: string }[] = [
+const PERIOD_OPTIONS: { key: Exclude<PeriodKey, 'custom'>; days: number; startAgo: number; endAgo: number; label: string }[] = [
   { key: 'today', days: 1, startAgo: 0, endAgo: 0, label: 'Hari Ini' },
   { key: 'yesterday', days: 1, startAgo: 1, endAgo: 1, label: 'Kemarin' },
   { key: '7d', days: 7, startAgo: 6, endAgo: 0, label: '7 Hari' },
@@ -304,6 +305,10 @@ export default function IklanShopeeScreen() {
   const [shops, setShops] = useState<any[]>([]);
   const [shopId, setShopId] = useState<number>(0);
   const [periodKey, setPeriodKey] = useState<PeriodKey>('today');
+  // Rentang bebas dari kalender (periodKey 'custom'); maks. 30 hari (batas Shopee Ads).
+  const [customStart, setCustomStart] = useState(() => getGmt7DateStr(6));
+  const [customEnd, setCustomEnd] = useState(() => getGmt7DateStr(0));
+  const [rangeOpen, setRangeOpen] = useState(false);
   const [tab, setTab] = useState<'manual' | 'gms'>('manual');
 
   const [loading, setLoading] = useState(false);
@@ -334,7 +339,18 @@ export default function IklanShopeeScreen() {
   const gmsGuard = useRequestGuard();
   const actionGuard = useRequestGuard();
 
-  const period = useMemo(() => PERIOD_OPTIONS.find((p) => p.key === periodKey) || PERIOD_OPTIONS[0], [periodKey]);
+  const period = useMemo(() => {
+    if (periodKey === 'custom') {
+      return {
+        key: 'custom' as const,
+        days: Math.min(MAX_RANGE_DAYS, Math.max(1, diffDays(customStart, customEnd) + 1)),
+        start: customStart,
+        end: customEnd,
+      };
+    }
+    const p = PERIOD_OPTIONS.find((o) => o.key === periodKey) || PERIOD_OPTIONS[0];
+    return { key: p.key, days: p.days, start: getGmt7DateStr(p.startAgo), end: getGmt7DateStr(p.endAgo) };
+  }, [periodKey, customStart, customEnd]);
 
   const resetData = useCallback(() => {
     reportGuard.invalidate();
@@ -435,8 +451,7 @@ export default function IklanShopeeScreen() {
 
   const fetchAll = useCallback(async () => {
     if (!shopId) return;
-    const start = getGmt7DateStr(period.startAgo);
-    const end = getGmt7DateStr(period.endAgo);
+    const { start, end } = period;
     const requestId = reportGuard.begin();
     setLoading(true);
     setError('');
@@ -627,13 +642,13 @@ export default function IklanShopeeScreen() {
 
   useEffect(() => {
     setGmsLimit(GMS_STEP);
-  }, [shopId, periodKey, search, gmsDiagFilter]);
+  }, [shopId, periodKey, customStart, customEnd, search, gmsDiagFilter]);
 
   // Ganti toko / periode: kosongkan data lama lalu muat ulang.
   useEffect(() => {
     resetData();
     fetchAll();
-  }, [shopId, periodKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shopId, periodKey, customStart, customEnd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Daftar sesudah filter status + pencarian (hitungan lencana diagnosis diambil dari sini, sebelum filter diagnosis).
   const baseAds = useMemo(() => {
@@ -938,6 +953,15 @@ export default function IklanShopeeScreen() {
               </TouchableOpacity>
             ))}
           </View>
+          <TouchableOpacity
+            style={[styles.rangeBtn, periodKey === 'custom' && styles.periodBtnActive]}
+            onPress={() => setRangeOpen(true)}
+          >
+            <Ionicons name="calendar-outline" size={16} color={periodKey === 'custom' ? '#fff' : '#374151'} />
+            <Text style={[styles.periodText, periodKey === 'custom' && styles.periodTextActive]}>
+              {periodKey === 'custom' ? formatRentang(customStart, customEnd) : 'Pilih rentang tanggal'}
+            </Text>
+          </TouchableOpacity>
           <Text style={styles.muted}>Periode mengikuti GMT+7 (sama dengan website).</Text>
         </View>
 
@@ -1254,6 +1278,19 @@ export default function IklanShopeeScreen() {
           )}
         </KeyboardAvoidingView>
       </Modal>
+      <RentangTanggalModal
+        visible={rangeOpen}
+        onClose={() => setRangeOpen(false)}
+        start={period.start}
+        end={period.end}
+        maxDate={getGmt7DateStr(0)}
+        onApply={(st, en) => {
+          setRangeOpen(false);
+          setCustomStart(st);
+          setCustomEnd(en);
+          setPeriodKey('custom');
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1282,6 +1319,10 @@ const styles = StyleSheet.create({
     flex: 1, paddingVertical: 8, alignItems: 'center', borderRadius: 6, borderWidth: 1, borderColor: '#d1d5db', backgroundColor: '#f9fafb',
   },
   periodBtnActive: { backgroundColor: '#4f46e5', borderColor: '#4f46e5' },
+  rangeBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, marginBottom: 6,
+    borderRadius: 6, borderWidth: 1, borderColor: '#d1d5db', backgroundColor: '#f9fafb',
+  },
   periodText: { fontSize: 13, color: '#374151', fontWeight: '600' },
   periodTextActive: { color: '#fff' },
   banner: {
