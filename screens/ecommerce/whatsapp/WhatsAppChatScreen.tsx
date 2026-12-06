@@ -111,7 +111,7 @@ export default function WhatsAppChatScreen() {
         <View style={styles.center}>
           <Ionicons name="logo-whatsapp" size={56} color="#25D366" />
           <Text style={styles.info}>
-            Belum ada nomor WhatsApp yang terhubung. Hubungkan nomor WhatsApp Business Anda lewat web (menu Integrasi), lalu pesan pelanggan akan muncul di sini.
+            Belum ada nomor WhatsApp yang terhubung. Hubungkan nomor WhatsApp Business Anda lewat menu Integrasi, lalu pesan pelanggan akan muncul di sini.
           </Text>
         </View>
       ) : (
@@ -142,7 +142,7 @@ export default function WhatsAppChatScreen() {
           )}
           {akun.some((a) => a.status === 'token_bermasalah') && (
             <View style={styles.peringatan}>
-              <Text style={styles.peringatanText}>Akses WhatsApp ditolak Meta. Pesan masuk tetap tersimpan, tetapi balasan tidak bisa dikirim. Hubungkan ulang lewat web (menu Integrasi).</Text>
+              <Text style={styles.peringatanText}>Akses WhatsApp ditolak Meta. Pesan masuk tetap tersimpan, tetapi balasan tidak bisa dikirim. Hubungkan ulang lewat menu Integrasi.</Text>
             </View>
           )}
           <FlatList

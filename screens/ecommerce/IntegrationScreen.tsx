@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Linking,
+  AppState,
   Modal,
   TextInput,
 } from 'react-native';
@@ -43,11 +44,53 @@ export default function IntegrationScreen() {
 
   const [shops, setShops] = useState<Shop[]>([]);
   const [waAkun, setWaAkun] = useState<Array<{ phone_number_id: string; display_phone_number: string | null; nama_tampilan: string | null; status: string }>>([]);
-  useEffect(() => {
+  const [waMemproses, setWaMemproses] = useState(false);
+  const muatWaAkun = () =>
     ApiService.get('/api/whatsapp/akun')
       .then((res) => { if (res?.status) setWaAkun(res.akun || []); })
       .catch(() => { /* status WhatsApp opsional */ });
+  useEffect(() => {
+    muatWaAkun();
+    // setelah kembali dari browser (proses Hubungkan WhatsApp), muat ulang status
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') muatWaAkun(); });
+    return () => sub.remove();
   }, []);
+
+  const hubungkanWhatsApp = async () => {
+    setWaMemproses(true);
+    try {
+      const res = await ApiService.post('/api/whatsapp/hubungkan-tiket', {});
+      if (res?.status && res.url) await Linking.openURL(res.url);
+      else Alert.alert('Error', res?.reason || 'Gagal membuka halaman penghubung WhatsApp');
+    } catch {
+      Alert.alert('Error', 'Terjadi kesalahan jaringan');
+    } finally {
+      setWaMemproses(false);
+    }
+  };
+
+  const putuskanWhatsApp = (a: { phone_number_id: string; display_phone_number: string | null; nama_tampilan: string | null }) => {
+    Alert.alert(
+      'Putuskan WhatsApp',
+      `Putuskan ${a.display_phone_number || a.nama_tampilan || a.phone_number_id}? Pesan tidak akan masuk lagi ke aplikasi. Riwayat chat tetap tersimpan.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Putuskan',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await ApiService.post('/api/whatsapp/putus', { phone_number_id: a.phone_number_id });
+              if (!res?.status) Alert.alert('Error', res?.reason || 'Gagal memutuskan');
+              await muatWaAkun();
+            } catch {
+              Alert.alert('Error', 'Terjadi kesalahan jaringan');
+            }
+          },
+        },
+      ]
+    );
+  };
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -356,7 +399,7 @@ export default function IntegrationScreen() {
         <Text style={[styles.sectionTitle, { marginTop: 20 }]}>WhatsApp</Text>
         {waAkun.length === 0 ? (
           <Text style={{ color: '#6b7280', fontSize: 13 }}>
-            Belum ada nomor WhatsApp terhubung. Hubungkan lewat web (menu Integrasi), lalu pesan pelanggan bisa dibaca dan dibalas di menu Chat WhatsApp.
+            Belum ada nomor WhatsApp terhubung. Hubungkan nomor WhatsApp Business Anda, lalu pesan pelanggan bisa dibaca dan dibalas di menu Chat WhatsApp. Bila nomor Anda masih WhatsApp biasa, ganti dulu ke aplikasi WhatsApp Business.
           </Text>
         ) : (
           waAkun.map((a) => (
@@ -369,13 +412,27 @@ export default function IntegrationScreen() {
               <View style={{ flex: 1, marginLeft: 10 }}>
                 <Text style={{ fontWeight: '700', color: '#111827' }}>{a.nama_tampilan || 'WhatsApp Business'}</Text>
                 <Text style={{ color: '#6b7280', fontSize: 12 }}>
-                  {a.display_phone_number || a.phone_number_id} · {a.status === 'aktif' ? 'Terhubung' : 'Perlu dihubungkan ulang (lewat web)'}
+                  {a.display_phone_number || a.phone_number_id} · {a.status === 'aktif' ? 'Terhubung' : 'Perlu dihubungkan ulang'}
                 </Text>
               </View>
+              <TouchableOpacity onPress={() => putuskanWhatsApp(a)} style={{ padding: 6, marginRight: 4 }}>
+                <Ionicons name="unlink-outline" size={20} color="#dc2626" />
+              </TouchableOpacity>
               <Ionicons name="chevron-forward" size={18} color="#9ca3af" />
             </TouchableOpacity>
           ))
         )}
+        <TouchableOpacity
+          style={{ marginTop: 6, backgroundColor: '#25D366', borderRadius: 10, paddingVertical: 12, alignItems: 'center', opacity: waMemproses ? 0.6 : 1 }}
+          onPress={hubungkanWhatsApp}
+          disabled={waMemproses}
+        >
+          {waMemproses ? <ActivityIndicator color="#fff" /> : (
+            <Text style={{ color: '#fff', fontWeight: '700' }}>
+              {waAkun.length === 0 ? 'Hubungkan WhatsApp' : 'Tambah / hubungkan ulang nomor'}
+            </Text>
+          )}
+        </TouchableOpacity>
 
         <Text style={[styles.sectionTitle, { marginTop: 20 }]}>Toko Terhubung</Text>
         {loading && !refreshing ? (
