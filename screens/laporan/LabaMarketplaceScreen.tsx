@@ -40,6 +40,11 @@ interface IPlatformCair {
   omset_dilepas: number;
   hpp_dilepas: number;
   dana_dilepas: number;
+  jumlah_tanpa_hpp: number;
+  omset_tanpa_hpp: number;
+  biaya_tanpa_hpp: number;
+  jumlah_dilepas_tanpa_hpp: number;
+  dana_dilepas_tanpa_hpp: number;
 }
 
 interface ITokoCair {
@@ -53,6 +58,11 @@ interface ITokoCair {
   omset_dilepas?: number;
   hpp_dilepas?: number;
   dana_dilepas?: number;
+  jumlah_tanpa_hpp?: number;
+  omset_tanpa_hpp?: number;
+  biaya_tanpa_hpp?: number;
+  jumlah_dilepas_tanpa_hpp?: number;
+  dana_dilepas_tanpa_hpp?: number;
 }
 
 interface IPesananBelumCair {
@@ -95,6 +105,47 @@ interface IEstimasiCod {
   pesanan: IPesananCod[];
 }
 
+// Field tambahan dari server yang sudah diperbarui (null/tidak ada di server lama atau mode "semua").
+interface IPesananDilepas {
+  id_online: string;
+  status: string;
+  payment_method?: string | null;
+  omset: number | null;
+  dana: number | null;
+  potongan?: number | null;
+  hpp: number | null;
+  laba: number | null;
+  waktu_dilepas?: number | null;
+}
+
+interface IDilepasMarketplace {
+  jumlah: number;
+  omset: number;
+  dana: number;
+  potongan: number;
+  hpp: number;
+  laba: number;
+  jumlah_tanpa_hpp: number;
+  dana_tanpa_hpp: number;
+  omset_tanpa_hpp: number;
+  pesanan: IPesananDilepas[];
+}
+
+interface IReturDilepas {
+  jumlah: number;
+  dana: number;
+  pesanan: IPesananDilepas[];
+}
+
+interface IKontrol {
+  pesanan_aktif: number;
+  tercatat: number;
+  dilepas_marketplace: number;
+  belum_cair: number;
+  cod: number;
+  tak_terklasifikasi: { jumlah: number; omset: number; pesanan: { id_online: string; status: string; omset: number | null }[] };
+}
+
 interface ITokoBelumCair {
   id_ecommerce: number;
   nama_toko: string;
@@ -113,6 +164,11 @@ interface ITokoBelumCair {
   estimasi_dana_tanpa_tanggal?: number;
   pesanan: IPesananBelumCair[];
   estimasi_cod?: IEstimasiCod | null;
+  dilepas_marketplace?: IDilepasMarketplace | null;
+  retur_dilepas?: IReturDilepas | null;
+  kontrol?: IKontrol | null;
+  dilepas_error?: string | null;
+  dilepas_info?: { dicek?: number; gagal?: number; dilewati?: number } | null;
 }
 
 interface IIklanToko {
@@ -165,6 +221,7 @@ function LabaMarketplaceContent() {
   // "periode" = pesanan yang dibuat pada rentang tanggal laporan; "semua" = semua yang sedang pending.
   const [modeBelum, setModeBelum] = useState<'periode' | 'semua'>('periode');
   const [limit, setLimit] = useState(PAGE);
+  const [showTak, setShowTak] = useState(false);
 
   // Penjaga respons usang terpisah untuk tiap permintaan.
   const cairGuard = useRequestGuard();
@@ -187,6 +244,8 @@ function LabaMarketplaceContent() {
     setLoadingCair(true);
     setLoadingIklan(true);
     setIklan([]);
+    setPlatformCair([]);
+    setTokoCair([]);
 
     ApiService.get(`/get/laporan/labamarketplace/iklan?start=${start}&end=${end}`)
       .then((res: any) => {
@@ -218,6 +277,11 @@ function LabaMarketplaceContent() {
         omset_dilepas: num(d.omset_dilepas),
         hpp_dilepas: num(d.hpp_dilepas),
         dana_dilepas: num(d.dana_dilepas),
+        jumlah_tanpa_hpp: num(d.jumlah_tanpa_hpp),
+        omset_tanpa_hpp: num(d.omset_tanpa_hpp),
+        biaya_tanpa_hpp: num(d.biaya_tanpa_hpp),
+        jumlah_dilepas_tanpa_hpp: num(d.jumlah_dilepas_tanpa_hpp),
+        dana_dilepas_tanpa_hpp: num(d.dana_dilepas_tanpa_hpp),
       })) : []);
       setTokoCair(res?.status && Array.isArray(res.per_toko) ? res.per_toko : []);
     } catch (e) {
@@ -233,6 +297,8 @@ function LabaMarketplaceContent() {
   const fetchBelumCair = useCallback(async (refresh = false) => {
     const id = belumGuard.begin();
     setLoadingBelum(true);
+    // Pindah periode/mode: kosongkan data lama (Muat ulang tetap menampilkan data sebelumnya sampai hasil baru tiba).
+    if (!refresh) { setBelumCair([]); setShowTak(false); }
     try {
       const q: string[] = [];
       if (refresh) q.push('refresh=1');
@@ -275,14 +341,19 @@ function LabaMarketplaceContent() {
     const hpp = sum(b => b.hpp_cair + b.hpp_dilepas);
     const dana = sum(b => b.omset_cair + b.total_biaya + b.dana_dilepas);
     const biayaLain = sum(b => (iklanInfo.platformApi.has(b.platform) ? 0 : Math.abs(b.biaya_iklan)) + Math.abs(b.biaya_ekspedisi) + Math.abs(b.biaya_platform));
+    // Pesanan tanpa HPP (HPP 0/tanpa rincian) tetap masuk omset & dana, tetapi dikeluarkan dari LABA
+    // (laba = dana - HPP; dana pesanan tanpa HPP dibuang agar tidak dihitung sebagai laba 100%).
+    // Tanda: total_biaya negatif (dana = omset + total_biaya), jadi dana tanpa HPP = omset_tanpa_hpp + biaya_tanpa_hpp.
+    const danaTanpaHpp = sum(b => b.omset_tanpa_hpp + b.biaya_tanpa_hpp + b.dana_dilepas_tanpa_hpp);
+    const tanpaHpp = sum(b => b.jumlah_tanpa_hpp + b.jumlah_dilepas_tanpa_hpp);
     return {
-      omset, hpp, dana, biayaLain,
+      omset, hpp, dana, biayaLain, danaTanpaHpp, tanpaHpp,
       potongan: omset - dana,
       biayaIklan: iklanInfo.total,
       pesanan: sum(b => b.jumlah_pesanan + b.jumlah_dilepas),
       belumDicatat: sum(b => b.jumlah_dilepas),
       danaBelumDicatat: sum(b => b.dana_dilepas),
-      laba: dana - hpp - biayaLain - iklanInfo.total,
+      laba: dana - danaTanpaHpp - hpp - biayaLain - iklanInfo.total,
     };
   }, [platformCair, iklanInfo]);
 
@@ -323,10 +394,43 @@ function LabaMarketplaceContent() {
     };
   }, [belumCair]);
 
+  // Pesanan yang sudah dilepas marketplace tetapi belum tercatat di Penarikan (hanya mode periode; null di mode "semua")
+  const dilepas = useMemo(() => {
+    const ok = belumCair.filter(t => !t.error);
+    const dl = ok.filter(t => t.dilepas_marketplace).map(t => t.dilepas_marketplace as IDilepasMarketplace);
+    const rt = ok.filter(t => t.retur_dilepas).map(t => t.retur_dilepas as IReturDilepas);
+    const kt = ok.filter(t => t.kontrol).map(t => t.kontrol as IKontrol);
+    const s = (xs: any[], f: (x: any) => number) => xs.reduce((a, x) => a + f(x), 0);
+    return {
+      ada: dl.length > 0 || rt.length > 0 || kt.length > 0,
+      jumlah: s(dl, x => num(x.jumlah)),
+      omset: s(dl, x => num(x.omset)),
+      dana: s(dl, x => num(x.dana)),
+      potongan: s(dl, x => num(x.potongan)),
+      hpp: s(dl, x => num(x.hpp)),
+      laba: s(dl, x => num(x.laba)),
+      tanpaHpp: s(dl, x => num(x.jumlah_tanpa_hpp)),
+      danaTanpaHpp: s(dl, x => num(x.dana_tanpa_hpp)),
+      returJumlah: s(rt, x => num(x.jumlah)),
+      returDana: s(rt, x => num(x.dana)),
+      kontrol: kt.length === 0 ? null : {
+        aktif: s(kt, x => num(x.pesanan_aktif)),
+        tercatat: s(kt, x => num(x.tercatat)),
+        dilepas: s(kt, x => num(x.dilepas_marketplace)),
+        belumCair: s(kt, x => num(x.belum_cair)),
+        cod: s(kt, x => num(x.cod)),
+        tak: s(kt, x => num(x.tak_terklasifikasi?.jumlah)),
+        takOmset: s(kt, x => num(x.tak_terklasifikasi?.omset)),
+      },
+      takList: ok.flatMap(t => (t.kontrol?.tak_terklasifikasi?.pesanan || []).map(p => ({ ...p, nama_toko: t.nama_toko }))),
+      errors: ok.filter(t => t.dilepas_error).map(t => ({ id: t.id_ecommerce, nama: t.nama_toko, pesan: String(t.dilepas_error) })),
+    };
+  }, [belumCair]);
+
   const tokoRows = useMemo(() => {
     const map = new Map<number, any>();
     const get = (id: number, nama: string, platform: string) => {
-      if (!map.has(id)) map.set(id, { id, nama, platform, omset: 0, potongan: 0, hpp: 0, labaCair: 0, belumDicatat: 0, danaBelum: null, labaBelum: null, tanpaHpp: 0, iklan: null, iklanStatus: null });
+      if (!map.has(id)) map.set(id, { id, nama, platform, omset: 0, potongan: 0, hpp: 0, labaCair: 0, belumDicatat: 0, danaBelum: null, labaBelum: null, tanpaHpp: 0, tanpaHppCair: 0, labaDilepas: 0, jumlahDilepas: 0, returDana: 0, iklan: null, iklanStatus: null });
       return map.get(id);
     };
     for (const t of tokoCair) {
@@ -335,7 +439,9 @@ function LabaMarketplaceContent() {
       const dana = num(t.omset_cair) + num(t.total_biaya) + num(t.dana_dilepas);
       r.potongan = r.omset - dana;
       r.hpp = num(t.hpp_cair) + num(t.hpp_dilepas);
-      r.labaCair = dana - r.hpp;
+      // pesanan tanpa HPP dikeluarkan dari laba (omset & dana tetap)
+      r.labaCair = dana - (num(t.omset_tanpa_hpp) + num(t.biaya_tanpa_hpp) + num(t.dana_dilepas_tanpa_hpp)) - r.hpp;
+      r.tanpaHppCair = num(t.jumlah_tanpa_hpp) + num(t.jumlah_dilepas_tanpa_hpp);
       r.belumDicatat = num(t.jumlah_dilepas);
     }
     for (const t of belumCair) {
@@ -345,13 +451,16 @@ function LabaMarketplaceContent() {
       r.labaBelum = num(t.laba);
       r.tanpaHpp = num(t.jumlah_tanpa_hpp);
       r.labaCod = t.estimasi_cod ? num(t.estimasi_cod.laba) : null;
+      r.labaDilepas = t.dilepas_marketplace ? num(t.dilepas_marketplace.laba) : 0;
+      r.jumlahDilepas = t.dilepas_marketplace ? num(t.dilepas_marketplace.jumlah) : 0;
+      r.returDana = t.retur_dilepas ? num(t.retur_dilepas.dana) : 0;
     }
     for (const t of iklan) {
       const r = get(t.id_ecommerce, t.nama_toko, t.platform);
       r.iklanStatus = t.status;
       r.iklan = t.status === 'ok' ? num(t.biaya_iklan) : null;
     }
-    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaBelum) + num(r.labaCod) - num(r.iklan) }));
+    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaDilepas) + num(r.returDana) + num(r.labaBelum) + num(r.labaCod) - num(r.iklan) }));
   }, [tokoCair, belumCair, iklan]);
 
   // Pesanan menunggu pencairan (data marketplace) + pesanan COD / belum terdaftar (perkiraan, ditandai)
@@ -409,6 +518,11 @@ function LabaMarketplaceContent() {
       <Row label={loadingIklan ? 'Biaya iklan Shopee Ads (memuat...)' : 'Biaya iklan Shopee Ads'} value={rupiah(-cair.biayaIklan)} color="#dc2626" />
       <Row label="Biaya lain (ekspedisi, platform, iklan tercatat)" value={rupiah(-cair.biayaLain)} color="#dc2626" />
       <Row label="Laba bersih" value={rupiah(cair.laba)} strong color={labaColor(cair.laba)} />
+      {cair.tanpaHpp > 0 && (
+        <Text style={styles.warnText}>
+          {cair.tanpaHpp} pesanan tanpa HPP tidak dihitung ke laba (dana {rupiah(cair.danaTanpaHpp)}).
+        </Text>
+      )}
       {cair.belumDicatat > 0 && (
         <Text style={styles.warnText}>
           Termasuk {cair.belumDicatat} pesanan (dana {rupiah(cair.danaBelumDicatat)}) yang sudah dilepas marketplace tetapi belum dicatat di menu Penarikan.
@@ -458,6 +572,31 @@ function LabaMarketplaceContent() {
     </View>
   );
 
+  const kartuDilepas = dilepas.ada ? (
+    <View style={[styles.card, wide && styles.cardWide]}>
+      <View style={styles.cardHead}>
+        <Text style={styles.cardTitle}>Sudah dilepas marketplace (belum tercatat di Penarikan)</Text>
+        {loadingBelum && <ActivityIndicator size="small" color="#f97316" />}
+      </View>
+      <Row label={`Omset (${dilepas.jumlah} pesanan)`} value={rupiah(dilepas.omset)} />
+      <Row label="Potongan marketplace" value={rupiah(-dilepas.potongan)} color="#dc2626" />
+      <Row label="Dana bersih dari marketplace" value={rupiah(dilepas.dana)} />
+      <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-dilepas.hpp)} color="#dc2626" />
+      <Row label="Laba bersih" value={rupiah(dilepas.laba)} strong color={labaColor(dilepas.laba)} />
+      {dilepas.returJumlah > 0 && (
+        <Row label={`Retur/refund yang sudah dilepas (${dilepas.returJumlah} pesanan)`} value={rupiah(dilepas.returDana)} color={labaColor(dilepas.returDana)} />
+      )}
+      {dilepas.tanpaHpp > 0 && (
+        <Text style={styles.warnText}>
+          {dilepas.tanpaHpp} pesanan tanpa HPP tidak dihitung ke laba (dana {rupiah(dilepas.danaTanpaHpp)}).
+        </Text>
+      )}
+      <Text style={styles.mutedText}>
+        Pesanan aktif yang dananya sudah dilepas marketplace tetapi belum tercatat di menu Penarikan. Angka diambil langsung dari marketplace (dana bersih asli, bisa negatif), bukan perkiraan.
+      </Text>
+    </View>
+  ) : null;
+
   const kartuCod = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <View style={styles.cardHead}>
@@ -481,16 +620,19 @@ function LabaMarketplaceContent() {
     </View>
   );
 
+  const totalLaba = cair.laba + dilepas.laba + dilepas.returDana + belum.laba + cod.laba;
   const kartuTotal = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <View style={styles.cardHead}>
         <Text style={styles.cardTitle}>Total Perkiraan</Text>
       </View>
       <Row label="Laba sudah cair (sebelum iklan)" value={rupiah(cair.laba + cair.biayaIklan)} />
+      {dilepas.ada && <Row label="Laba sudah dilepas marketplace" value={rupiah(dilepas.laba)} />}
+      {dilepas.ada && dilepas.returJumlah > 0 && <Row label="Retur/refund yang sudah dilepas" value={rupiah(dilepas.returDana)} color={labaColor(dilepas.returDana)} />}
       <Row label="Estimasi laba belum cair" value={rupiah(belum.laba)} />
       <Row label="Perkiraan laba COD / belum terdaftar" value={rupiah(cod.laba)} />
       <Row label="Biaya iklan Shopee Ads" value={rupiah(-cair.biayaIklan)} color="#dc2626" />
-      <Row label="Total laba bersih" value={rupiah(cair.laba + belum.laba + cod.laba)} strong color={labaColor(cair.laba + belum.laba + cod.laba)} />
+      <Row label="Total laba bersih" value={rupiah(totalLaba)} strong color={labaColor(totalLaba)} />
       <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace. Perkiraan COD memakai rata-rata potongan, bukan angka pasti.</Text>
     </View>
   );
@@ -503,7 +645,7 @@ function LabaMarketplaceContent() {
     <ScrollView horizontal showsHorizontalScrollIndicator>
       <View>
         <View style={[styles.tr, styles.trHead]}>
-          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Perkiraan Laba COD', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
+          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Laba Dilepas MP', 'Retur Dilepas', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Perkiraan Laba COD', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
             <Text key={h} style={[styles.th, i === 0 ? styles.colToko : styles.colNum]}>{h}</Text>
           ))}
         </View>
@@ -519,10 +661,12 @@ function LabaMarketplaceContent() {
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaCair), fontWeight: '700' }]}>{rupiah(r.labaCair)}</Text>
             <View style={styles.colNum}>{iklanSel(r)}</View>
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.belumDicatat}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaDilepas) }]}>{r.jumlahDilepas > 0 ? `${rupiah(r.labaDilepas)} (${r.jumlahDilepas})` : '-'}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.returDana) }]}>{r.returDana ? rupiah(r.returDana) : '-'}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.danaBelum == null ? '-' : rupiah(r.danaBelum)}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaBelum), fontWeight: '700' }]}>{r.labaBelum == null ? '-' : rupiah(r.labaBelum)}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaCod ?? null), fontWeight: '700' }]}>{r.labaCod == null ? '-' : rupiah(r.labaCod)}</Text>
-            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.tanpaHpp}</Text>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.tanpaHpp + r.tanpaHppCair}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.total), fontWeight: '800' }]}>{rupiah(r.total)}</Text>
           </View>
         ))}
@@ -538,6 +682,9 @@ function LabaMarketplaceContent() {
           </View>
           <Row label="Laba cair" value={rupiah(r.labaCair)} color={labaColor(r.labaCair)} />
           <Row label="Biaya iklan" value={r.iklan != null ? rupiah(-r.iklan) : (r.iklanStatus ? IKLAN_LABEL[r.iklanStatus] || '-' : '-')} color={r.iklan != null ? '#dc2626' : '#b45309'} />
+          {(r.jumlahDilepas > 0 || r.returDana !== 0) && (
+            <Row label={`Dilepas marketplace (${r.jumlahDilepas} pesanan)`} value={rupiah(r.labaDilepas + r.returDana)} color={labaColor(r.labaDilepas + r.returDana)} />
+          )}
           <Row label="Est. laba belum cair" value={r.labaBelum == null ? '-' : rupiah(r.labaBelum)} color={labaColor(r.labaBelum)} />
           <Row label="Perkiraan laba COD" value={r.labaCod == null ? '-' : rupiah(r.labaCod)} color={labaColor(r.labaCod ?? null)} />
           <Row label="Total laba bersih" value={rupiah(r.total)} strong color={labaColor(r.total)} />
@@ -545,7 +692,7 @@ function LabaMarketplaceContent() {
             Omset cair {rupiah(r.omset)} · potongan {rupiah(r.potongan)} · HPP {rupiah(r.hpp)}
             {r.danaBelum != null ? ` · est. dana belum cair ${rupiah(r.danaBelum)}` : ''}
             {r.belumDicatat > 0 ? ` · ${r.belumDicatat} belum dicatat Penarikan` : ''}
-            {r.tanpaHpp > 0 ? ` · ${r.tanpaHpp} tanpa HPP` : ''}
+            {r.tanpaHpp + r.tanpaHppCair > 0 ? ` · ${r.tanpaHpp + r.tanpaHppCair} tanpa HPP` : ''}
           </Text>
         </View>
       ))}
@@ -651,6 +798,7 @@ function LabaMarketplaceContent() {
         <View style={wide ? styles.rowWide : undefined}>
           {kartuCair}
           {kartuBelum}
+          {kartuDilepas}
           {kartuCod}
           {kartuTotal}
         </View>
@@ -669,6 +817,39 @@ function LabaMarketplaceContent() {
             <Text style={styles.alertText}>{t.nama_toko}: estimasi belum cair gagal diambil ({t.error}).</Text>
           </View>
         ))}
+
+        {dilepas.errors.map(e => (
+          <View key={`dl-${e.id}`} style={styles.alert}>
+            <Ionicons name="warning" size={16} color="#b45309" />
+            <Text style={styles.alertText}>{e.nama}: pesanan yang sudah dilepas marketplace tidak lengkap diambil ({e.pesan}). Laba toko ini bisa kurang dari sebenarnya.</Text>
+          </View>
+        ))}
+        {dilepas.kontrol && (
+          <View style={[styles.alert, dilepas.kontrol.tak > 0 ? styles.alertDanger : styles.alertInfo, { flexDirection: 'column' }]}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              <Ionicons name={dilepas.kontrol.tak > 0 ? 'alert-circle' : 'checkmark-circle'} size={16} color={dilepas.kontrol.tak > 0 ? '#b91c1c' : '#1d4ed8'} />
+              <Text style={[styles.alertText, { color: dilepas.kontrol.tak > 0 ? '#991b1b' : '#1e40af' }]}>
+                Kontrol: {dilepas.kontrol.aktif} pesanan aktif = {dilepas.kontrol.tercatat} tercatat + {dilepas.kontrol.dilepas} dilepas + {dilepas.kontrol.belumCair} belum cair + {dilepas.kontrol.cod} COD + {dilepas.kontrol.tak} tak terklasifikasi
+              </Text>
+            </View>
+            {dilepas.kontrol.tak > 0 && (
+              <>
+                <Text style={[styles.alertText, { color: '#991b1b', marginTop: 4 }]}>
+                  {dilepas.kontrol.tak} pesanan (omset {rupiah(dilepas.kontrol.takOmset)}) belum bisa digolongkan dan TIDAK masuk laba. Periksa pesanan ini.
+                </Text>
+                <TouchableOpacity onPress={() => setShowTak(v => !v)} style={{ marginTop: 4 }}>
+                  <Text style={styles.linkText}>{showTak ? 'Sembunyikan daftar' : 'Lihat daftar'}</Text>
+                </TouchableOpacity>
+                {showTak && dilepas.takList.slice(0, 100).map(p => (
+                  <Text key={`${p.nama_toko}-${p.id_online}`} style={styles.takRow}>
+                    {p.id_online} · {p.nama_toko} · {p.status} · {p.omset == null ? '-' : rupiah(p.omset)}
+                  </Text>
+                ))}
+                {showTak && dilepas.takList.length > 100 && <Text style={styles.takRow}>... dan {dilepas.takList.length - 100} lainnya</Text>}
+              </>
+            )}
+          </View>
+        )}
 
         {/* Per toko */}
         <View style={styles.card}>
@@ -737,6 +918,10 @@ const styles = StyleSheet.create({
   dateText: { fontSize: 13.5, color: '#111827' },
   dateDivider: { fontSize: 16, color: '#6b7280' },
   alert: { flexDirection: 'row', gap: 6, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', borderRadius: 8, padding: 10, marginBottom: 12 },
+  alertDanger: { backgroundColor: '#fef2f2', borderColor: '#fecaca' },
+  alertInfo: { backgroundColor: '#eff6ff', borderColor: '#bfdbfe' },
+  linkText: { fontSize: 12.5, fontWeight: '700', color: '#b91c1c', textDecorationLine: 'underline' },
+  takRow: { fontSize: 11.5, color: '#7f1d1d', marginTop: 3 },
   alertText: { flex: 1, fontSize: 12.5, color: '#92400e' },
   tr: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: '#f0f1f3', paddingVertical: 8 },
   trHead: { backgroundColor: '#f9fafb', borderBottomColor: '#e5e7eb' },
