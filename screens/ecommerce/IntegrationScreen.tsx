@@ -42,6 +42,12 @@ export default function IntegrationScreen() {
   const route = useRoute();
 
   const [shops, setShops] = useState<Shop[]>([]);
+  const [waAkun, setWaAkun] = useState<Array<{ phone_number_id: string; display_phone_number: string | null; nama_tampilan: string | null; status: string }>>([]);
+  useEffect(() => {
+    ApiService.get('/api/whatsapp/akun')
+      .then((res) => { if (res?.status) setWaAkun(res.akun || []); })
+      .catch(() => { /* status WhatsApp opsional */ });
+  }, []);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -346,6 +352,30 @@ export default function IntegrationScreen() {
       >
         <Text style={styles.sectionTitle}>Tambah Toko Baru</Text>
         {renderPlatformButtons()}
+
+        <Text style={[styles.sectionTitle, { marginTop: 20 }]}>WhatsApp</Text>
+        {waAkun.length === 0 ? (
+          <Text style={{ color: '#6b7280', fontSize: 13 }}>
+            Belum ada nomor WhatsApp terhubung. Hubungkan lewat web (menu Integrasi), lalu pesan pelanggan bisa dibaca dan dibalas di menu Chat WhatsApp.
+          </Text>
+        ) : (
+          waAkun.map((a) => (
+            <TouchableOpacity
+              key={a.phone_number_id}
+              style={{ flexDirection: 'row', alignItems: 'center', padding: 12, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 10, marginBottom: 8, backgroundColor: '#fff' }}
+              onPress={() => (navigation as any).navigate('WhatsAppChat')}
+            >
+              <Ionicons name="logo-whatsapp" size={26} color="#25D366" />
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={{ fontWeight: '700', color: '#111827' }}>{a.nama_tampilan || 'WhatsApp Business'}</Text>
+                <Text style={{ color: '#6b7280', fontSize: 12 }}>
+                  {a.display_phone_number || a.phone_number_id} · {a.status === 'aktif' ? 'Terhubung' : 'Perlu dihubungkan ulang (lewat web)'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#9ca3af" />
+            </TouchableOpacity>
+          ))
+        )}
 
         <Text style={[styles.sectionTitle, { marginTop: 20 }]}>Toko Terhubung</Text>
         {loading && !refreshing ? (

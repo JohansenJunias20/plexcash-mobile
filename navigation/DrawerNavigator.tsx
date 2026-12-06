@@ -89,6 +89,8 @@ import PesanBarangScreen from '../screens/transaksi/PesanBarangScreen';
 import DiskonScreen from '../screens/ecommerce/Diskon/DiskonScreen';
 import IklanShopeeScreen from '../screens/ecommerce/IklanShopeeScreen';
 import EcommerceChatScreen from '../screens/ecommerce/EcommerceChatScreen';
+import WhatsAppChatScreen from '../screens/ecommerce/whatsapp/WhatsAppChatScreen';
+import WhatsAppChatDetailScreen from '../screens/ecommerce/whatsapp/WhatsAppChatDetailScreen';
 import EcommerceChatDetailScreenBase from '../screens/ecommerce/EcommerceChatDetailScreen';
 import NotifikasiScreen from '../screens/ecommerce/NotifikasiScreen';
 import PenarikanScreen from '../screens/ecommerce/PenarikanScreen';
@@ -147,6 +149,7 @@ const PesananV2Stack = createNativeStackNavigator();
 const PenarikanStack = createNativeStackNavigator();
 const DashboardStack = createNativeStackNavigator();
 const EcommerceChatStack = createNativeStackNavigator();
+const WhatsAppChatStack = createNativeStackNavigator();
 const NaikkanProdukStack = createNativeStackNavigator();
 const ProsesOtomatisStack = createNativeStackNavigator();
 const FlashSaleStack = createNativeStackNavigator();
@@ -337,6 +340,13 @@ const ScanSearchStackScreen = () => (
     <ScanSearchStack.Screen name="LabelPreview" component={LabelPreviewScreen} />
     <ScanSearchStack.Screen name="NewOnline" component={NewOnlineScreen} />
   </ScanSearchStack.Navigator>
+);
+
+const WhatsAppChatStackScreen = () => (
+  <WhatsAppChatStack.Navigator screenOptions={{ headerShown: false }}>
+    <WhatsAppChatStack.Screen name="WhatsAppChatMain" component={WhatsAppChatScreen} />
+    <WhatsAppChatStack.Screen name="WhatsAppChatDetail" component={WhatsAppChatDetailScreen} />
+  </WhatsAppChatStack.Navigator>
 );
 
 const EcommerceChatStackScreen = () => (
@@ -550,6 +560,7 @@ const DrawerNavigatorContent = () => {
       <Drawer.Screen name="Pesanan" component={OrdersStackScreen} />
       <Drawer.Screen name="PesananV2" component={PesananV2StackScreen} />
       <Drawer.Screen name="EcommerceChat" component={EcommerceChatStackScreen} />
+      <Drawer.Screen name="WhatsAppChat" component={WhatsAppChatStackScreen} />
       <Drawer.Screen name="Notifikasi" component={NotifikasiScreen} />
       <Drawer.Screen name="Penarikan" component={PenarikanStackScreen} />
       <Drawer.Screen name="ReturOnline" component={ReturOnlineScreen} />

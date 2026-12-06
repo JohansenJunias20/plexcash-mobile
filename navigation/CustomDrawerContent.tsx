@@ -375,6 +375,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
 
       {checkAccess(a?.ecommerce?.pesanan) && <DrawerItem label="Pesanan V2" icon="list-circle" onPress={() => navigation.navigate('PesananV2')} active={currentRoute === 'PesananV2'} badge="NEW" />}
       {checkAccess(a?.ecommerce?.ecommerce_chat) && <DrawerItem label="Chat" icon="chatbubbles" onPress={() => navigation.navigate('EcommerceChat')} active={currentRoute === 'EcommerceChat'} />}
+      {checkAccess(a?.ecommerce?.ecommerce_chat) && <DrawerItem label="Chat WhatsApp" icon="logo-whatsapp" onPress={() => navigation.navigate('WhatsAppChat')} active={currentRoute === 'WhatsAppChat'} />}
       {SHOW_UNFINISHED_MENUS && checkAccess(a?.ecommerce?.notifikasi) &&<DrawerItem label="Notifikasi" icon="notifications" onPress={() => navigation.navigate('Notifikasi')} active={currentRoute === 'Notifikasi'} />}
       {checkAccess(a?.ecommerce?.penarikan) && <DrawerItem label="Penarikan" icon="wallet" onPress={() => navigation.navigate('Penarikan')} active={currentRoute === 'Penarikan'} />}
       {checkAccess(a?.ecommerce?.returonline) && <DrawerItem label="Retur Online" icon="return-up-back" onPress={() => navigation.navigate('ReturOnline')} active={currentRoute === 'ReturOnline'} />}
