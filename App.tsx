@@ -140,6 +140,9 @@ const AppContent = (): React.JSX.Element => {
       <NavigationContainer ref={navigationRef}>
         {/* <RootNavigator /> */}
         <DrawerNavigator />
+        {/* Tautan "Atur qty & Export PDF" per supplier dari email Reminder PO (plexcash://po-reminder).
+            Di dalam NavigationContainer karena menu barang di modalnya bisa pindah layar. */}
+        <PoAturLinkHandler />
       </NavigationContainer>
 
       {/* Update Modal - Always check on app start */}
@@ -170,8 +173,6 @@ const AppContent = (): React.JSX.Element => {
       {/* Instant Order Alarm - full-screen, shows above any screen while app is open */}
       <OrderAlarmModal />
 
-      {/* Tautan "Atur qty & Export PDF" per supplier dari email Reminder PO (plexcash://po-reminder) */}
-      <PoAturLinkHandler />
       {/* Kembali dari otorisasi marketplace di browser (plexcash://integration) */}
       <IntegrationLinkHandler />
       <PendingDeletionGate />

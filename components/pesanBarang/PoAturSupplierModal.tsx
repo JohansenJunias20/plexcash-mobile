@@ -9,6 +9,8 @@ import ApiService from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import TopJualItemMenu, { TopJualItem } from '../TopJualItemMenu';
 
 /**
  * "Atur qty & Export PDF" per supplier dari tombol di email Reminder PO.
@@ -139,6 +141,23 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const [adding, setAdding] = useState(false);
   const reqId = useRef(0);
 
+  // Menu barang (Kelola Online, Kartu Stok, Pre Order, Laporan). Bila dari menu itu user pindah layar,
+  // modal disembunyikan (isian qty tetap ada) dan muncul tombol "Kembali ke Atur PO".
+  const navigation = useNavigation<any>();
+  const [menuItem, setMenuItem] = useState<TopJualItem | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const menuUsed = useRef(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = navigation.addListener('state', () => {
+      if (!menuUsed.current) return;
+      menuUsed.current = false;
+      // jeda: modal anak (Pre Order) harus selesai tertutup dulu, kalau tidak iOS bisa tersangkut
+      timer = setTimeout(() => setHidden(true), 400);
+    });
+    return () => { unsubscribe(); if (timer) clearTimeout(timer); };
+  }, [navigation]);
+
   const addRow = (r: Row) => {
     if (rows.some((x) => x.id === r.id)) return;
     setRows((prev) => [...prev, { ...r, qty_email: 0, added: true }]);
@@ -149,6 +168,7 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
 
   useEffect(() => {
     const id = ++reqId.current;
+    setHidden(false); setMenuItem(null);
     setLoading(true); setError(''); setRows([]); setMissing(0);
     ApiService.get(`/get/po-reminder/items?i=${encodeURIComponent(link.i)}`)
       .then((j) => {
@@ -200,6 +220,8 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
       <TouchableOpacity hitSlop={8} onPress={() => setChecked((c) => ({ ...c, [r.id]: !c[r.id] }))}>
         <Ionicons name={checked[r.id] ? 'checkbox' : 'square-outline'} size={24} color="#4F46E5" />
       </TouchableOpacity>
+      <TouchableOpacity style={styles.itemTap} activeOpacity={0.6}
+        onPress={() => { menuUsed.current = true; setMenuItem({ id: r.id, nama: r.nama, sku: r.sku }); }}>
       {r.gambar ? <Image source={{ uri: r.gambar }} style={styles.img} /> : <View style={[styles.img, { backgroundColor: '#EEF0F4' }]} />}
       <View style={{ flex: 1 }}>
         <Text style={styles.nama} numberOfLines={2}>{r.nama}</Text>
@@ -209,13 +231,24 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
           : <Text style={styles.meta}>Qty PO email {r.qty_email}{r.qty_po_sekarang !== r.qty_email ? ` (sekarang ${r.qty_po_sekarang})` : ''}</Text>}
         {!r.perlu_po && !r.added && <Text style={[styles.meta, { color: '#047857' }]}>Sudah tidak perlu di-PO saat ini ({r.status})</Text>}
       </View>
+      </TouchableOpacity>
       <TextInput style={styles.qty} keyboardType="number-pad" value={qty[r.id] ?? ''} selectTextOnFocus
         onChangeText={(v) => setQty((s) => ({ ...s, [r.id]: v.replace(/[^0-9]/g, '') }))} />
     </View>
   );
 
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
+    <>
+    {hidden && (
+      <View style={[styles.backPill, { bottom: insets.bottom + 90 }]}>
+        <TouchableOpacity style={styles.rowCenter} onPress={() => setHidden(false)}>
+          <Ionicons name="arrow-back" size={18} color="#FFF" />
+          <Text style={styles.btnText}>Kembali ke Atur PO</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onClose} hitSlop={10}><Ionicons name="close" size={18} color="#C7D2FE" /></TouchableOpacity>
+      </View>
+    )}
+    <Modal visible={!hidden} animationType="slide" onRequestClose={onClose}>
       <View style={[styles.full, { paddingTop: insets.top }]}>
         <View style={styles.header}>
           <TouchableOpacity onPress={onClose} hitSlop={8}><Ionicons name="close" size={24} color="#374151" /></TouchableOpacity>
@@ -264,8 +297,10 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
             <TambahBarangPanel existing={new Set(rows.map((r) => r.id))} supplierNama={link.n} onAdd={addRow} onClose={() => setAdding(false)} />
           </View>
         )}
+        <TopJualItemMenu item={menuItem} onClose={() => setMenuItem(null)} />
       </View>
     </Modal>
+    </>
   );
 }
 
@@ -295,10 +330,10 @@ export default function PoAturLinkHandler() {
   }, []);
 
   if (!link || !isAuthenticated) return null;
-  // Handler ini dipasang di luar NavigationContainer, dan aplikasi tidak punya SafeAreaProvider di root:
+  // Handler ini dipasang di dalam NavigationContainer (menu barang butuh navigasi), dan aplikasi tidak punya SafeAreaProvider di root:
   // tanpa provider sendiri, useSafeAreaInsets di modal melempar error dan aplikasi crash saat dibuka dari tautan.
   return (
-    <SafeAreaProvider>
+    <SafeAreaProvider style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <AturPoErrorBoundary key={link.i} onClose={() => setLink(null)}>
         <AturPoModal link={link} onClose={() => setLink(null)} />
       </AturPoErrorBoundary>
@@ -315,6 +350,8 @@ const styles = StyleSheet.create({
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   toolText: { fontSize: 13, color: '#374151', fontWeight: '600' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
+  itemTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  backPill: { position: 'absolute', right: 14, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#4F46E5', borderRadius: 24, paddingVertical: 11, paddingHorizontal: 16, elevation: 6 },
   img: { width: 48, height: 48, borderRadius: 6, borderWidth: 1, borderColor: '#DFE3EA' },
   nama: { fontSize: 13.5, fontWeight: '600', color: '#111827' },
   qty: { width: 64, borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, paddingVertical: 6, paddingHorizontal: 8, textAlign: 'right', fontSize: 15, fontWeight: '700', backgroundColor: '#FFF', color: '#111827' },
