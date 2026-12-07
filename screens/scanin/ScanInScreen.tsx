@@ -10,7 +10,7 @@ import ApiService from '../../services/api';
 import { ResepReturMasalah, pesanResepReturBelumDiatur } from '../../services/ecommerce/returResepWarning';
 import { Audio } from 'expo-av';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, tangkapLaluUnggah, tanya } from './unboxingMedia';
+import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, lampiranJenis, tangkapLaluUnggah, tanya } from './unboxingMedia';
 import { RekamVideoHost } from './RekamVideoModal';
 import RiwayatScanInModal from './RiwayatScanInModal';
 
@@ -20,7 +20,7 @@ interface ScannedOrder {
   timestamp: Date;
   status: 'success' | 'error';
   message?: string;
-  idOrder?: string | null; // nomor pesanan untuk lampiran (hanya scan sukses)
+  idOrder?: string | null; // nomor pesanan untuk lampiran (scan sukses, atau resi yang sudah pernah di-scan)
   video?: MediaInfo;
   foto?: MediaInfo;
 }
@@ -285,19 +285,41 @@ export default function ScanInScreen(): JSX.Element {
         await playSound('error');
 
         // Error - resi already exists or validation failed
+        // Resi yang sudah pernah di-scan tetap bisa diberi video unboxing / foto resi bila belum ada.
+        // Server baru mengirim id_online/platform/invoice; server lama tidak (tombol tidak muncul).
+        const lama = response?.reason === 'Resi already scanned in' ? response?.data : null;
+        const idOrderLama = lama ? idOrderDari(lama) : null;
+        const errorKey = buatKey();
         const errorOrder: ScannedOrder = {
-          key: buatKey(),
+          key: errorKey,
           orderNumber: data,
           timestamp: new Date(),
           status: 'error',
           message: response?.reason || 'Unknown error',
+          idOrder: idOrderLama,
         };
 
         setScannedOrders(prev => [errorOrder, ...prev]);
 
+        let kurang: MediaJenis[] = [];
+        if (idOrderLama) {
+          const ids = Array.from(new Set([idOrderLama, lama?.id_online].filter(Boolean).map(String)));
+          const hasil = await Promise.all(ids.map(id =>
+            ApiService.get(`/google-drive/attachments?type=ecommerce_pesanan&id=${encodeURIComponent(id)}`).catch(() => null)));
+          const files = hasil.flatMap((r: any) => (r?.status ? r.data || [] : []));
+          (['video', 'foto'] as MediaJenis[]).forEach(j => {
+            const ada = lampiranJenis(files, j);
+            if (ada.length) ubahOrder(errorKey, { [j]: { status: 'tersimpan', pesan: `${LABEL[j]} sudah ada`, link: ada[0]?.web_view_link } } as Partial<ScannedOrder>);
+            else kurang.push(j);
+          });
+        }
+
+        const pesanGagal = response?.data?.message || response?.reason || 'Resi sudah pernah di-scan sebelumnya';
         Alert.alert(
           '✗ Scan Gagal',
-          response?.data?.message || response?.reason || 'Resi sudah pernah di-scan sebelumnya',
+          kurang.length
+            ? `${pesanGagal}\n\n${kurang.map(j => LABEL[j]).join(' dan ')} belum ada. Ketuk tombolnya di kartu resi untuk menambahkan.`
+            : pesanGagal,
           [
             {
               text: 'OK',
@@ -403,7 +425,7 @@ export default function ScanInScreen(): JSX.Element {
         </Text>
         {item.video && <MediaStatusBaris jenis="video" info={item.video} />}
         {item.foto && <MediaStatusBaris jenis="foto" info={item.foto} />}
-        {item.status === 'success' && (
+        {(item.status === 'success' || !!item.idOrder) && (
           <View style={styles.mediaTombolRow}>
             {(['video', 'foto'] as MediaJenis[])
               .filter(j => !item[j] || item[j]!.status === 'gagal' || item[j]!.status === 'batal')
