@@ -6,10 +6,11 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import ApiService from '../../services/api';
 import { bukaPerekamVideo } from './RekamVideoModal';
+import { mintaCatatanUnboxing } from './CatatanUnboxingModal';
 
 export type MediaJenis = 'video' | 'foto';
 export type MediaStatus = 'merekam' | 'mengunggah' | 'tersimpan' | 'gagal' | 'batal';
-export interface MediaInfo { status: MediaStatus; pesan?: string; link?: string }
+export interface MediaInfo { status: MediaStatus; pesan?: string; link?: string; catatan?: string }
 
 // Batas durasi satu rekaman (detik) agar ukuran file tetap wajar untuk diunggah.
 export const VIDEO_MAX_DETIK = 300;
@@ -59,7 +60,9 @@ async function ambilMedia(jenis: MediaJenis): Promise<Berkas | null> {
   return hasil.assets[0];
 }
 
-async function unggahMedia(jenis: MediaJenis, idOrder: string | null, resi: string, asset: Berkas) {
+type Terunggah = { file_id: string; file_name: string; mime_type: string; web_view_link?: string };
+
+async function unggahKeDrive(jenis: MediaJenis, idOrder: string | null, resi: string, asset: Berkas): Promise<Terunggah> {
   const ext = (asset.uri.split('?')[0].split('.').pop() || (jenis === 'video' ? 'mp4' : 'jpg')).toLowerCase();
   const nama = (idOrder || resi).replace(/[^a-zA-Z0-9\-_]/g, '_');
   const namaFile = `${AWALAN[jenis]}${nama}_${stempelWaktu(new Date())}.${ext}`;
@@ -74,17 +77,18 @@ async function unggahMedia(jenis: MediaJenis, idOrder: string | null, resi: stri
     // Server menyimpan di server sendiri karena Google Drive terputus
     throw new Error('Google Drive terputus, file tidak masuk Google Drive. Hubungkan ulang di Setting.');
   }
+  return { file_id: up.file_id, file_name: up.file_name || namaFile, mime_type: up.mime_type || tipe, web_view_link: up.web_view_link };
+}
 
-  let tertaut = false;
-  if (idOrder) {
-    const link = await ApiService.post('/google-drive/link-attachments', {
-      type: 'ecommerce_pesanan',
-      transaction_id: idOrder,
-      files: [{ file_id: up.file_id, file_name: up.file_name || namaFile, mime_type: up.mime_type || tipe, web_view_link: up.web_view_link }],
-    }).catch(() => null);
-    tertaut = !!link?.status;
-  }
-  return { link: up.web_view_link as string | undefined, tertaut };
+// Tautkan ke pesanan sebagai lampiran; catatan (opsional) ikut disimpan server.
+async function tautkan(idOrder: string | null, f: Terunggah, catatan: string) {
+  if (!idOrder) return { tertaut: false, catatanTersimpan: false };
+  const link = await ApiService.post('/google-drive/link-attachments', {
+    type: 'ecommerce_pesanan',
+    transaction_id: idOrder,
+    files: [{ ...f, ...(catatan ? { catatan } : {}) }],
+  }).catch(() => null);
+  return { tertaut: !!link?.status, catatanTersimpan: !!link?.catatan_tersimpan };
 }
 
 // Buka kamera (ditunggu), lalu unggah di latar belakang. onSelesai dipanggil setelah unggah selesai (berhasil/gagal).
@@ -109,18 +113,25 @@ export async function tangkapLaluUnggah(
     return;
   }
   setInfo({ status: 'mengunggah' });
-  unggahMedia(jenis, idOrder, resi, asset)
-    .then(r => {
-      setInfo({
-        status: 'tersimpan',
-        link: r.link,
-        pesan: r.tertaut ? undefined : `${LABEL[jenis]} tersimpan di Google Drive (belum jadi lampiran pesanan)`,
-      });
+  // Unggah langsung berjalan; selama itu pengguna boleh mengisi catatan video (mis. barang hilang/rusak).
+  const unggah = unggahKeDrive(jenis, idOrder, resi, asset);
+  unggah.catch(() => {}); // ditangani di bawah; cegah peringatan unhandled selama dialog catatan terbuka
+  const catatan = jenis === 'video' && idOrder ? await mintaCatatanUnboxing(resi) : '';
+  if (catatan) setInfo({ status: 'mengunggah', catatan });
+  unggah
+    .then(async f => {
+      const r = await tautkan(idOrder, f, catatan);
+      const pesan = !r.tertaut
+        ? `${LABEL[jenis]} tersimpan di Google Drive (belum jadi lampiran pesanan)`
+        : catatan && !r.catatanTersimpan
+          ? `${LABEL[jenis]} tersimpan, tetapi catatan belum bisa disimpan (server belum diperbarui)`
+          : undefined;
+      setInfo({ status: 'tersimpan', link: f.web_view_link, catatan: catatan || undefined, pesan });
       onSelesai?.(true);
     })
     .catch((e: any) => {
       console.error('[ScanIn] Gagal unggah', jenis, e);
-      setInfo({ status: 'gagal', pesan: e?.message || 'Gagal mengunggah' });
+      setInfo({ status: 'gagal', pesan: e?.message || 'Gagal mengunggah', catatan: catatan || undefined });
       Alert.alert(`${LABEL[jenis]} gagal diunggah`, `Resi ${resi}: ${e?.message || 'Gagal mengunggah'}`);
       onSelesai?.(false);
     });
@@ -140,6 +151,7 @@ export function MediaStatusBaris({ jenis, info }: { jenis: MediaJenis; info: Med
     ? `${LABEL[jenis]} gagal: ${info.pesan}`
     : info.pesan || t.teks(LABEL[jenis]);
   return (
+    <>
     <TouchableOpacity style={gaya.baris} disabled={!info.link} onPress={() => info.link && Linking.openURL(info.link)}>
       {info.status === 'mengunggah'
         ? <ActivityIndicator size="small" color={t.warna} />
@@ -148,10 +160,22 @@ export function MediaStatusBaris({ jenis, info }: { jenis: MediaJenis; info: Med
         {teks}{info.link ? ' (ketuk untuk buka)' : ''}
       </Text>
     </TouchableOpacity>
+    {info.catatan ? <CatatanTeks catatan={info.catatan} /> : null}
+    </>
+  );
+}
+
+/** Catatan video unboxing (dari dialog setelah rekam / dari server lewat /google-drive/attachments). */
+export function CatatanTeks({ catatan }: { catatan: string }) {
+  return (
+    <Text style={gaya.catatan}>
+      <Text style={{ fontWeight: '700' }}>Catatan: </Text>{catatan}
+    </Text>
   );
 }
 
 const gaya = StyleSheet.create({
   baris: { flexDirection: 'row', alignItems: 'center', marginTop: 6, backgroundColor: '#FFFFFF', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, alignSelf: 'flex-start' },
   teks: { fontSize: 12, fontWeight: '600', marginLeft: 6, flexShrink: 1 },
+  catatan: { marginTop: 4, fontSize: 12, color: '#9A3412', backgroundColor: '#FFF7ED', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, alignSelf: 'flex-start' },
 });

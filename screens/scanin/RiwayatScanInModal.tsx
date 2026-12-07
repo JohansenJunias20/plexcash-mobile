@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
-import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, lampiranJenis, tangkapLaluUnggah } from './unboxingMedia';
+import { CatatanTeks, MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, lampiranJenis, tangkapLaluUnggah } from './unboxingMedia';
 import { RekamVideoHost } from './RekamVideoModal';
 
 interface Props {
@@ -151,10 +151,13 @@ export default function RiwayatScanInModal({ visible, onClose, gdriveConnected }
                       <Text style={gaya.kosong}>Belum ada</Text>
                     ) : (
                       ada.map((f: any) => (
-                        <TouchableOpacity key={f.file_id || f.id} style={gaya.file} onPress={() => f.web_view_link && Linking.openURL(f.web_view_link)}>
-                          <Ionicons name={jenis === 'video' ? 'play-circle-outline' : 'image-outline'} size={16} color="#2563EB" />
-                          <Text style={gaya.fileTeks} numberOfLines={1}>{f.file_name}</Text>
-                        </TouchableOpacity>
+                        <View key={f.file_id || f.id}>
+                          <TouchableOpacity style={gaya.file} onPress={() => f.web_view_link && Linking.openURL(f.web_view_link)}>
+                            <Ionicons name={jenis === 'video' ? 'play-circle-outline' : 'image-outline'} size={16} color="#2563EB" />
+                            <Text style={gaya.fileTeks} numberOfLines={1}>{f.file_name}</Text>
+                          </TouchableOpacity>
+                          {f.catatan ? <CatatanTeks catatan={f.catatan} /> : null}
+                        </View>
                       ))
                     )}
                     {m[jenis] && <MediaStatusBaris jenis={jenis} info={m[jenis]!} />}

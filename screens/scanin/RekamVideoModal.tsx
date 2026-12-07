@@ -6,6 +6,7 @@ import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } fr
 import { Camera, useCameraDevice, useCameraFormat, useCameraPermission } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
+import { CatatanUnboxingHost } from './CatatanUnboxingModal';
 
 export type HasilRekam = { uri: string; mimeType: string } | null; // null = dibatalkan
 
@@ -23,7 +24,7 @@ export function bukaPerekamVideo(maxDetik: number): Promise<HasilRekam> {
 const toUri = (p: string) => (p.startsWith('file://') ? p : `file://${p}`);
 const mmss = (d: number) => `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`;
 
-/** Pasang sekali di setiap layar/modal yang bisa merekam video unboxing. */
+/** Pasang sekali di setiap layar/modal yang bisa merekam video unboxing (juga memasang dialog catatan). */
 export function RekamVideoHost() {
   const [maxDetik, setMaxDetik] = useState(0); // 0 = tertutup
   const janji = useRef<{ resolve: (h: HasilRekam) => void; reject: (e: Error) => void } | null>(null);
@@ -50,13 +51,18 @@ export function RekamVideoHost() {
     if (j) setTimeout(() => selesai(j), 700);
   };
 
-  if (!maxDetik) return null;
   return (
-    <RekamVideoModal
-      maxDetik={maxDetik}
-      onSelesai={h => akhiri(j => j.resolve(h))}
-      onGagal={e => akhiri(j => j.reject(e))}
-    />
+    <>
+      {maxDetik ? (
+        <RekamVideoModal
+          maxDetik={maxDetik}
+          onSelesai={h => akhiri(j => j.resolve(h))}
+          onGagal={e => akhiri(j => j.reject(e))}
+        />
+      ) : null}
+      {/* dialog catatan setelah video direkam ikut dipasang di sini (ScanInScreen + modal Riwayat) */}
+      <CatatanUnboxingHost />
+    </>
   );
 }
 

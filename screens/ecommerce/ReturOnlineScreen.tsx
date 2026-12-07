@@ -30,7 +30,7 @@ import RNPrint from 'react-native-print';
 import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
-import { MediaInfo, MediaJenis, MediaStatusBaris, lampiranJenis, tangkapLaluUnggah } from '../scanin/unboxingMedia';
+import { CatatanTeks, MediaInfo, MediaJenis, MediaStatusBaris, lampiranJenis, tangkapLaluUnggah } from '../scanin/unboxingMedia';
 
 // Platform UI Styling Utilities
 const PLATFORM_BRANDS: { [key: string]: { color: string; label: string; icon: string } } = {
@@ -3210,16 +3210,18 @@ export default function ReturOnlineScreen() {
                             {jenis === 'video' ? 'Video unboxing dari Scan In' : 'Foto resi'}
                           </Text>
                           {files.map((f: any, i: number) => (
-                            <TouchableOpacity
-                              key={f.file_id || i}
-                              style={[styles.actionBtnDetail, { backgroundColor: jenis === 'video' ? '#2563eb' : '#0891b2', marginBottom: 6 }]}
-                              onPress={() => f.web_view_link && Linking.openURL(f.web_view_link)}
-                            >
-                              <Ionicons name={jenis === 'video' ? 'play' : 'image'} size={18} color="#fff" style={{ marginRight: 6 }} />
-                              <Text style={styles.actionBtnTextDetail}>
-                                {jenis === 'video' ? 'PUTAR VIDEO' : 'LIHAT FOTO RESI'}{files.length > 1 ? ` ${i + 1}` : ''}
-                              </Text>
-                            </TouchableOpacity>
+                            <View key={f.file_id || i} style={{ marginBottom: 6 }}>
+                              <TouchableOpacity
+                                style={[styles.actionBtnDetail, { backgroundColor: jenis === 'video' ? '#2563eb' : '#0891b2' }]}
+                                onPress={() => f.web_view_link && Linking.openURL(f.web_view_link)}
+                              >
+                                <Ionicons name={jenis === 'video' ? 'play' : 'image'} size={18} color="#fff" style={{ marginRight: 6 }} />
+                                <Text style={styles.actionBtnTextDetail}>
+                                  {jenis === 'video' ? 'PUTAR VIDEO' : 'LIHAT FOTO RESI'}{files.length > 1 ? ` ${i + 1}` : ''}
+                                </Text>
+                              </TouchableOpacity>
+                              {f.catatan ? <CatatanTeks catatan={f.catatan} /> : null}
+                            </View>
                           ))}
                         </View>
                       );
