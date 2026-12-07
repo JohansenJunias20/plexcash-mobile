@@ -9,10 +9,9 @@ import { useNavigation, DrawerActions, useIsFocused } from '@react-navigation/na
 import ApiService from '../../services/api';
 import { ResepReturMasalah, pesanResepReturBelumDiatur } from '../../services/ecommerce/returResepWarning';
 import { Audio } from 'expo-av';
-import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-type VideoStatus = 'merekam' | 'mengunggah' | 'tersimpan' | 'gagal' | 'batal';
+import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, tangkapLaluUnggah, tanya } from './unboxingMedia';
+import RiwayatScanInModal from './RiwayatScanInModal';
 
 interface ScannedOrder {
   key: string;
@@ -20,23 +19,16 @@ interface ScannedOrder {
   timestamp: Date;
   status: 'success' | 'error';
   message?: string;
-  video?: VideoStatus;
-  videoMessage?: string;
-  videoLink?: string;
+  idOrder?: string | null; // nomor pesanan untuk lampiran (hanya scan sukses)
+  video?: MediaInfo;
+  foto?: MediaInfo;
 }
 
-// Pilihan "Video unboxing" disimpan per HP (hanya berlaku bila Google Drive terhubung).
+// Pilihan "Video unboxing + foto resi" disimpan per HP (hanya berlaku bila Google Drive terhubung).
 const VIDEO_UNBOXING_KEY = 'scanin_video_unboxing';
-// Batas durasi satu rekaman (detik) agar ukuran file tetap wajar untuk diunggah.
-const VIDEO_MAX_DETIK = 300;
 
 let scanKeySeq = 0;
 const buatKey = () => `${Date.now()}-${++scanKeySeq}`;
-
-const stempelWaktu = (d: Date) => {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
-};
 
 export default function ScanInScreen(): JSX.Element {
   const navigation = useNavigation();
@@ -59,6 +51,7 @@ export default function ScanInScreen(): JSX.Element {
   const [gdriveConnected, setGdriveConnected] = useState<boolean | null>(null);
   const [videoUnboxing, setVideoUnboxing] = useState(false);
   const [sedangRekam, setSedangRekam] = useState(false); // kamera scan dilepas selama kamera rekam terbuka
+  const [riwayatOpen, setRiwayatOpen] = useState(false);
   const gdriveReqRef = useRef(0);
   const videoAktif = videoUnboxing && gdriveConnected === true;
   const videoAktifRef = useRef(videoAktif);
@@ -98,85 +91,33 @@ export default function ScanInScreen(): JSX.Element {
     setScannedOrders(prev => prev.map(o => (o.key === key ? { ...o, ...patch } : o)));
   };
 
-  const unggahVideo = async (key: string, resi: string, data: any, asset: ImagePicker.ImagePickerAsset) => {
-    ubahOrder(key, { video: 'mengunggah', videoMessage: undefined });
-    try {
-      const ext = (asset.uri.split('?')[0].split('.').pop() || 'mp4').toLowerCase();
-      const namaResi = (data?.id_online || resi).replace(/[^a-zA-Z0-9\-_]/g, '_');
-      const namaFile = `unboxing_${namaResi}_${stempelWaktu(new Date())}.${ext}`;
-      const formData = new FormData();
-      formData.append('file', {
-        uri: asset.uri,
-        name: namaFile,
-        type: asset.mimeType || (ext === 'mov' ? 'video/quicktime' : 'video/mp4'),
-      } as any);
-
-      const up = await ApiService.uploadFile('/google-drive/upload', formData);
-      if (!up?.status || !up?.file_id) {
-        throw new Error(up?.reason || up?.message || 'Gagal mengunggah ke Google Drive');
-      }
-      if (String(up.file_id).startsWith('local_')) {
-        // Server menyimpan di server sendiri karena Google Drive terputus
-        throw new Error('Google Drive terputus, video tidak masuk Google Drive. Hubungkan ulang di Setting.');
-      }
-
-      // Tautkan sebagai lampiran pesanan (terlihat di rincian pesanan web)
-      const idOrder = String(data?.platform || '').toUpperCase() === 'TOKOPEDIA' && data?.invoice
-        ? data.invoice
-        : data?.id_online;
-      let tertaut = false;
-      if (idOrder) {
-        const link = await ApiService.post('/google-drive/link-attachments', {
-          type: 'ecommerce_pesanan',
-          transaction_id: idOrder,
-          files: [{ file_id: up.file_id, file_name: up.file_name || namaFile, mime_type: up.mime_type, web_view_link: up.web_view_link }],
-        }).catch(() => null);
-        tertaut = !!link?.status;
-      }
-
-      ubahOrder(key, {
-        video: 'tersimpan',
-        videoLink: up.web_view_link,
-        videoMessage: tertaut ? 'Video tersimpan di Google Drive & lampiran pesanan' : 'Video tersimpan di Google Drive',
-      });
-    } catch (e: any) {
-      console.error('[ScanIn] Gagal unggah video unboxing:', e);
-      ubahOrder(key, { video: 'gagal', videoMessage: e?.message || 'Gagal mengunggah video' });
-      Alert.alert('Video unboxing gagal diunggah', `Resi ${resi}: ${e?.message || 'Gagal mengunggah video'}`);
-    }
+  // Kamera scan dilepas selama kamera sistem (rekam/foto) terbuka
+  const kameraSibukRef = useRef(false);
+  const pakaiKamera = async (fn: () => Promise<void>) => {
+    kameraSibukRef.current = true;
+    setSedangRekam(true);
+    try { await fn(); } finally { kameraSibukRef.current = false; setSedangRekam(false); }
   };
 
-  // Buka kamera rekam. Selesai (atau batal) baru scan berikutnya dibuka; unggah berjalan di latar belakang.
-  const rekamUnboxing = async (key: string, resi: string, data: any) => {
-    ubahOrder(key, { video: 'merekam' });
-    setSedangRekam(true);
-    let asset: ImagePicker.ImagePickerAsset | null = null;
-    try {
-      // beri jeda agar kamera pemindai melepas kamera sebelum kamera sistem dibuka
-      await new Promise((r) => setTimeout(r, 300));
-      const izin = await ImagePicker.requestCameraPermissionsAsync();
-      if (!izin.granted) {
-        ubahOrder(key, { video: 'gagal', videoMessage: 'Izin kamera ditolak' });
-        return;
-      }
-      const hasil = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['videos'],
-        allowsEditing: false,
-        videoMaxDuration: VIDEO_MAX_DETIK,
-      });
-      if (hasil.canceled || !hasil.assets?.length) {
-        ubahOrder(key, { video: 'batal', videoMessage: 'Rekaman dibatalkan' });
-        return;
-      }
-      asset = hasil.assets[0];
-    } catch (e: any) {
-      console.error('[ScanIn] Gagal membuka kamera rekam:', e);
-      ubahOrder(key, { video: 'gagal', videoMessage: e?.message || 'Gagal membuka kamera' });
+  const ambilSatu = (key: string, jenis: MediaJenis, idOrder: string | null, resi: string) =>
+    tangkapLaluUnggah(jenis, idOrder, resi, info => ubahOrder(key, { [jenis]: info } as Partial<ScannedOrder>));
+
+  // Urutan bukti banding: video unboxing dulu, lalu foto resi.
+  const rekamBukti = (key: string, idOrder: string | null, resi: string) => pakaiKamera(async () => {
+    await ambilSatu(key, 'video', idOrder, resi);
+    const lanjut = await tanya('Foto resi', `Ambil foto resi ${resi} sekarang?`, 'Lewati', 'Ambil Foto');
+    if (lanjut) await ambilSatu(key, 'foto', idOrder, resi);
+    else ubahOrder(key, { foto: { status: 'batal', pesan: 'Foto resi dilewati' } });
+  });
+
+  // Tambah video/foto untuk resi di daftar yang belum punya (mis. lupa centang)
+  const tambahMedia = (item: ScannedOrder, jenis: MediaJenis) => {
+    if (gdriveConnected !== true) {
+      Alert.alert('Google Drive belum terhubung', 'Hubungkan Google Drive di menu Setting terlebih dahulu.');
       return;
-    } finally {
-      setSedangRekam(false);
     }
-    if (asset) unggahVideo(key, resi, data, asset);
+    if (kameraSibukRef.current || processing) return;
+    pakaiKamera(() => ambilSatu(item.key, jenis, item.idOrder ?? null, item.orderNumber));
   };
 
   const codeScanner = useCodeScanner({
@@ -306,8 +247,10 @@ export default function ScanInScreen(): JSX.Element {
         // Success - resi scanned and saved
         const orderKey = buatKey();
         const rekamVideo = videoAktifRef.current;
+        const idOrder = idOrderDari(response.data);
         const newOrder: ScannedOrder = {
           key: orderKey,
+          idOrder,
           orderNumber: data,
           timestamp: new Date(response.data.time_scan),
           status: 'success',
@@ -324,9 +267,9 @@ export default function ScanInScreen(): JSX.Element {
           // Re-enable scanning after 1 second cooldown
           setTimeout(() => { setScanning(true); isCooldownRef.current = false; }, 1000);
         };
-        // Video unboxing aktif: rekam dulu, scan berikutnya dibuka setelah kamera rekam ditutup
+        // Video unboxing aktif: rekam video lalu foto resi, scan berikutnya dibuka setelah kamera ditutup
         const lanjutScan = rekamVideo
-          ? () => { rekamUnboxing(orderKey, data, response.data).finally(bukaScanLagi); }
+          ? () => { rekamBukti(orderKey, idOrder, data).finally(bukaScanLagi); }
           : bukaScanLagi;
 
         if (peringatanResep.length > 0) {
@@ -428,16 +371,6 @@ export default function ScanInScreen(): JSX.Element {
     setScannedOrders(prev => prev.filter(o => o.key !== key));
   };
 
-  const VIDEO_TAMPIL: Record<VideoStatus, { icon: any; warna: string; teks: string }> = {
-    merekam: { icon: 'videocam', warna: '#DC2626', teks: 'Merekam video unboxing...' },
-    mengunggah: { icon: 'cloud-upload-outline', warna: '#2563EB', teks: 'Mengunggah video ke Google Drive...' },
-    tersimpan: { icon: 'cloud-done-outline', warna: '#059669', teks: 'Video tersimpan di Google Drive' },
-    gagal: { icon: 'alert-circle-outline', warna: '#DC2626', teks: 'Video gagal' },
-    batal: { icon: 'close-circle-outline', warna: '#6B7280', teks: 'Rekaman dibatalkan' },
-  };
-
-
-
   const renderScannedOrder = ({ item, index }: { item: ScannedOrder; index: number }) => (
     <View style={[
       styles.orderCard,
@@ -467,19 +400,23 @@ export default function ScanInScreen(): JSX.Element {
             second: '2-digit'
           })}
         </Text>
-        {item.video && (
-          <TouchableOpacity
-            style={styles.videoStatusRow}
-            disabled={!item.videoLink}
-            onPress={() => item.videoLink && Linking.openURL(item.videoLink)}
-          >
-            {item.video === 'mengunggah'
-              ? <ActivityIndicator size="small" color={VIDEO_TAMPIL[item.video].warna} />
-              : <Ionicons name={VIDEO_TAMPIL[item.video].icon} size={16} color={item.status === 'error' ? '#FFFFFF' : VIDEO_TAMPIL[item.video].warna} />}
-            <Text style={[styles.videoStatusText, { color: VIDEO_TAMPIL[item.video].warna }]} numberOfLines={2}>
-              {item.videoMessage || VIDEO_TAMPIL[item.video].teks}{item.videoLink ? ' (ketuk untuk putar)' : ''}
-            </Text>
-          </TouchableOpacity>
+        {item.video && <MediaStatusBaris jenis="video" info={item.video} />}
+        {item.foto && <MediaStatusBaris jenis="foto" info={item.foto} />}
+        {item.status === 'success' && (
+          <View style={styles.mediaTombolRow}>
+            {(['video', 'foto'] as MediaJenis[])
+              .filter(j => !item[j] || item[j]!.status === 'gagal' || item[j]!.status === 'batal')
+              .map(j => (
+                <TouchableOpacity
+                  key={j}
+                  style={[styles.mediaTombol, (gdriveConnected !== true || sedangRekam) && { opacity: 0.5 }]}
+                  onPress={() => tambahMedia(item, j)}
+                >
+                  <Ionicons name={j === 'video' ? 'videocam-outline' : 'camera-outline'} size={14} color="#B45309" />
+                  <Text style={styles.mediaTombolText}>{LABEL[j]}</Text>
+                </TouchableOpacity>
+              ))}
+          </View>
         )}
         {item.message && item.status === 'error' && (
           <View style={styles.errorMessageContainer}>
@@ -552,7 +489,7 @@ export default function ScanInScreen(): JSX.Element {
               <Camera
                 style={styles.camera}
                 device={device}
-                isActive={isCameraActive && isFocused && !sedangRekam}
+                isActive={isCameraActive && isFocused && !sedangRekam && !riwayatOpen}
                 codeScanner={codeScanner}
               >
                 <View style={styles.overlay}>
@@ -636,12 +573,12 @@ export default function ScanInScreen(): JSX.Element {
               color={gdriveConnected === true ? (videoAktif ? '#f59e0b' : '#6B7280') : '#D1D5DB'}
             />
             <View style={{ flex: 1, marginLeft: 10 }}>
-              <Text style={[styles.videoOptionTitle, gdriveConnected !== true && { color: '#9CA3AF' }]}>Video unboxing</Text>
+              <Text style={[styles.videoOptionTitle, gdriveConnected !== true && { color: '#9CA3AF' }]}>Video unboxing + foto resi</Text>
               <Text style={styles.videoOptionDesc}>
                 {gdriveConnected === null
                   ? 'Memeriksa Google Drive...'
                   : gdriveConnected
-                    ? 'Setelah resi di-scan, kamera merekam video. Hasilnya disimpan ke Google Drive.'
+                    ? 'Setelah resi di-scan, rekam video unboxing lalu foto resi (bukti banding). Disimpan ke Google Drive.'
                     : 'Hubungkan Google Drive di menu Setting agar bisa dipakai.'}
               </Text>
             </View>
@@ -680,11 +617,17 @@ export default function ScanInScreen(): JSX.Element {
                 <Ionicons name="list" size={20} color="#111827" />
                 <Text style={styles.listTitle}>Resi yang Di-scan ({scannedOrders.length})</Text>
               </View>
-              {scannedOrders.length > 0 && (
-                <TouchableOpacity onPress={clearScans}>
-                  <Text style={styles.clearButton}>Hapus Semua</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <TouchableOpacity style={styles.riwayatButton} onPress={() => setRiwayatOpen(true)}>
+                  <Ionicons name="time-outline" size={16} color="#B45309" />
+                  <Text style={styles.riwayatButtonText}>Riwayat</Text>
                 </TouchableOpacity>
-              )}
+                {scannedOrders.length > 0 && (
+                  <TouchableOpacity onPress={clearScans}>
+                    <Text style={styles.clearButton}>Hapus Semua</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
 
             {scannedOrders.length === 0 ? (
@@ -729,6 +672,11 @@ export default function ScanInScreen(): JSX.Element {
           </View>
         </View>
       )}
+      <RiwayatScanInModal
+        visible={riwayatOpen}
+        onClose={() => setRiwayatOpen(false)}
+        gdriveConnected={gdriveConnected === true}
+      />
     </View>
   );
 }
@@ -1100,17 +1048,38 @@ const styles = StyleSheet.create({
     color: '#6B7280',
     marginTop: 2,
   },
-  videoStatusRow: {
+  mediaTombolRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  mediaTombol: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginLeft: 32,
-    marginTop: 6,
-    gap: 6,
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    backgroundColor: '#FFFBEB',
   },
-  videoStatusText: {
+  mediaTombolText: {
     fontSize: 12,
     fontWeight: '600',
-    flexShrink: 1,
+    color: '#B45309',
+  },
+  riwayatButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginRight: 14,
+  },
+  riwayatButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#B45309',
   },
   // Debug panel styles
   debugContainer: {

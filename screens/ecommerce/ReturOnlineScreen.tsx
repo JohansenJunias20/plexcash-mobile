@@ -30,6 +30,7 @@ import RNPrint from 'react-native-print';
 import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { MediaInfo, MediaJenis, MediaStatusBaris, lampiranJenis, tangkapLaluUnggah } from '../scanin/unboxingMedia';
 
 // Platform UI Styling Utilities
 const PLATFORM_BRANDS: { [key: string]: { color: string; label: string; icon: string } } = {
@@ -491,6 +492,11 @@ export default function ReturOnlineScreen() {
   const [gdriveConnected, setGdriveConnected] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [videoUploaderStatus, setVideoUploaderStatus] = useState('');
+  // Bukti dari Scan In (video unboxing + foto resi) = lampiran pesanan di Google Drive
+  const [lampiranScanIn, setLampiranScanIn] = useState<any[]>([]);
+  const [lampiranScanInLoading, setLampiranScanInLoading] = useState(false);
+  const [fotoResiInfo, setFotoResiInfo] = useState<MediaInfo | null>(null);
+  const lampiranGuard = useRequestGuard();
 
   // INITIAL MOUNT EFFECTS
   useEffect(() => {
@@ -1333,9 +1339,55 @@ export default function ReturOnlineScreen() {
     }
   };
 
+  // Nomor pesanan tempat lampiran disimpan (Tokopedia: invoice, lainnya: nomor pesanan)
+  const idLampiranRetur = (row: any): string | null => {
+    const id = row?.invoice_tokped || row?.id_online;
+    return id ? String(id) : null;
+  };
+
+  const muatLampiranScanIn = async (row: any) => {
+    const reqId = lampiranGuard.begin();
+    const ids = Array.from(new Set([row?.invoice_tokped, row?.id_online].filter(Boolean).map(String)));
+    setLampiranScanIn([]);
+    if (!ids.length) { setLampiranScanInLoading(false); return; }
+    setLampiranScanInLoading(true);
+    try {
+      const hasil = await Promise.all(ids.map(id =>
+        ApiService.get(`/google-drive/attachments?type=ecommerce_pesanan&id=${encodeURIComponent(id)}`).catch(() => null)
+      ));
+      if (!lampiranGuard.isCurrent(reqId)) return;
+      const semua: any[] = [];
+      const sudah = new Set<string>();
+      hasil.forEach(r => (r?.status ? r.data || [] : []).forEach((f: any) => {
+        if (!sudah.has(f.file_id)) { sudah.add(f.file_id); semua.push(f); }
+      }));
+      setLampiranScanIn(semua);
+    } finally {
+      if (lampiranGuard.isCurrent(reqId)) setLampiranScanInLoading(false);
+    }
+  };
+
+  const ambilFotoResiRetur = async () => {
+    const row = selectedRowForDetail;
+    if (!gdriveConnected) {
+      Alert.alert('Error', 'Google Drive belum terhubung. Harap hubungkan di menu Setting terlebih dahulu.');
+      return;
+    }
+    const idOrder = idLampiranRetur(row);
+    if (!idOrder) {
+      Alert.alert('Foto resi', 'Nomor pesanan tidak ditemukan, foto tidak bisa ditautkan.');
+      return;
+    }
+    await tangkapLaluUnggah('foto', idOrder, row?.nomor_resi || idOrder, setFotoResiInfo, berhasil => {
+      if (berhasil) muatLampiranScanIn(row);
+    });
+  };
+
   // DETAIL MODAL LOGIC
   const openDetailModalSheet = async (row: any) => {
     const detailRequestId = detailGuard.begin();
+    setFotoResiInfo(null);
+    muatLampiranScanIn(row);
     setSelectedRowForDetail(row);
     setDetailToko('');
     setDetailPlatform('');
@@ -3143,8 +3195,37 @@ export default function ReturOnlineScreen() {
 
                 {/* Video Unboxing Section */}
                 <View style={[styles.detailActionBox, { borderColor: '#d1d5db' }]}>
-                  <Text style={[styles.detailActionBoxTitle, { color: '#374151' }]}>VIDEO UNBOXING</Text>
-                  
+                  <Text style={[styles.detailActionBoxTitle, { color: '#374151' }]}>VIDEO UNBOXING & FOTO RESI</Text>
+
+                  {/* Dari Scan In (lampiran pesanan) */}
+                  {lampiranScanInLoading ? (
+                    <ActivityIndicator size="small" color="#4f46e5" style={{ alignSelf: 'flex-start', marginBottom: 8 }} />
+                  ) : (
+                    (['video', 'foto'] as MediaJenis[]).map(jenis => {
+                      const files = lampiranJenis(lampiranScanIn, jenis);
+                      if (!files.length) return null;
+                      return (
+                        <View key={jenis} style={{ marginBottom: 8 }}>
+                          <Text style={[styles.detailActionBoxDesc, { fontWeight: '700', marginBottom: 4 }]}>
+                            {jenis === 'video' ? 'Video unboxing dari Scan In' : 'Foto resi'}
+                          </Text>
+                          {files.map((f: any, i: number) => (
+                            <TouchableOpacity
+                              key={f.file_id || i}
+                              style={[styles.actionBtnDetail, { backgroundColor: jenis === 'video' ? '#2563eb' : '#0891b2', marginBottom: 6 }]}
+                              onPress={() => f.web_view_link && Linking.openURL(f.web_view_link)}
+                            >
+                              <Ionicons name={jenis === 'video' ? 'play' : 'image'} size={18} color="#fff" style={{ marginRight: 6 }} />
+                              <Text style={styles.actionBtnTextDetail}>
+                                {jenis === 'video' ? 'PUTAR VIDEO' : 'LIHAT FOTO RESI'}{files.length > 1 ? ` ${i + 1}` : ''}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      );
+                    })
+                  )}
+
                   {selectedRowForDetail?.video_web_view_link ? (
                     <View>
                       <Text style={styles.detailActionBoxDesc}>Video unboxing sudah tersedia di Google Drive.</Text>
@@ -3161,7 +3242,9 @@ export default function ReturOnlineScreen() {
                       <Text style={styles.detailActionBoxDesc}>
                         {!gdriveConnected 
                           ? 'Google Drive belum terhubung. Harap hubungkan di menu Settings.' 
-                          : 'Belum ada video unboxing. Rekam sekarang.'}
+                          : lampiranJenis(lampiranScanIn, 'video').length > 0
+                            ? 'Rekam video tambahan bila perlu.'
+                            : 'Belum ada video unboxing. Rekam sekarang.'}
                       </Text>
                       
                       {videoUploaderStatus ? (
@@ -3180,6 +3263,18 @@ export default function ReturOnlineScreen() {
                         </TouchableOpacity>
                       )}
                     </View>
+                  )}
+
+                  {fotoResiInfo && <MediaStatusBaris jenis="foto" info={fotoResiInfo} />}
+                  {!lampiranScanInLoading && lampiranJenis(lampiranScanIn, 'foto').length === 0 && (
+                    <TouchableOpacity
+                      style={[styles.actionBtnDetail, { backgroundColor: gdriveConnected ? '#0891b2' : '#9ca3af', marginTop: 8 }]}
+                      onPress={ambilFotoResiRetur}
+                      disabled={!gdriveConnected || fotoResiInfo?.status === 'merekam' || fotoResiInfo?.status === 'mengunggah'}
+                    >
+                      <Ionicons name="camera" size={18} color="#fff" style={{ marginRight: 6 }} />
+                      <Text style={styles.actionBtnTextDetail}>AMBIL FOTO RESI</Text>
+                    </TouchableOpacity>
                   )}
                 </View>
 
