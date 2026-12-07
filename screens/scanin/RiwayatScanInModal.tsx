@@ -9,6 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import ApiService from '../../services/api';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, lampiranJenis, tangkapLaluUnggah } from './unboxingMedia';
+import { RekamVideoHost } from './RekamVideoModal';
 
 interface Props {
   visible: boolean;
@@ -221,6 +222,7 @@ export default function RiwayatScanInModal({ visible, onClose, gdriveConnected }
           ListFooterComponent={loading && rows.length > 0 && page > 0 ? <ActivityIndicator style={{ marginVertical: 12 }} color="#f59e0b" /> : null}
         />
       </SafeAreaView>
+      <RekamVideoHost />
     </Modal>
   );
 }

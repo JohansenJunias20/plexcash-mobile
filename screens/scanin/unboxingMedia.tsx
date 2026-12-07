@@ -1,10 +1,11 @@
 // Bukti banding paket retur: video unboxing + foto resi, diambil dari kamera HP,
 // diunggah ke Google Drive lalu ditautkan sebagai lampiran pesanan (ecommerce_pesanan).
 import React from 'react';
-import { Alert, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking } from 'react-native';
+import { Alert, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import ApiService from '../../services/api';
+import { bukaPerekamVideo } from './RekamVideoModal';
 
 export type MediaJenis = 'video' | 'foto';
 export type MediaStatus = 'merekam' | 'mengunggah' | 'tersimpan' | 'gagal' | 'batal';
@@ -38,10 +39,15 @@ export const tanya = (judul: string, pesan: string, tidak: string, ya: string) =
     ], { cancelable: false })
   );
 
+type Berkas = { uri: string; mimeType?: string };
+
 // Hasil null = dibatalkan pengguna.
-async function ambilMedia(jenis: MediaJenis): Promise<ImagePicker.ImagePickerAsset | null> {
-  // beri jeda agar kamera pemindai sempat melepas kamera sebelum kamera sistem dibuka
+async function ambilMedia(jenis: MediaJenis): Promise<Berkas | null> {
+  // beri jeda agar kamera pemindai sempat melepas kamera sebelum kamera lain dibuka
   await new Promise(r => setTimeout(r, 300));
+  // iOS: kamera sistem selalu merekam suara dan butuh izin mikrofon yang tidak ada di build ini,
+  // jadi video direkam dengan perekam di dalam aplikasi (tanpa suara). Butuh <RekamVideoHost /> terpasang.
+  if (jenis === 'video' && Platform.OS === 'ios') return bukaPerekamVideo(VIDEO_MAX_DETIK);
   const izin = await ImagePicker.requestCameraPermissionsAsync();
   if (!izin.granted) throw new Error('Izin kamera ditolak');
   const hasil = await ImagePicker.launchCameraAsync(
@@ -53,7 +59,7 @@ async function ambilMedia(jenis: MediaJenis): Promise<ImagePicker.ImagePickerAss
   return hasil.assets[0];
 }
 
-async function unggahMedia(jenis: MediaJenis, idOrder: string | null, resi: string, asset: ImagePicker.ImagePickerAsset) {
+async function unggahMedia(jenis: MediaJenis, idOrder: string | null, resi: string, asset: Berkas) {
   const ext = (asset.uri.split('?')[0].split('.').pop() || (jenis === 'video' ? 'mp4' : 'jpg')).toLowerCase();
   const nama = (idOrder || resi).replace(/[^a-zA-Z0-9\-_]/g, '_');
   const namaFile = `${AWALAN[jenis]}${nama}_${stempelWaktu(new Date())}.${ext}`;
@@ -90,7 +96,7 @@ export async function tangkapLaluUnggah(
   onSelesai?: (berhasil: boolean) => void,
 ): Promise<void> {
   setInfo({ status: 'merekam' });
-  let asset: ImagePicker.ImagePickerAsset | null;
+  let asset: Berkas | null;
   try {
     asset = await ambilMedia(jenis);
   } catch (e: any) {

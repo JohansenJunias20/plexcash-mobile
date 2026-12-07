@@ -11,6 +11,7 @@ import { ResepReturMasalah, pesanResepReturBelumDiatur } from '../../services/ec
 import { Audio } from 'expo-av';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MediaInfo, MediaJenis, LABEL, MediaStatusBaris, idOrderDari, tangkapLaluUnggah, tanya } from './unboxingMedia';
+import { RekamVideoHost } from './RekamVideoModal';
 import RiwayatScanInModal from './RiwayatScanInModal';
 
 interface ScannedOrder {
@@ -677,6 +678,7 @@ export default function ScanInScreen(): JSX.Element {
         onClose={() => setRiwayatOpen(false)}
         gdriveConnected={gdriveConnected === true}
       />
+      <RekamVideoHost />
     </View>
   );
 }
