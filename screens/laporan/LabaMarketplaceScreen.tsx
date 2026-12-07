@@ -340,7 +340,9 @@ function LabaMarketplaceContent() {
     const omset = sum(b => b.omset_cair + b.omset_dilepas);
     const hpp = sum(b => b.hpp_cair + b.hpp_dilepas);
     const dana = sum(b => b.omset_cair + b.total_biaya + b.dana_dilepas);
-    const biayaLain = sum(b => (iklanInfo.platformApi.has(b.platform) ? 0 : Math.abs(b.biaya_iklan)) + Math.abs(b.biaya_ekspedisi) + Math.abs(b.biaya_platform));
+    const biayaLain = sum(b => Math.abs(b.biaya_ekspedisi) + Math.abs(b.biaya_platform));
+    // Biaya iklan TIDAK dikurangi dari laba sudah cair; dikurangi sekali di total akhir.
+    const iklanTercatat = sum(b => (iklanInfo.platformApi.has(b.platform) ? 0 : Math.abs(b.biaya_iklan)));
     // Pesanan tanpa HPP (HPP 0/tanpa rincian) tetap masuk omset & dana, tetapi dikeluarkan dari LABA
     // (laba = dana - HPP; dana pesanan tanpa HPP dibuang agar tidak dihitung sebagai laba 100%).
     // Tanda: total_biaya negatif (dana = omset + total_biaya), jadi dana tanpa HPP = omset_tanpa_hpp + biaya_tanpa_hpp.
@@ -349,11 +351,12 @@ function LabaMarketplaceContent() {
     return {
       omset, hpp, dana, biayaLain, danaTanpaHpp, tanpaHpp,
       potongan: omset - dana,
-      biayaIklan: iklanInfo.total,
+      biayaIklan: iklanInfo.total + iklanTercatat,
+      iklanTercatat,
       pesanan: sum(b => b.jumlah_pesanan + b.jumlah_dilepas),
       belumDicatat: sum(b => b.jumlah_dilepas),
       danaBelumDicatat: sum(b => b.dana_dilepas),
-      laba: dana - danaTanpaHpp - hpp - biayaLain - iklanInfo.total,
+      laba: dana - danaTanpaHpp - hpp - biayaLain,
     };
   }, [platformCair, iklanInfo]);
 
@@ -505,6 +508,11 @@ function LabaMarketplaceContent() {
     setDateEnd(b.toDate());
   };
 
+  // Tanda hitung di antara kartu, agar terlihat kartu mana dijumlahkan ke Total Akhir.
+  const tandaHitung = (tanda: string) => (
+    <View style={styles.opCircle}><Text style={styles.opText}>{tanda}</Text></View>
+  );
+
   const kartuCair = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <View style={styles.cardHead}>
@@ -515,9 +523,8 @@ function LabaMarketplaceContent() {
       <Row label="Potongan marketplace" value={rupiah(-cair.potongan)} color="#dc2626" />
       <Row label="Dana diterima" value={rupiah(cair.dana)} />
       <Row label="HPP" value={rupiah(-cair.hpp)} color="#dc2626" />
-      <Row label={loadingIklan ? 'Biaya iklan Shopee Ads (memuat...)' : 'Biaya iklan Shopee Ads'} value={rupiah(-cair.biayaIklan)} color="#dc2626" />
-      <Row label="Biaya lain (ekspedisi, platform, iklan tercatat)" value={rupiah(-cair.biayaLain)} color="#dc2626" />
-      <Row label="Laba bersih" value={rupiah(cair.laba)} strong color={labaColor(cair.laba)} />
+      <Row label="Biaya lain (ekspedisi, platform)" value={rupiah(-cair.biayaLain)} color="#dc2626" />
+      <Row label="Laba sudah cair (sebelum iklan)" value={rupiah(cair.laba)} strong color={labaColor(cair.laba)} />
       {cair.tanpaHpp > 0 && (
         <Text style={styles.warnText}>
           {cair.tanpaHpp} pesanan tanpa HPP tidak dihitung ke laba (dana {rupiah(cair.danaTanpaHpp)}).
@@ -542,7 +549,7 @@ function LabaMarketplaceContent() {
       </View>
       <Row label={`Estimasi dana akan cair (${belum.pesanan} pesanan)`} value={rupiah(belum.dana)} />
       <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-belum.hpp)} color="#dc2626" />
-      <Row label="Estimasi laba bersih" value={rupiah(belum.laba)} strong color={labaColor(belum.laba)} />
+      <Row label="Estimasi laba belum cair" value={rupiah(belum.laba)} strong color={labaColor(belum.laba)} />
       {belum.tanpaHpp > 0 && (
         <Text style={styles.warnText}>
           {belum.tanpaHpp} pesanan (estimasi dana {rupiah(belum.danaTanpaHpp)}) belum punya HPP di PlexSeller, jadi tidak dihitung ke laba.
@@ -582,7 +589,7 @@ function LabaMarketplaceContent() {
       <Row label="Potongan marketplace" value={rupiah(-dilepas.potongan)} color="#dc2626" />
       <Row label="Dana bersih dari marketplace" value={rupiah(dilepas.dana)} />
       <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-dilepas.hpp)} color="#dc2626" />
-      <Row label="Laba bersih" value={rupiah(dilepas.laba)} strong color={labaColor(dilepas.laba)} />
+      <Row label="Laba sudah dilepas" value={rupiah(dilepas.laba)} strong color={labaColor(dilepas.laba)} />
       {dilepas.returJumlah > 0 && (
         <Row label={`Retur/refund yang sudah dilepas (${dilepas.returJumlah} pesanan)`} value={rupiah(dilepas.returDana)} color={labaColor(dilepas.returDana)} />
       )}
@@ -605,7 +612,7 @@ function LabaMarketplaceContent() {
       <Row label={`Pesanan berjalan (${cod.pesanan}${cod.jumlahCod !== cod.pesanan ? `, ${cod.jumlahCod} COD` : ''})`} value={rupiah(cod.omset)} />
       <Row label="Perkiraan dana (omset - potongan rata-rata)" value={rupiah(cod.dana)} />
       <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-cod.hpp)} color="#dc2626" />
-      <Row label="Perkiraan laba bersih" value={rupiah(cod.laba)} strong color={labaColor(cod.laba)} />
+      <Row label="Perkiraan laba COD" value={rupiah(cod.laba)} strong color={labaColor(cod.laba)} />
       <Text style={styles.warnText}>
         Ini PERKIRAAN, bukan data marketplace. Pesanan COD tidak masuk daftar dana akan cair Shopee/TikTok (uang baru ada setelah pembeli membayar di tempat), sehingga dihitung terpisah.
         {cod.potonganPersen != null ? ` Potongan memakai rata-rata ${cod.potonganPersen.toFixed(1)}% dari pesanan toko yang sudah cair (90 hari terakhir).` : ''}
@@ -620,19 +627,25 @@ function LabaMarketplaceContent() {
     </View>
   );
 
-  const totalLaba = cair.laba + dilepas.laba + dilepas.returDana + belum.laba + cod.laba;
+  const totalLaba = cair.laba + dilepas.laba + dilepas.returDana + belum.laba + cod.laba - cair.biayaIklan;
+  const totalMemuat = loadingCair || loadingBelum || loadingIklan;
   const kartuTotal = (
-    <View style={[styles.card, wide && styles.cardWide]}>
+    <View style={[styles.card, styles.cardTotal, wide && { marginHorizontal: 6 }]}>
       <View style={styles.cardHead}>
-        <Text style={styles.cardTitle}>Total Perkiraan</Text>
+        <Text style={styles.cardTitle}>TOTAL AKHIR (Total Perkiraan)</Text>
+        {totalMemuat && <ActivityIndicator size="small" color="#f97316" />}
       </View>
-      <Row label="Laba sudah cair (sebelum iklan)" value={rupiah(cair.laba + cair.biayaIklan)} />
-      {dilepas.ada && <Row label="Laba sudah dilepas marketplace" value={rupiah(dilepas.laba)} />}
-      {dilepas.ada && dilepas.returJumlah > 0 && <Row label="Retur/refund yang sudah dilepas" value={rupiah(dilepas.returDana)} color={labaColor(dilepas.returDana)} />}
-      <Row label="Estimasi laba belum cair" value={rupiah(belum.laba)} />
-      <Row label="Perkiraan laba COD / belum terdaftar" value={rupiah(cod.laba)} />
-      <Row label="Biaya iklan Shopee Ads" value={rupiah(-cair.biayaIklan)} color="#dc2626" />
-      <Row label="Total laba bersih" value={rupiah(totalLaba)} strong color={labaColor(totalLaba)} />
+      {totalMemuat && <Text style={styles.warnText}>Masih memuat, angka belum lengkap.</Text>}
+      <Row label="Laba sudah cair (sebelum iklan)" value={rupiah(cair.laba)} />
+      {dilepas.ada && <Row label="+ Laba sudah dilepas marketplace" value={rupiah(dilepas.laba)} />}
+      {dilepas.ada && dilepas.returJumlah > 0 && <Row label="+ Retur/refund yang sudah dilepas" value={rupiah(dilepas.returDana)} color={labaColor(dilepas.returDana)} />}
+      <Row label="+ Estimasi laba belum cair" value={rupiah(belum.laba)} />
+      <Row label="+ Perkiraan laba COD / belum terdaftar" value={rupiah(cod.laba)} />
+      <Row label={`− Biaya iklan (Shopee Ads${cair.iklanTercatat > 0 ? ' + iklan tercatat' : ''})`} value={rupiah(-cair.biayaIklan)} color="#dc2626" />
+      <View style={styles.totalBox}>
+        <Text style={styles.totalLabel}>Total laba bersih</Text>
+        <Text style={[styles.totalValue, { color: labaColor(totalLaba) }]} numberOfLines={1} adjustsFontSizeToFit>{rupiah(totalLaba)}</Text>
+      </View>
       <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace. Perkiraan COD memakai rata-rata potongan, bukan angka pasti.</Text>
     </View>
   );
@@ -796,12 +809,15 @@ function LabaMarketplaceContent() {
 
         {/* Ringkasan */}
         <View style={wide ? styles.rowWide : undefined}>
-          {kartuCair}
-          {kartuBelum}
-          {kartuDilepas}
-          {kartuCod}
-          {kartuTotal}
+          {[kartuCair, kartuDilepas, kartuBelum, kartuCod].filter(Boolean).map((kartu, i) => (
+            <View key={i} style={wide ? styles.kolomWide : undefined}>
+              {i > 0 && tandaHitung('+')}
+              {kartu}
+            </View>
+          ))}
         </View>
+        {tandaHitung('=')}
+        {kartuTotal}
 
         {iklanInfo.peringatan.length > 0 && (
           <View style={styles.alert}>
@@ -890,6 +906,13 @@ function LabaMarketplaceContent() {
 }
 
 const styles = StyleSheet.create({
+  kolomWide: { flex: 1, minWidth: 340, flexDirection: 'row' },
+  cardTotal: { borderWidth: 2, borderColor: '#f97316' },
+  totalBox: { alignItems: 'center', backgroundColor: '#fff7ed', borderRadius: 10, paddingVertical: 12, paddingHorizontal: 8, marginTop: 8 },
+  totalLabel: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  totalValue: { fontSize: 28, fontWeight: '800' },
+  opCircle: { alignSelf: 'center', width: 30, height: 30, borderRadius: 15, borderWidth: 2, borderColor: '#f97316', backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+  opText: { color: '#f97316', fontSize: 20, fontWeight: '800', lineHeight: 22 },
   container: { flex: 1, backgroundColor: '#f4f6f9' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e5e7eb' },
   backButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
