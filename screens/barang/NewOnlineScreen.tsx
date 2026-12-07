@@ -636,7 +636,7 @@ export default function NewOnlineScreen(): JSX.Element {
                           Terjual: <Text style={[styles.platformDetailBold, { color: '#ea580c' }]}>{Number(p.sold).toLocaleString('id-ID')}</Text>
                         </Text>
                       ) : null}
-                      {p.platform === 'SHOPEE' && !p.disconnected && p.id_ecommerce ? (
+                      {(p.platform === 'SHOPEE' || p.platform === 'TIKTOK') && !p.disconnected && p.id_ecommerce ? (
                         <Text style={styles.platformDetailText}>
                           Min. Pembelian: <Text style={styles.platformDetailBold}>{p.min_purchase ?? '-'}</Text>
                         </Text>
@@ -708,13 +708,15 @@ export default function NewOnlineScreen(): JSX.Element {
                           <Text style={styles.editPriceBtnText}>Semua Varian</Text>
                         </TouchableOpacity>
                       ) : null}
-                      {p.platform === 'SHOPEE' && !p.disconnected && p.id_ecommerce ? (
+                      {(p.platform === 'SHOPEE' || p.platform === 'TIKTOK') && !p.disconnected && p.id_ecommerce ? (
                         <TouchableOpacity
                           style={styles.editPriceBtn}
                           onPress={() =>
                             setMinTarget({
                               id_ecommerce: p.id_ecommerce as number,
-                              item_id: String(p.isVariant ? p.id_parent : p.id),
+                              platform: p.platform,
+                              // TikTok: p.id sudah ID produk induk
+                              item_id: String(p.isVariant && p.platform === 'SHOPEE' ? p.id_parent : p.id),
                               shop_name: p.shop_name,
                               product_name: p.product_name,
                               current: p.min_purchase ?? null,
@@ -809,9 +811,8 @@ export default function NewOnlineScreen(): JSX.Element {
           // Perbarui semua kartu toko/produk yang sama (varian satu produk berbagi nilai yang sama)
           setPlatforms((prev) =>
             prev.map((q) =>
-              q.platform === 'SHOPEE' &&
               q.id_ecommerce === t.id_ecommerce &&
-              String(q.isVariant ? q.id_parent : q.id) === t.item_id
+              String(q.isVariant && q.platform === 'SHOPEE' ? q.id_parent : q.id) === t.item_id
                 ? { ...q, min_purchase: value }
                 : q
             )

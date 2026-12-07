@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,6 +18,8 @@ import { useScreenInsets } from '../../hooks/useScreenInsets';
 
 export interface MinPurchaseTarget {
   id_ecommerce: number;
+  /** "TIKTOK" membatasi isian 1-20; selain itu dianggap Shopee. */
+  platform?: string;
   /** ID item induk Shopee (bukan ID varian). Min. pembelian berlaku untuk seluruh produk. */
   item_id: string;
   shop_name?: string;
@@ -48,7 +51,7 @@ export const saranMinPembelian = (harga?: number | null): number | null => {
 };
 
 /**
- * Ubah "Min. Jumlah Pembelian" produk Shopee dari layar Online. Hanya mengirim field itu lewat
+ * Ubah "Min. Jumlah Pembelian" produk Shopee/TikTok dari layar Online. Hanya mengirim field itu lewat
  * PATCH /ecommerce/shopee/min-purchase (tidak menyentuh data produk lain). Level produk: berlaku untuk semua varian.
  * Anti respons usang: hasil simpan lama diabaikan bila modal sudah ditutup/berganti produk.
  */
@@ -69,8 +72,10 @@ export default function MinPurchaseModal({ visible, target, onClose, onSaved }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, targetKey]);
 
+  const tiktok = target?.platform === 'TIKTOK';
+  const namaPlatform = tiktok ? 'TikTok' : 'Shopee';
   const n = Number(text);
-  const valid = text.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= 9999;
+  const valid = text.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= (tiktok ? 20 : 9999);
   const changed = valid && n !== target?.current;
   const saran = saranMinPembelian(target?.harga);
   const stokKurang = valid && target?.stok != null && n > Number(target.stok);
@@ -83,12 +88,17 @@ export default function MinPurchaseModal({ visible, target, onClose, onSaved }: 
     try {
       const res = await ApiService.patch('/ecommerce/shopee/min-purchase', {
         id_ecommerce: target.id_ecommerce,
-        item_id: Number(target.item_id),
+        item_id: target.item_id,
         min_purchase: n,
       });
       if (!isCurrent(requestId)) return;
       if (res?.status) {
         onSaved(target, Number(res.min_purchase));
+        if (res.terverifikasi === false) {
+          Alert.alert('Terkirim ke TikTok', `Belum bisa dibaca ulang. Cek min. ${res.min_purchase} di Seller Center. ${res.catatan || ''}`);
+        } else if (res.catatan) {
+          Alert.alert('Tersimpan', res.catatan);
+        }
         onClose();
       } else {
         setError(res?.reason || 'Gagal menyimpan');
@@ -107,7 +117,7 @@ export default function MinPurchaseModal({ visible, target, onClose, onSaved }: 
         <TouchableOpacity style={StyleSheet.absoluteFill} activeOpacity={1} onPress={onClose} />
         <View style={[styles.sheet, { paddingBottom: 16 + insets.bottom }]}>
           <View style={styles.sheetHeader}>
-            <Text style={styles.sheetTitle}>Min. Pembelian Shopee</Text>
+            <Text style={styles.sheetTitle}>Min. Pembelian {namaPlatform}</Text>
             <TouchableOpacity onPress={onClose} hitSlop={8}>
               <Ionicons name="close" size={24} color="#374151" />
             </TouchableOpacity>
@@ -115,9 +125,9 @@ export default function MinPurchaseModal({ visible, target, onClose, onSaved }: 
 
           <View style={styles.infoBox}>
             <Text style={styles.infoName} numberOfLines={2}>{target?.product_name || '-'}</Text>
-            <Text style={styles.infoShop}>SHOPEE · {target?.shop_name || 'Toko'}</Text>
+            <Text style={styles.infoShop}>{namaPlatform.toUpperCase()} · {target?.shop_name || 'Toko'}</Text>
             <Text style={styles.hint}>
-              Jumlah minimum yang bisa dibeli dalam satu pesanan.{target?.isVariant ? ' Berlaku untuk semua varian produk ini.' : ''}
+              Jumlah minimum yang bisa dibeli dalam satu pesanan.{tiktok ? ' TikTok: 1 sampai 20. Seluruh data produk dikirim ulang, jadi bisa direview ulang dan setelan asuransi pengiriman bisa berubah.' : ''}{target?.isVariant ? ' Berlaku untuk semua varian produk ini.' : ''}
             </Text>
           </View>
 
@@ -146,7 +156,7 @@ export default function MinPurchaseModal({ visible, target, onClose, onSaved }: 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <TouchableOpacity style={[styles.saveBtn, (!changed || saving) && styles.saveBtnDisabled]} onPress={save} disabled={!changed || saving}>
-            {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Simpan ke Shopee</Text>}
+            {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.saveBtnText}>Simpan ke {namaPlatform}</Text>}
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
