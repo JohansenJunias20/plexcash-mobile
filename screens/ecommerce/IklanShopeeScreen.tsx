@@ -22,6 +22,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import IklanItemVariants from '../../components/ads/IklanItemVariants';
+import IklanRiwayatModal, { RiwayatTarget } from '../../components/ads/IklanRiwayatModal';
 import RentangTanggalModal, { MAX_RANGE_DAYS, diffDays, formatRentang } from '../../components/ads/RentangTanggalModal';
 
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
@@ -301,6 +302,7 @@ export default function IklanShopeeScreen() {
 
   const [actionDlg, setActionDlg] = useState<ActionDlg | null>(null);
   const [notice, setNotice] = useState('');
+  const [riwayat, setRiwayat] = useState<RiwayatTarget | null>(null);
 
   const [shops, setShops] = useState<any[]>([]);
   const [shopId, setShopId] = useState<number>(0);
@@ -359,6 +361,7 @@ export default function IklanShopeeScreen() {
     // Aksi ubah yang masih berjalan untuk toko lama tidak boleh menyentuh state toko baru (aturan 35).
     actionGuard.invalidate();
     setActionDlg(null);
+    setRiwayat(null);
     setNotice('');
     setSaldo(0);
     setReport(EMPTY_REPORT);
@@ -522,6 +525,7 @@ export default function IklanShopeeScreen() {
       if (cid > 0) body.campaign_id = cid;
       body.edit_action = dlg.kind === 'gms_item_remove' ? 'remove' : 'add';
       body.item_id_list = [dlg.targetId];
+      body.item_names = [dlg.name]; // hanya untuk Riwayat Pengaturan
     } else {
       body.campaign_id = dlg.targetId;
       body.edit_action = dlg.kind;
@@ -865,7 +869,8 @@ export default function IklanShopeeScreen() {
 
   // Aksi per iklan individual sesuai status (cermin web): Jeda/Lanjutkan, Ubah Modal, Target ROAS, Hentikan, Hapus.
   const renderAdActions = (ad: AdRow) => {
-    if (!canEdit) return null;
+    const riwayatBtn = actBtn('Riwayat', () => setRiwayat({ shopId, campaignId: ad.id, judul: ad.name }));
+    if (!canEdit) return <View style={styles.actionRow}>{riwayatBtn}</View>;
     const btns: React.ReactNode[] = [];
     if (adCanPause(ad)) btns.push(actBtn('Jeda', () => openAction('pause', ad.id, ad.name, `Status: ${ad.status}`)));
     if (adCanResume(ad)) btns.push(actBtn('Lanjutkan', () => openAction('resume', ad.id, ad.name, `Status: ${ad.status}`), 'primary'));
@@ -885,7 +890,8 @@ export default function IklanShopeeScreen() {
       btns.push(actBtn('Hentikan', () => openAction('stop', ad.id, ad.name, `Status: ${ad.status}`), 'danger'));
     }
     if (adCanDelete(ad)) btns.push(actBtn('Hapus', () => openAction('delete', ad.id, ad.name, `Status: ${ad.status}`), 'danger'));
-    return btns.length > 0 ? <View style={styles.actionRow}>{btns}</View> : null;
+    btns.push(riwayatBtn);
+    return <View style={styles.actionRow}>{btns}</View>;
   };
 
   // Teks perubahan di dialog konfirmasi (nilai lama -> baru).
@@ -920,7 +926,14 @@ export default function IklanShopeeScreen() {
           <Ionicons name="menu" size={26} color="#1f2937" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Iklan Shopee</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity
+          style={{ width: 40, alignItems: 'center' }}
+          accessibilityLabel="Riwayat Pengaturan"
+          disabled={!shopId}
+          onPress={() => setRiwayat({ shopId, campaignId: null, judul: 'Semua iklan toko ini' })}
+        >
+          <Ionicons name="time-outline" size={24} color="#1f2937" />
+        </TouchableOpacity>
       </View>
 
       <ScrollView
@@ -1152,6 +1165,9 @@ export default function IklanShopeeScreen() {
                           )}
                     </View>
                   )}
+                  <View style={styles.actionRow}>
+                    {actBtn('Riwayat', () => setRiwayat({ shopId, campaignId: 0, judul: 'Iklan Produk Otomatis' }))}
+                  </View>
                 </View>
               )}
               {gms?.campaign && hasGmsDiagnosis && (
@@ -1278,6 +1294,7 @@ export default function IklanShopeeScreen() {
           )}
         </KeyboardAvoidingView>
       </Modal>
+      <IklanRiwayatModal target={riwayat} onClose={() => setRiwayat(null)} />
       <RentangTanggalModal
         visible={rangeOpen}
         onClose={() => setRangeOpen(false)}
