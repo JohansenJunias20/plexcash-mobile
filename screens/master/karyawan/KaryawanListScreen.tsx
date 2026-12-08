@@ -18,6 +18,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../../services/api';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import { useAccess } from '../../../context/AccessContext';
+import KaryawanEditMassalModal from './KaryawanEditMassalModal';
 import type { AppStackParamList } from '../../../navigation/RootNavigator';
 
 export type KaryawanItem = {
@@ -44,6 +45,7 @@ export default function KaryawanListScreen(): React.JSX.Element {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
+  const [editMassalOpen, setEditMassalOpen] = useState(false);
 
   // PIN modal state
   const [pinModalVisible, setPinModalVisible] = useState(false);
@@ -318,6 +320,14 @@ export default function KaryawanListScreen(): React.JSX.Element {
         )}
       </View>
 
+      {canUpdate && items.length > 0 ? (
+        <TouchableOpacity style={styles.massalBtn} onPress={() => setEditMassalOpen(true)}>
+          <Ionicons name="people-outline" size={16} color="#b45309" />
+          <Text style={styles.massalText}>Edit Massal (jam kerja, gaji, denda)</Text>
+        </TouchableOpacity>
+      ) : null}
+      <KaryawanEditMassalModal visible={editMassalOpen} list={items} onClose={() => setEditMassalOpen(false)} />
+
       {/* Employee List */}
       <FlatList
         data={filtered}
@@ -457,6 +467,20 @@ const styles = StyleSheet.create({
     borderColor: '#e5e7eb',
   },
   searchInput: { flex: 1, marginLeft: 8, fontSize: 14, color: '#111827' },
+  massalBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginHorizontal: 12,
+    marginTop: 8,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    backgroundColor: '#fffbeb',
+  },
+  massalText: { fontSize: 13, fontWeight: '700', color: '#b45309' },
   listContent: { padding: 12, paddingBottom: 80 },
   card: {
     backgroundColor: '#fff',
