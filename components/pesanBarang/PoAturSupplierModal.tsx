@@ -51,6 +51,66 @@ export function parseAturPoUrl(url: string | null | undefined): AturPoLink | nul
 
 const rp = (n: number) => 'Rp' + Math.round(n || 0).toLocaleString('id-ID');
 
+/** Bahasa PDF supplier; nama barang diterjemahkan server (AI) sekali lalu disimpan, dan bisa dikoreksi di sini. */
+type Lang = 'id' | 'zh' | 'en';
+const LANGS: { key: Lang; label: string }[] = [{ key: 'id', label: 'Indonesia' }, { key: 'zh', label: '中文' }, { key: 'en', label: 'English' }];
+interface Terjemahan { id: number; terjemahan: string; manual: boolean; cek: boolean }
+const TRANSLATE_BATCH = 15;
+
+/** Nama barang per bahasa. Kunci cache `bahasa:id`, jadi jawaban bahasa lama tidak mungkin tampil di bahasa lain. */
+function useTerjemahan(lang: Lang, ids: string) {
+  const [map, setMap] = useState<Record<string, Terjemahan>>({});
+  const [progress, setProgress] = useState('');
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  const reqId = useRef(0);
+
+  useEffect(() => {
+    const req = ++reqId.current;
+    setError(''); setProgress('');
+    const todo = lang === 'id' || !ids ? [] : ids.split(',').map(Number).filter((id) => !mapRef.current[`${lang}:${id}`]);
+    if (!todo.length) return;
+    (async () => {
+      try {
+        for (let i = 0; i < todo.length; i += TRANSLATE_BATCH) {
+          setProgress(`Menerjemahkan ${i}/${todo.length}…`);
+          const res = await ApiService.post('/post/po-reminder/translate', { lang, ids: todo.slice(i, i + TRANSLATE_BATCH) });
+          if (req !== reqId.current) return;
+          if (!res?.status) { setError(res?.reason || 'Gagal menerjemahkan'); return; }
+          const data: Terjemahan[] = res.data || [];
+          setMap((prev) => {
+            const next = { ...prev };
+            for (const d of data) if (!next[`${lang}:${d.id}`]?.manual) next[`${lang}:${d.id}`] = d;
+            return next;
+          });
+          if (res.gagal) { setError(res.reason || 'Sebagian belum diterjemahkan'); if (!data.length) return; }
+        }
+      } catch (e: any) {
+        if (req === reqId.current) setError('Gagal menerjemahkan: ' + (e?.message || e));
+      } finally {
+        if (req === reqId.current) setProgress('');
+      }
+    })();
+    return () => { reqId.current++; };
+  }, [lang, ids, retry]);
+
+  /** nama kosong = buang koreksi, minta terjemahan AI lagi */
+  const save = async (l: Lang, id: number, nama: string) => {
+    const res = await ApiService.post('/post/po-reminder/translation', { lang: l, id, nama });
+    if (!res?.status) throw new Error(res?.reason || 'Gagal menyimpan');
+    setMap((prev) => {
+      const next = { ...prev };
+      if (res.data) next[`${l}:${id}`] = res.data; else delete next[`${l}:${id}`];
+      return next;
+    });
+    if (!res.data) setRetry((n) => n + 1);
+  };
+
+  return { get: (id: number): Terjemahan | undefined => map[`${lang}:${id}`], progress, error, retry: () => setRetry((n) => n + 1), save };
+}
+
 /**
  * Panel "Tambah barang": cari dari master barang (nama/SKU), lengkap dengan stok, PO pending, terjual 30 hari, dll.
  * Dibuat sebagai lapisan di dalam modal yang sama (bukan Modal bertumpuk; Modal bertumpuk di iOS rawan tersangkut).
@@ -140,6 +200,23 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
   const [printing, setPrinting] = useState(false);
   const [adding, setAdding] = useState(false);
   const reqId = useRef(0);
+  const [lang, setLang] = useState<Lang>('id');
+  const tr = useTerjemahan(lang, rows.map((r) => r.id).join(','));
+  const [editing, setEditing] = useState<{ id: number; nama: string; value: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const saveEdit = async (value: string) => {
+    if (!editing || saving) return;
+    setSaving(true);
+    try {
+      await tr.save(lang, editing.id, value);
+      setEditing(null);
+    } catch (e: any) {
+      Alert.alert('Gagal', String(e?.message || e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // Menu barang (Kelola Online, Kartu Stok, Pre Order, Laporan). Bila dari menu itu user pindah layar,
   // modal disembunyikan (isian qty tetap ada) dan muncul tombol "Kembali ke Atur PO".
@@ -193,12 +270,21 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
    * PDF dibuat server (berfoto, sama dengan PDF email) lalu dibagikan lewat lembar Bagikan (WhatsApp, Simpan ke File, dll.).
    * Dialog cetak react-native-print tidak dipakai: di iOS ia bentrok dengan Modal (crash / layar tersangkut setengah putih).
    */
-  const exportPdf = async () => {
-    if (!picked.length || printing) return;
+  const exportPdf = () => {
+    if (!picked.length || printing || tr.progress) return;
+    const belum = lang === 'id' ? 0 : picked.filter((r) => !tr.get(r.id)).length;
+    if (!belum) { buatPdf(); return; }
+    Alert.alert('Belum semua diterjemahkan', `${belum} barang akan tampil dengan nama Indonesia.`, [
+      { text: 'Batal', style: 'cancel' },
+      { text: 'Tetap buat', onPress: () => { buatPdf(); } },
+    ]);
+  };
+
+  const buatPdf = async () => {
     setPrinting(true);
     try {
       const res = await ApiService.post('/post/po-reminder/supplier-pdf', {
-        n: link.n, t: link.t, with_price: withPrice, items: picked.map((r) => ({ id: r.id, qty: q(r) })),
+        n: link.n, t: link.t, with_price: withPrice, lang, items: picked.map((r) => ({ id: r.id, qty: q(r) })),
       });
       if (!res?.status || !res.base64) { Alert.alert('Gagal', res?.reason || 'Gagal membuat PDF'); return; }
       const fileUri = `${(FileSystem as any).cacheDirectory || ''}${res.filename || 'PO.pdf'}`;
@@ -225,6 +311,15 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
       {r.gambar ? <Image source={{ uri: r.gambar }} style={styles.img} /> : <View style={[styles.img, { backgroundColor: '#EEF0F4' }]} />}
       <View style={{ flex: 1 }}>
         <Text style={styles.nama} numberOfLines={2}>{r.nama}</Text>
+        {lang !== 'id' && (
+          <TouchableOpacity style={styles.trLine} onPress={() => setEditing({ id: r.id, nama: r.nama, value: tr.get(r.id)?.terjemahan || '' })}>
+            <Text style={[styles.trText, !tr.get(r.id) && { color: '#9CA3AF' }]}>
+              {tr.get(r.id)?.terjemahan || (tr.progress ? 'Menerjemahkan…' : 'Belum diterjemahkan')}
+            </Text>
+            <Ionicons name="pencil" size={13} color="#4F46E5" />
+          </TouchableOpacity>
+        )}
+        {lang !== 'id' && tr.get(r.id)?.cek && <Text style={[styles.meta, { color: '#B45309' }]}>Ada angka yang beda dari nama asli, cek dulu</Text>}
         <Text style={styles.meta}>{r.sku} · Stok {r.stok} · PO pending {r.po_pending || '-'} · Terjual 30 hr {r.terjual_30d}</Text>
         {r.added
           ? <Text style={[styles.meta, { color: '#4F46E5' }]}>Ditambahkan manual · Saran PO {r.qty_po_sekarang}{r.supplier && r.supplier !== '-' && r.supplier !== link.n ? ` · Supplier ${r.supplier}` : ''}</Text>
@@ -273,6 +368,20 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
                 <Switch value={withPrice} onValueChange={setWithPrice} trackColor={{ true: '#4F46E5' }} />
               </View>
             </View>
+            <View style={styles.langBar}>
+              <Text style={styles.toolText}>Bahasa PDF</Text>
+              {LANGS.map((l) => (
+                <TouchableOpacity key={l.key} style={[styles.chip, lang === l.key && styles.chipOn]} onPress={() => setLang(l.key)}>
+                  <Text style={[styles.toolText, lang === l.key && { color: '#FFF' }]}>{l.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {!!tr.progress && <Text style={[styles.meta, { paddingHorizontal: 14, paddingBottom: 6 }]}>{tr.progress}</Text>}
+            {!!tr.error && (
+              <TouchableOpacity style={{ paddingHorizontal: 14, paddingBottom: 6 }} onPress={tr.retry}>
+                <Text style={[styles.meta, { color: '#B91C1C' }]}>{tr.error} <Text style={{ color: '#4F46E5', fontWeight: '700' }}>Coba lagi</Text></Text>
+              </TouchableOpacity>
+            )}
             {missing > 0 && <Text style={[styles.meta, { paddingHorizontal: 14, color: '#B45309' }]}>{missing} barang dari email sudah tidak ada (terhapus).</Text>}
             <FlatList data={rows} keyExtractor={(r) => String(r.id)} renderItem={renderItem} keyboardShouldPersistTaps="handled"
               ListFooterComponent={
@@ -288,13 +397,31 @@ function AturPoModal({ link, onClose }: { link: AturPoLink; onClose: () => void 
           <Text style={[styles.meta, { flex: 1 }]}>
             {picked.length} barang · Qty {picked.reduce((s, r) => s + q(r), 0)} · {rp(picked.reduce((s, r) => s + q(r) * r.hargabeli, 0))}
           </Text>
-          <TouchableOpacity style={[styles.btn, (!picked.length || printing) && { opacity: 0.5 }]} disabled={!picked.length || printing} onPress={exportPdf}>
+          <TouchableOpacity style={[styles.btn, (!picked.length || printing || !!tr.progress) && { opacity: 0.5 }]} disabled={!picked.length || printing || !!tr.progress} onPress={exportPdf}>
             <Text style={styles.btnText}>{printing ? 'Membuat…' : 'Export PDF'}</Text>
           </TouchableOpacity>
         </View>
         {adding && (
           <View style={[StyleSheet.absoluteFillObject, { paddingTop: insets.top, paddingBottom: insets.bottom, backgroundColor: '#F9FAFB' }]}>
             <TambahBarangPanel existing={new Set(rows.map((r) => r.id))} supplierNama={link.n} onAdd={addRow} onClose={() => setAdding(false)} />
+          </View>
+        )}
+        {editing && (
+          // lapisan di dalam modal yang sama (bukan Modal bertumpuk), kartu di atas agar tidak tertutup keyboard
+          <View style={[StyleSheet.absoluteFillObject, styles.editBackdrop, { paddingTop: insets.top + 60 }]}>
+            <View style={styles.editCard}>
+              <Text style={styles.title}>Koreksi terjemahan ({LANGS.find((l) => l.key === lang)?.label})</Text>
+              <Text style={styles.meta}>{editing.nama}</Text>
+              <TextInput style={[styles.search, { flex: 0, minHeight: 64 }]} multiline autoFocus value={editing.value} maxLength={500}
+                onChangeText={(value) => setEditing((e) => (e ? { ...e, value } : e))} />
+              <View style={[styles.rowCenter, { justifyContent: 'flex-end', gap: 16 }]}>
+                <TouchableOpacity onPress={() => saveEdit('')} disabled={saving}><Text style={styles.toolText}>Pakai AI lagi</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => setEditing(null)} disabled={saving}><Text style={styles.toolText}>Batal</Text></TouchableOpacity>
+                <TouchableOpacity style={[styles.btn, (saving || !editing.value.trim()) && { opacity: 0.5 }]} disabled={saving || !editing.value.trim()} onPress={() => saveEdit(editing.value)}>
+                  <Text style={styles.btnText}>{saving ? 'Menyimpan…' : 'Simpan'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           </View>
         )}
         <TopJualItemMenu item={menuItem} onClose={() => setMenuItem(null)} />
@@ -349,6 +476,13 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8 },
   rowCenter: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   toolText: { fontSize: 13, color: '#374151', fontWeight: '600' },
+  langBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingBottom: 8 },
+  chip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#FFF' },
+  chipOn: { backgroundColor: '#4F46E5', borderColor: '#4F46E5' },
+  trLine: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 2 },
+  trText: { flexShrink: 1, fontSize: 13.5, color: '#4F46E5' },
+  editBackdrop: { backgroundColor: 'rgba(17,24,39,0.45)', paddingHorizontal: 14 },
+  editCard: { backgroundColor: '#FFF', borderRadius: 12, padding: 14, gap: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#FFF', borderBottomWidth: 1, borderBottomColor: '#F3F4F6' },
   itemTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
   backPill: { position: 'absolute', right: 14, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#4F46E5', borderRadius: 24, paddingVertical: 11, paddingHorizontal: 16, elevation: 6 },
