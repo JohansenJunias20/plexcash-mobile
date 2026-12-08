@@ -21,6 +21,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
+import { LABEL_RETUR_DITUTUP, isReturDitutup, konfirmasiReturDitutup } from '../../services/ecommerce/returDitutup';
 import CatatanReturModal from '../../components/CatatanReturModal';
 import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returCatatan';
 import moment from 'moment';
@@ -151,7 +152,9 @@ const formatStatus = (val: any) => {
 type ShopeeLiveSeverity = 'info' | 'warning' | 'success' | 'error' | 'default';
 
 // Sama persis dengan formatShopeeLiveStatusLabel di website
-const formatShopeeLiveStatusLabel = (statusRaw?: string): { label: string; severity: ShopeeLiveSeverity } => {
+const formatShopeeLiveStatusLabel = (statusRaw?: string, row?: any): { label: string; severity: ShopeeLiveSeverity } => {
+  // Kasus ditutup menang atas status paket ("Sampai di Seller" tidak berarti refund jalan)
+  if (isReturDitutup(row)) return { label: LABEL_RETUR_DITUTUP, severity: 'warning' };
   if (!statusRaw) return { label: '-', severity: 'default' };
   const st = String(statusRaw || '').toUpperCase();
 
@@ -315,6 +318,7 @@ const FILTER_SHOPEE_STATUS = [
   { value: 'PENGIRIMAN_GAGAL', label: '❌ Gagal Kirim', match: 'Gagal Kirim' },
   { value: 'ACCEPTED', label: '⏳ Pengajuan Retur', match: 'Pengajuan Retur' },
   { value: 'CLOSED', label: '✅ Kasus Selesai', match: 'Kasus Selesai' },
+  { value: 'DITUTUP', label: LABEL_RETUR_DITUTUP, match: 'Retur Ditutup' },
 ];
 
 const FILTER_SOLUSI = [
@@ -896,6 +900,7 @@ export default function ReturOnlineScreen() {
     try {
       if (rowId) setProcessingRowId(rowId);
       else setProcessingBulk(true);
+      if (!(await konfirmasiReturDitutup(rows))) return;
       // Peringatan: resep pada pesanan ini belum punya "Barang Tujuan Retur" (sama dengan website)
       if (!(await konfirmasiResepRetur(rows.flatMap((r) => [r.id_online, r.invoice_tokped, r.invoice]), 'menyetujui retur'))) return;
       const res = await ApiService.post('/returonline', {
@@ -1603,6 +1608,7 @@ export default function ReturOnlineScreen() {
 
     try {
       setDetailLoading(true);
+      if (!(await konfirmasiReturDitutup([selectedRowForDetail]))) return;
       if (
         !(await konfirmasiResepRetur(
           [selectedRowForDetail?.id_online, selectedRowForDetail?.invoice_tokped, selectedRowForDetail?.invoice],
@@ -1808,7 +1814,7 @@ export default function ReturOnlineScreen() {
       if (!matchTri(filterPack, isRowPacked(dt))) return false;
 
       if (filterShopeeStatus !== 'ALL') {
-        const info = formatShopeeLiveStatusLabel(dt.shopee_status || dt.status_shopee || '');
+        const info = formatShopeeLiveStatusLabel(dt.shopee_status || dt.status_shopee || '', dt);
         const opt = FILTER_SHOPEE_STATUS.find((o) => o.value === filterShopeeStatus);
         if (opt && !info.label.includes(opt.match)) return false;
       }
@@ -1861,14 +1867,14 @@ export default function ReturOnlineScreen() {
     // Status Shopee (Live) — tidak ditampilkan di tab Dibatalkan (sama dengan website)
     const showShopeeLive = !(Tipe === 'lainnya' && Reason === 'dibatalkan');
     const rawShopeeStatus = item.shopee_status || item.status_shopee || '';
-    const shopeeInfo = formatShopeeLiveStatusLabel(rawShopeeStatus);
+    const shopeeInfo = formatShopeeLiveStatusLabel(rawShopeeStatus, item);
     const shopeeColors = SHOPEE_BADGE_COLORS[shopeeInfo.severity];
     const upperShopee = String(rawShopeeStatus).toUpperCase();
     const isDeliveredToSeller =
       upperShopee.includes('DELIVERED_TO_SELLER') ||
       upperShopee.includes('SELLER_RECEIVED') ||
       upperShopee.includes('BUYER_RETURN_DELIVERED');
-    const showShopeeWarning = isDeliveredToSeller && isPending;
+    const showShopeeWarning = isDeliveredToSeller && isPending && !isReturDitutup(item);
 
     const noOrder = item.id_online || item.invoice || item.nomor_resi || item.no_order;
     const pelunasan = noOrder ? pelunasanSummaryMap[noOrder] : null;
@@ -2207,7 +2213,7 @@ export default function ReturOnlineScreen() {
   const detailStatus = selectedRowForDetail ? getRowStatus(selectedRowForDetail) : 'pending';
   const detailIsPending = detailStatus === 'pending';
   const detailCanApprove = detailStatus !== 'approved';
-  const detailShopeeInfo = formatShopeeLiveStatusLabel(selectedRowForDetail?.shopee_status || selectedRowForDetail?.status_shopee || '');
+  const detailShopeeInfo = formatShopeeLiveStatusLabel(selectedRowForDetail?.shopee_status || selectedRowForDetail?.status_shopee || '', selectedRowForDetail);
 
   const displayIdReturDetail = selectedRowForDetail?.id_retur &&
                                selectedRowForDetail.id_retur !== selectedRowForDetail.id_online && 
