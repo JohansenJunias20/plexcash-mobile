@@ -24,6 +24,7 @@ export interface ResiRecipeComponent {
   component_qty: number;
   warehouse_name?: string;
   stock_type?: string;
+  is_bundling?: boolean;
 }
 
 interface DpRecipeGroup {
@@ -133,6 +134,8 @@ export function buildResiRecipeOrderIndex(rows: any[]): ResiRecipeOrderIndex {
         component_qty: compQty,
         warehouse_name: warehouseName,
         ...(stockType ? { stock_type: stockType } : {}),
+        // baris bundling selalu id_recipe 0 (rincian isi bundling dari server)
+        ...(row.id_recipe === 0 ? { is_bundling: true } : {}),
       });
     }
   }
@@ -259,7 +262,7 @@ export function generateShopeeLabelHtml(data: any, recipesSource: any = {}, rese
     const recipeComponents = itemRecipeGroups[index] || [];
     const recipeHtml = recipeComponents.length > 0
       ? `
-        <div style="font-weight: bold; margin-top: 1mm; font-size: ${resepFontPt + 0.5}pt;">(Resep)</div>
+        <div style="font-weight: bold; margin-top: 1mm; font-size: ${resepFontPt + 0.5}pt;">${recipeComponents.every((c: any) => c.is_bundling) ? '(Bundling)' : '(Resep)'}</div>
         <div style="font-size: ${resepFontPt}pt; margin-left: 2mm; line-height: 1.2;">
           ${recipeComponents.map((comp: any) => {
             const compLabel = comp.stock_type === 'WAREHOUSE' ? (comp.warehouse_name || 'Gudang') : comp.component_nama;
