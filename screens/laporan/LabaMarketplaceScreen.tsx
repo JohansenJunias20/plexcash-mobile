@@ -217,6 +217,10 @@ function LabaMarketplaceContent() {
   const [belumCair, setBelumCair] = useState<ITokoBelumCair[]>([]);
   const [loadingIklan, setLoadingIklan] = useState(false);
   const [iklan, setIklan] = useState<IIklanToko[]>([]);
+  // Isi saldo iklan yang sudah dipotong dari penghasilan, per id_ecommerce.
+  const [loadingIsiSaldo, setLoadingIsiSaldo] = useState(false);
+  const [isiSaldo, setIsiSaldo] = useState<Map<number, number>>(new Map());
+  const [isiSaldoGagal, setIsiSaldoGagal] = useState<string[]>([]);
   const [filterToko, setFilterToko] = useState<number | null>(null);
   // "periode" = pesanan yang dibuat pada rentang tanggal laporan; "semua" = semua yang sedang pending.
   const [modeBelum, setModeBelum] = useState<'periode' | 'semua'>('periode');
@@ -235,6 +239,31 @@ function LabaMarketplaceContent() {
     { id: '7d', label: '7 Hari', range: () => [moment().subtract(7, 'days'), moment()] },
   ];
 
+  // Dicicil per 1000 pesanan karena detail dana harus ditanyakan ke Shopee. Server lama (tanpa endpoint) cukup dilewati.
+  const fetchIsiSaldo = useCallback(async (id: number, data: IIklanToko[], start: string, end: string) => {
+    const toko = data.filter(t => t.platform === 'SHOPEE' && t.status === 'ok' && num(t.biaya_iklan) > 0);
+    if (!toko.length) return;
+    setLoadingIsiSaldo(true);
+    for (const t of toko) {
+      try {
+        let total = 0;
+        for (let offset: number | null = 0; offset != null;) {
+          const res: any = await ApiService.get(`/get/laporan/labamarketplace/isisaldoiklan?start=${start}&end=${end}&id_ecommerce=${t.id_ecommerce}&offset=${offset}`);
+          if (!iklanGuard.isCurrent(id)) return;
+          if (!res?.status) throw new Error(res?.message);
+          total += num(res.data.isi_saldo);
+          offset = res.data.berikutnya;
+        }
+        setIsiSaldo(prev => new Map(prev).set(t.id_ecommerce, total));
+      } catch (e) {
+        if (!iklanGuard.isCurrent(id)) return;
+        console.error('Error fetching isi saldo iklan:', e);
+        setIsiSaldoGagal(prev => [...prev, t.nama_toko]);
+      }
+    }
+    setLoadingIsiSaldo(false);
+  }, [iklanGuard]);
+
   const fetchCairDanIklan = useCallback(async () => {
     const start = moment(dateStart).format('YYYY-MM-DD');
     const end = moment(dateEnd).format('YYYY-MM-DD');
@@ -244,13 +273,18 @@ function LabaMarketplaceContent() {
     setLoadingCair(true);
     setLoadingIklan(true);
     setIklan([]);
+    setIsiSaldo(new Map());
+    setIsiSaldoGagal([]);
+    setLoadingIsiSaldo(false);
     setPlatformCair([]);
     setTokoCair([]);
 
     ApiService.get(`/get/laporan/labamarketplace/iklan?start=${start}&end=${end}`)
       .then((res: any) => {
         if (!iklanGuard.isCurrent(iklanId)) return;
-        setIklan(res?.status && Array.isArray(res.data) ? res.data : []);
+        const data: IIklanToko[] = res?.status && Array.isArray(res.data) ? res.data : [];
+        setIklan(data);
+        fetchIsiSaldo(iklanId, data, start, end);
       })
       .catch((e: any) => {
         if (!iklanGuard.isCurrent(iklanId)) return;
@@ -292,7 +326,7 @@ function LabaMarketplaceContent() {
     } finally {
       if (cairGuard.isCurrent(cairId)) setLoadingCair(false);
     }
-  }, [dateStart, dateEnd, cairGuard, iklanGuard]);
+  }, [dateStart, dateEnd, cairGuard, iklanGuard, fetchIsiSaldo]);
 
   const fetchBelumCair = useCallback(async (refresh = false) => {
     const id = belumGuard.begin();
@@ -463,8 +497,8 @@ function LabaMarketplaceContent() {
       r.iklanStatus = t.status;
       r.iklan = t.status === 'ok' ? num(t.biaya_iklan) : null;
     }
-    return Array.from(map.values()).map(r => ({ ...r, total: r.labaCair + num(r.labaDilepas) + num(r.returDana) + num(r.labaBelum) + num(r.labaCod) - num(r.iklan) }));
-  }, [tokoCair, belumCair, iklan]);
+    return Array.from(map.values()).map(r => ({ ...r, isiSaldo: num(isiSaldo.get(r.id)), total: r.labaCair + num(r.labaDilepas) + num(r.returDana) + num(r.labaBelum) + num(r.labaCod) - num(r.iklan) + num(isiSaldo.get(r.id)) }));
+  }, [tokoCair, belumCair, iklan, isiSaldo]);
 
   // Pesanan menunggu pencairan (data marketplace) + pesanan COD / belum terdaftar (perkiraan, ditandai)
   const pesananRows = useMemo(() => belumCair
@@ -627,8 +661,10 @@ function LabaMarketplaceContent() {
     </View>
   );
 
-  const totalLaba = cair.laba + dilepas.laba + dilepas.returDana + belum.laba + cod.laba - cair.biayaIklan;
-  const totalMemuat = loadingCair || loadingBelum || loadingIklan;
+  // Isi saldo dari penghasilan sudah terpotong di dana tiap pesanan, padahal hanya pindah ke saldo iklan: ditambahkan kembali.
+  const isiSaldoTotal = Array.from(isiSaldo.values()).reduce((a, b) => a + b, 0);
+  const totalLaba = cair.laba + dilepas.laba + dilepas.returDana + belum.laba + cod.laba - cair.biayaIklan + isiSaldoTotal;
+  const totalMemuat = loadingCair || loadingBelum || loadingIklan || loadingIsiSaldo;
   const kartuTotal = (
     <View style={[styles.card, styles.cardTotal, wide && { marginHorizontal: 6 }]}>
       <View style={styles.cardHead}>
@@ -642,6 +678,8 @@ function LabaMarketplaceContent() {
       <Row label="+ Estimasi laba belum cair" value={rupiah(belum.laba)} />
       <Row label="+ Perkiraan laba COD / belum terdaftar" value={rupiah(cod.laba)} />
       <Row label={`− Biaya iklan (Shopee Ads${cair.iklanTercatat > 0 ? ' + iklan tercatat' : ''})`} value={rupiah(-cair.biayaIklan)} color="#dc2626" />
+      {(isiSaldoTotal > 0 || loadingIsiSaldo) && <Row label={`+ Isi saldo iklan yang sudah dipotong dari penghasilan (tanpa PPN)${loadingIsiSaldo ? ' (menghitung...)' : ''}`} value={rupiah(isiSaldoTotal)} color="#16a34a" />}
+      {isiSaldoGagal.length > 0 && <Row label={`Isi saldo iklan gagal dihitung: ${isiSaldoGagal.join(', ')}`} value="-" color="#b45309" />}
       <View style={styles.totalBox}>
         <Text style={styles.totalLabel}>Total laba bersih</Text>
         <Text style={[styles.totalValue, { color: labaColor(totalLaba) }]} numberOfLines={1} adjustsFontSizeToFit>{rupiah(totalLaba)}</Text>
@@ -658,7 +696,7 @@ function LabaMarketplaceContent() {
     <ScrollView horizontal showsHorizontalScrollIndicator>
       <View>
         <View style={[styles.tr, styles.trHead]}>
-          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Belum Dicatat', 'Laba Dilepas MP', 'Retur Dilepas', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Perkiraan Laba COD', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
+          {['Toko', 'Omset Cair', 'Potongan Cair', 'HPP Cair', 'Laba Cair', 'Biaya Iklan', 'Isi Saldo dari Penghasilan', 'Belum Dicatat', 'Laba Dilepas MP', 'Retur Dilepas', 'Est. Dana Belum Cair', 'Est. Laba Belum Cair', 'Perkiraan Laba COD', 'Tanpa HPP', 'Total Laba Bersih'].map((h, i) => (
             <Text key={h} style={[styles.th, i === 0 ? styles.colToko : styles.colNum]}>{h}</Text>
           ))}
         </View>
@@ -673,6 +711,7 @@ function LabaMarketplaceContent() {
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{rupiah(r.hpp)}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaCair), fontWeight: '700' }]}>{rupiah(r.labaCair)}</Text>
             <View style={styles.colNum}>{iklanSel(r)}</View>
+            <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.isiSaldo > 0 ? rupiah(r.isiSaldo) : '-'}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum]}>{r.belumDicatat}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.labaDilepas) }]}>{r.jumlahDilepas > 0 ? `${rupiah(r.labaDilepas)} (${r.jumlahDilepas})` : '-'}</Text>
             <Text style={[styles.td, styles.tdNum, styles.colNum, { color: labaColor(r.returDana) }]}>{r.returDana ? rupiah(r.returDana) : '-'}</Text>
@@ -695,6 +734,7 @@ function LabaMarketplaceContent() {
           </View>
           <Row label="Laba cair" value={rupiah(r.labaCair)} color={labaColor(r.labaCair)} />
           <Row label="Biaya iklan" value={r.iklan != null ? rupiah(-r.iklan) : (r.iklanStatus ? IKLAN_LABEL[r.iklanStatus] || '-' : '-')} color={r.iklan != null ? '#dc2626' : '#b45309'} />
+          {r.isiSaldo > 0 && <Row label="Isi saldo iklan dari penghasilan" value={rupiah(r.isiSaldo)} color="#16a34a" />}
           {(r.jumlahDilepas > 0 || r.returDana !== 0) && (
             <Row label={`Dilepas marketplace (${r.jumlahDilepas} pesanan)`} value={rupiah(r.labaDilepas + r.returDana)} color={labaColor(r.labaDilepas + r.returDana)} />
           )}
