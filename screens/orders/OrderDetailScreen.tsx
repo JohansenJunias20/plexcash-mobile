@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import ApiService from '../../services/api';
+import { fetchResepFontPt } from '../../utils/resiResepFont';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
 import { Ionicons } from '@expo/vector-icons';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
@@ -1067,7 +1068,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
       }
       
       const { processShippingLabels } = require('../../utils/printHelper');
-      const processed = processShippingLabels(list, recipeRows);
+      const processed = processShippingLabels(list, recipeRows, await fetchResepFontPt());
       
       if (processed.error) {
         Alert.alert('Failed', processed.error);

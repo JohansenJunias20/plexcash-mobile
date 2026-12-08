@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
+import { fetchResepFontPt } from '../../utils/resiResepFont';
 import type { AppStackParamList } from '../../navigation/RootNavigator';
 import BottomActionSheet, { ActionSheetAction } from '../../components/BottomActionSheet';
 import DaftarBarangModal, { ProductItem } from '../../components/DaftarBarangModal';
@@ -599,7 +600,7 @@ export default function OrdersListScreen() {
       }
 
       const { processShippingLabels } = require('../../utils/printHelper');
-      const processed = processShippingLabels(list, recipeRows);
+      const processed = processShippingLabels(list, recipeRows, await fetchResepFontPt());
       
       if (processed.error) {
         Alert.alert('Failed', processed.error);
@@ -764,7 +765,7 @@ export default function OrdersListScreen() {
       }
 
       const { processShippingLabels } = require('../../utils/printHelper');
-      const processed = processShippingLabels(list, recipeRows);
+      const processed = processShippingLabels(list, recipeRows, await fetchResepFontPt());
 
       if (processed.error) {
         Alert.alert('Failed', processed.error);

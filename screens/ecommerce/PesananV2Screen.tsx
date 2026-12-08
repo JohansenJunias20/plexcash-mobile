@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, DrawerActions, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import ApiService from '../../services/api';
+import { fetchResepFontPt } from '../../utils/resiResepFont';
 import { buildResiSortRanks, normalizeResiSortMethod, sortLabelsByRank } from '../../utils/resiSort';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
 import CatatanReturModal from '../../components/CatatanReturModal';
@@ -1432,7 +1433,7 @@ export default function PesananV2Screen() {
         }
 
         const { processShippingLabels } = require('../../utils/printHelper');
-        const processed = processShippingLabels(list, recipeRows);
+        const processed = processShippingLabels(list, recipeRows, await fetchResepFontPt());
 
         if (processed.error) {
             throw new Error(processed.error);

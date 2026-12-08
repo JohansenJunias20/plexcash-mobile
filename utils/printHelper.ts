@@ -219,7 +219,7 @@ function resolveShopeeOrderItemRecipes(
  * Generate a clean A6-styled HTML template for Shopee structured order data.
  * Mencocokkan komponen resep secara deterministik berdasarkan ID produk marketplace (tanpa fallback urutan sisa).
  */
-export function generateShopeeLabelHtml(data: any, recipesSource: any = {}): string {
+export function generateShopeeLabelHtml(data: any, recipesSource: any = {}, resepFontPt = 6): string {
   if (!data) return '';
 
   const resi = data.no_resi || '';
@@ -259,8 +259,8 @@ export function generateShopeeLabelHtml(data: any, recipesSource: any = {}): str
     const recipeComponents = itemRecipeGroups[index] || [];
     const recipeHtml = recipeComponents.length > 0
       ? `
-        <div style="font-weight: bold; margin-top: 1mm; font-size: 6.5pt;">(Resep)</div>
-        <div style="font-size: 6pt; margin-left: 2mm; line-height: 1.2;">
+        <div style="font-weight: bold; margin-top: 1mm; font-size: ${resepFontPt + 0.5}pt;">(Resep)</div>
+        <div style="font-size: ${resepFontPt}pt; margin-left: 2mm; line-height: 1.2;">
           ${recipeComponents.map((comp: any) => {
             const compLabel = comp.stock_type === 'WAREHOUSE' ? (comp.warehouse_name || 'Gudang') : comp.component_nama;
             return `<div>- ${compLabel} x${comp.component_qty}</div>`;
@@ -572,7 +572,7 @@ function decodeBase64(base64Str: string): string {
 /**
  * Process a list of shipping label records returned by the backend `/ecommerce/ship_label` endpoint.
  */
-export function processShippingLabels(list: any[], recipesMap: any = {}): ProcessedLabelsResult {
+export function processShippingLabels(list: any[], recipesMap: any = {}, resepFontPt = 6): ProcessedLabelsResult {
   if (!list || list.length === 0) {
     return { error: 'No label data found' };
   }
@@ -610,7 +610,7 @@ export function processShippingLabels(list: any[], recipesMap: any = {}): Proces
         htmlParts.push(decodedHtml);
       }
     } else if (item.type === 'data' && item.platform === 'SHOPEE') {
-      const shopeeHtml = generateShopeeLabelHtml(item.data, normalizedRecipeSource);
+      const shopeeHtml = generateShopeeLabelHtml(item.data, normalizedRecipeSource, resepFontPt);
       if (shopeeHtml) {
         htmlParts.push(shopeeHtml);
       }
