@@ -39,14 +39,25 @@ interface StokOpname {
   id: string;
   tanggal: string;
   user?: string;
+  jumlah_barang?: number;
+  cocok?: { nama: string; sku: string; qty: number }[];
 }
 
-// Peringatan pesanan marketplace (dari /stokopname/info-stok): barang bisa sudah diambil gudang untuk dikemas
-interface PeringatanPesanan {
-  baru_belum_cetak: number;
-  cetak_belum_scanout: number;
-  capped: boolean;
-  maks_hari: number;
+// Pesanan marketplace yang belum dicetak / belum scan out untuk SATU barang (dari /stokopname/info-stok).
+// Stok master baru berkurang saat scan out, jadi barang ini kemungkinan sudah diambil gudang (fisik lebih sedikit dari master).
+interface PesananToko {
+  toko: string;
+  platform: string;
+  belum_cetak_pesanan: number;
+  belum_cetak_qty: number;
+  belum_scanout_pesanan: number;
+  belum_scanout_qty: number;
+  contoh: string[];
+}
+interface PesananBarang {
+  belum_cetak_qty: number;
+  belum_scanout_qty: number;
+  toko: PesananToko[];
 }
 
 // Helper function to format date
@@ -99,8 +110,17 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
   const [stokMaster, setStokMaster] = useState<Record<number, number>>({});
   const [stokLoading, setStokLoading] = useState<boolean>(false);
   const [stokWaktu, setStokWaktu] = useState<string>('');
-  const [peringatan, setPeringatan] = useState<PeringatanPesanan | null>(null);
+  const [pesananBarang, setPesananBarang] = useState<Record<number, PesananBarang>>({});
   const stokGuard = useRequestGuard();
+  // Lawan Modal: nilai tersimpan (untuk tahu apakah user mengubahnya saat edit) + kode akun lawan bila bukan 31.1/73
+  const [lawanmodalAwal, setLawanmodalAwal] = useState<boolean>(true);
+  const [kodeLawanLain, setKodeLawanLain] = useState<string>('');
+  // Daftar: cari barang/SKU + filter user
+  const [cariText, setCariText] = useState<string>('');
+  const [filterUser, setFilterUser] = useState<string>('');
+  const [userList, setUserList] = useState<string[]>([]);
+  const [daftarTerpotong, setDaftarTerpotong] = useState<boolean>(false);
+  const listGuard = useRequestGuard();
 
   // Ambil stok master terkini + peringatan pesanan. Tidak menyentuh `items` (qty/harga/keterangan tetap).
   const refreshStok = useCallback(async (daftar: Item[]) => {
@@ -114,7 +134,7 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
         const peta: Record<number, number> = {};
         (res.stok || []).forEach((s: any) => { peta[Number(s.id)] = Number(s.stok); });
         setStokMaster(peta);
-        setPeringatan(res.peringatan || null);
+        setPesananBarang(res.pesanan || {});
         const d = new Date();
         setStokWaktu(`${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`);
       }
@@ -133,12 +153,21 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
       stokGuard.invalidate();
       setStokLoading(false);
       setStokMaster({});
-      setPeringatan(null);
+      setPesananBarang({});
       return;
     }
     refreshStok(items);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, idsKey]);
+
+  // Baca akun lawan stok opname yang tersimpan dari baris rincian (kodeBAbonus: 31.1 = Lawan Modal, 73 = bukan)
+  const terapkanLawanModal = (rows: any[]) => {
+    const kode = String(rows?.[0]?.kodeBAbonus ?? '').trim();
+    const nilai = kode === '31.1';
+    setLawanmodal(nilai);
+    setLawanmodalAwal(nilai);
+    setKodeLawanLain(kode && kode !== '31.1' && kode !== '73' ? kode : '');
+  };
 
   const openKartuStokInline = (item: Item) => {
     setKartuStokItemId(item.id);
@@ -146,12 +175,13 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
     setShowKartuStok(true);
   };
 
+  // Daftar: muat saat masuk mode daftar; saat cari/filter berubah tunggu user berhenti mengetik
   useEffect(() => {
-    if (mode === 'list') {
-      loadStokOpnameList();
-    }
+    if (mode !== 'list') return undefined;
+    const t = setTimeout(() => loadStokOpnameList(), cariText ? 400 : 0);
+    return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+  }, [mode, cariText, filterUser]);
 
   // Buka langsung rincian stok opname yang diketuk dari Kartu Stok (params: openId, returnTo, ts)
   const openId = route?.params?.openId;
@@ -174,6 +204,7 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
         }
         const header = (listRes?.data || []).find((s: StokOpname) => String(s.id) === String(openId));
         setItems(detailRes.data.map((item: any) => ({ ...item, id: item.id_barang })));
+        terapkanLawanModal(detailRes.data);
         setId(String(openId));
         if (header?.tanggal) setTanggal(String(header.tanggal).replace(' ', 'T'));
         setSourceTarget(target);
@@ -280,24 +311,45 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
   }, [searchQuery, showSearchBarang]);
 
   const loadStokOpnameList = async () => {
+    const requestId = listGuard.begin(); // anti respons usang: hasil cari/filter lama tidak boleh menimpa yang terbaru
     try {
       setRefreshing(true);
-      const response = await ApiService.get('/get/stokop');
-      if (response.status && response.data) {
-        // Terbaru di atas (tanggal menurun, lalu id menurun)
-        const urut = [...response.data].sort((a: StokOpname, b: StokOpname) => {
-          const ta = new Date(String(a.tanggal).replace(' ', 'T')).getTime() || 0;
-          const tb = new Date(String(b.tanggal).replace(' ', 'T')).getTime() || 0;
-          if (tb !== ta) return tb - ta;
-          return Number(b.id) - Number(a.id);
-        });
-        setStokOpnameList(urut);
+      const params = new URLSearchParams();
+      if (cariText.trim()) params.set('q', cariText.trim());
+      if (filterUser) params.set('user', filterUser);
+      const response = await ApiService.get(`/stokopname/daftar?${params.toString()}`);
+      if (!listGuard.isCurrent(requestId)) return;
+      if (response.status && Array.isArray(response.data)) {
+        setStokOpnameList(response.data); // sudah terbaru di atas dari server
+        setUserList(Array.isArray(response.users) ? response.users : []);
+        setDaftarTerpotong(!!response.truncated);
+      } else {
+        throw new Error('daftar tidak tersedia');
       }
     } catch (error) {
-      console.error('Error loading stok opname list:', error);
-      Alert.alert('Error', 'Gagal memuat daftar stok opname');
+      if (!listGuard.isCurrent(requestId)) return;
+      try {
+        // Cadangan (server belum punya /stokopname/daftar): daftar lama tanpa cari/filter
+        const response = await ApiService.get('/get/stokop');
+        if (!listGuard.isCurrent(requestId)) return;
+        if (response.status && response.data) {
+          // Terbaru di atas (tanggal menurun, lalu id menurun)
+          const urut = [...response.data].sort((a: StokOpname, b: StokOpname) => {
+            const ta = new Date(String(a.tanggal).replace(' ', 'T')).getTime() || 0;
+            const tb = new Date(String(b.tanggal).replace(' ', 'T')).getTime() || 0;
+            if (tb !== ta) return tb - ta;
+            return Number(b.id) - Number(a.id);
+          });
+          setStokOpnameList(urut);
+          setDaftarTerpotong(false);
+        }
+      } catch (error2) {
+        if (!listGuard.isCurrent(requestId)) return;
+        console.error('Error loading stok opname list:', error2);
+        Alert.alert('Error', 'Gagal memuat daftar stok opname');
+      }
     } finally {
-      setRefreshing(false);
+      if (listGuard.isCurrent(requestId)) setRefreshing(false);
     }
   };
 
@@ -311,6 +363,7 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
           id: item.id_barang,
         }));
         setItems(loadedItems);
+        terapkanLawanModal(response.data);
         setId(stokOpnameId);
         if (stokOpnameTanggal) {
           setTanggal(stokOpnameTanggal.replace(' ', 'T'));
@@ -441,6 +494,8 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
           tanggal: getCurrentDateTime(),
           items,
           stockMode,
+          // Lawan Modal hanya dikirim bila user mengubahnya (server lama / akun lawan lain tetap aman)
+          ...(lawanmodal !== lawanmodalAwal ? { lawanmodal } : {}),
         });
         
         if (response.status) {
@@ -511,6 +566,8 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
     setItems([]);
     setTanggal(getCurrentDateTime());
     setLawanmodal(true);
+    setLawanmodalAwal(true);
+    setKodeLawanLain('');
     setStockMode('ADJUST');
   };
 
@@ -535,18 +592,28 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
       {item.user && (
         <Text style={styles.listCardUser}>User: {item.user}</Text>
       )}
+      {typeof item.jumlah_barang === 'number' && (
+        <Text style={styles.listCardUser}>{item.jumlah_barang} barang</Text>
+      )}
+      {(item.cocok || []).map((c, idx) => (
+        <Text key={idx} style={styles.listCardCocok} numberOfLines={1}>
+          {c.nama} ({c.sku || '-'}) • qty {c.qty}
+        </Text>
+      ))}
     </TouchableOpacity>
   ), []);
 
   const renderEmptyList = useMemo(() => (
     <View style={styles.emptyState}>
       <Ionicons name="document-text-outline" size={64} color="#D1D5DB" />
-      <Text style={styles.emptyStateText}>Belum ada stok opname</Text>
-      <TouchableOpacity style={styles.emptyStateButton} onPress={handleNewStokOpname}>
-        <Text style={styles.emptyStateButtonText}>Buat Stok Opname Baru</Text>
-      </TouchableOpacity>
+      <Text style={styles.emptyStateText}>{cariText.trim() || filterUser ? 'Tidak ada stok opname yang cocok' : 'Belum ada stok opname'}</Text>
+      {!(cariText.trim() || filterUser) && (
+        <TouchableOpacity style={styles.emptyStateButton} onPress={handleNewStokOpname}>
+          <Text style={styles.emptyStateButtonText}>Buat Stok Opname Baru</Text>
+        </TouchableOpacity>
+      )}
     </View>
-  ), []);
+  ), [cariText, filterUser]);
 
   const keyExtractor = useCallback((item: StokOpname) => item.id, []);
 
@@ -561,6 +628,48 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
           <TouchableOpacity onPress={handleNewStokOpname} style={styles.addButton}>
             <Ionicons name="add" size={24} color="#f59e0b" />
           </TouchableOpacity>
+        </View>
+
+        <View style={styles.listFilterBox}>
+          <View style={styles.listSearchRow}>
+            <Ionicons name="search" size={18} color="#9CA3AF" />
+            <TextInput
+              style={styles.listSearchInput}
+              placeholder="Cari nama barang atau SKU..."
+              value={cariText}
+              onChangeText={setCariText}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+            />
+            {cariText !== '' && (
+              <TouchableOpacity onPress={() => setCariText('')}>
+                <Ionicons name="close-circle" size={18} color="#9CA3AF" />
+              </TouchableOpacity>
+            )}
+          </View>
+          {userList.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.userChipRow} keyboardShouldPersistTaps="handled">
+              <TouchableOpacity
+                style={[styles.userChip, filterUser === '' && styles.userChipActive]}
+                onPress={() => setFilterUser('')}
+              >
+                <Text style={[styles.userChipText, filterUser === '' && styles.userChipTextActive]}>Semua user</Text>
+              </TouchableOpacity>
+              {userList.map((u) => (
+                <TouchableOpacity
+                  key={u}
+                  style={[styles.userChip, filterUser === u && styles.userChipActive]}
+                  onPress={() => setFilterUser(filterUser === u ? '' : u)}
+                >
+                  <Text style={[styles.userChipText, filterUser === u && styles.userChipTextActive]} numberOfLines={1}>{u}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+          {daftarTerpotong && (
+            <Text style={styles.listHint}>Menampilkan 500 terbaru. Persempit dengan cari atau filter user.</Text>
+          )}
         </View>
 
         <FlatList
@@ -638,43 +747,26 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
           </View>
         </View>
 
-        {/* Lawan Modal Checkbox (only for new) */}
-        {id === 'BARU' && (
-          <TouchableOpacity
-            style={styles.checkboxContainer}
-            onPress={() => setLawanmodal(!lawanmodal)}
-          >
-            <Ionicons
-              name={lawanmodal ? 'checkbox' : 'square-outline'}
-              size={24}
-              color="#f59e0b"
-            />
+        {/* Lawan Modal: tampil juga saat edit (nilai tersimpan dimuat; hanya dikirim bila diubah) */}
+        <TouchableOpacity
+          style={styles.checkboxContainer}
+          onPress={() => setLawanmodal(!lawanmodal)}
+        >
+          <Ionicons
+            name={lawanmodal ? 'checkbox' : 'square-outline'}
+            size={24}
+            color="#f59e0b"
+          />
+          <View style={{ flex: 1 }}>
             <Text style={styles.checkboxLabel}>Lawan Modal</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Peringatan pesanan marketplace: barang mungkin sudah diambil gudang untuk dikemas */}
-        {peringatan && (peringatan.baru_belum_cetak > 0 || peringatan.cetak_belum_scanout > 0) && (
-          <View style={styles.warnBox}>
-            <View style={styles.warnTitleRow}>
-              <Ionicons name="warning" size={18} color="#B45309" />
-              <Text style={styles.warnTitle}>Perhatian: ada pesanan yang belum beres</Text>
-            </View>
-            {peringatan.cetak_belum_scanout > 0 && (
-              <Text style={styles.warnText}>
-                • {peringatan.capped ? `${peringatan.cetak_belum_scanout}+` : peringatan.cetak_belum_scanout} pesanan sudah dicetak resinya tetapi belum scan out. Barangnya kemungkinan sudah diambil gudang untuk dikemas.
-              </Text>
+            {id !== 'BARU' && kodeLawanLain !== '' && lawanmodal === lawanmodalAwal && (
+              <Text style={styles.checkboxHint}>Akun lawan tersimpan: {kodeLawanLain} (bukan Modal / 73). Centang atau hapus centang hanya bila ingin menggantinya.</Text>
             )}
-            {peringatan.baru_belum_cetak > 0 && (
-              <Text style={styles.warnText}>
-                • {peringatan.capped ? `${peringatan.baru_belum_cetak}+` : peringatan.baru_belum_cetak} pesanan baru/diproses belum dicetak resinya, sehingga barangnya bisa segera diambil gudang.
-              </Text>
+            {id !== 'BARU' && lawanmodal !== lawanmodalAwal && (
+              <Text style={styles.checkboxHint}>Akan diubah saat disimpan: akun lawan jadi {lawanmodal ? 'Modal (31.1)' : 'bukan Modal (73)'}.</Text>
             )}
-            <Text style={styles.warnHint}>
-              Stok master belum berkurang untuk pesanan yang belum scan out. Cocokkan dengan gudang sebelum menyimpan opname. (Pesanan {peringatan.maks_hari} hari terakhir)
-            </Text>
           </View>
-        )}
+        </TouchableOpacity>
 
         {/* Items List */}
         <View style={styles.card}>
@@ -732,6 +824,33 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
                         })()}
                       </Text>
                     )}
+                    {(() => {
+                      const pb = pesananBarang[item.id];
+                      if (!pb || (pb.belum_cetak_qty <= 0 && pb.belum_scanout_qty <= 0)) return null;
+                      return (
+                        <View style={styles.warnBox}>
+                          <View style={styles.warnTitleRow}>
+                            <Ionicons name="warning" size={16} color="#B45309" />
+                            <Text style={styles.warnTitle}>
+                              {item.nama}: ada pesanan belum scan out, total -{pb.belum_cetak_qty + pb.belum_scanout_qty}
+                            </Text>
+                          </View>
+                          {pb.toko.map((t, ti) => (
+                            <View key={ti} style={styles.warnTokoRow}>
+                              <Text style={styles.warnText}>
+                                {t.toko}
+                                {t.belum_scanout_qty > 0 ? `  •  -${t.belum_scanout_qty} sudah dicetak, belum scan out (${t.belum_scanout_pesanan} pesanan)` : ''}
+                                {t.belum_cetak_qty > 0 ? `  •  -${t.belum_cetak_qty} belum dicetak (${t.belum_cetak_pesanan} pesanan)` : ''}
+                              </Text>
+                              {t.contoh.length > 0 && (
+                                <Text style={styles.warnContoh}>No. pesanan: {t.contoh.join(', ')}{(t.belum_scanout_pesanan + t.belum_cetak_pesanan) > t.contoh.length ? ', ...' : ''}</Text>
+                              )}
+                            </View>
+                          ))}
+                          <Text style={styles.warnHint}>Stok master belum berkurang untuk pesanan ini; barangnya mungkin sudah diambil gudang.</Text>
+                        </View>
+                      );
+                    })()}
                   </View>
                   <View style={styles.itemHeaderActions}>
                     <TouchableOpacity
@@ -1025,6 +1144,64 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#9CA3AF',
   },
+  listCardCocok: {
+    fontSize: 12,
+    color: '#2563EB',
+    marginTop: 2,
+  },
+  listFilterBox: {
+    backgroundColor: 'white',
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E5E7EB',
+  },
+  listSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F4F6',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  listSearchInput: {
+    flex: 1,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: '#111827',
+  },
+  userChipRow: {
+    gap: 8,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  userChip: {
+    maxWidth: 220,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+    backgroundColor: 'white',
+  },
+  userChipActive: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#f59e0b',
+  },
+  userChipText: {
+    fontSize: 13,
+    color: '#6B7280',
+  },
+  userChipTextActive: {
+    color: '#92400E',
+    fontWeight: '600',
+  },
+  listHint: {
+    fontSize: 11,
+    color: '#6B7280',
+    marginTop: 6,
+  },
   // Form Mode Styles
   infoCard: {
     backgroundColor: 'white',
@@ -1109,6 +1286,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#111827',
     marginLeft: 12,
+  },
+  checkboxHint: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginLeft: 12,
+    marginTop: 2,
   },
   emptyItems: {
     alignItems: 'center',
@@ -1311,9 +1494,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
     borderColor: '#F59E0B',
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
+    borderRadius: 10,
+    padding: 10,
+    marginTop: 8,
   },
   warnTitleRow: {
     flexDirection: 'row',
@@ -1322,10 +1505,17 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   warnTitle: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#92400E',
     flex: 1,
+  },
+  warnTokoRow: {
+    marginBottom: 4,
+  },
+  warnContoh: {
+    fontSize: 11,
+    color: '#92400E',
   },
   warnText: {
     fontSize: 13,
