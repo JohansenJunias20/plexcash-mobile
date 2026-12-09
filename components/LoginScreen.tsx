@@ -16,7 +16,7 @@ import { auth } from '../config/firebase';
 import { useDeveloperMode } from '../context/DeveloperModeContext';
 import { useAuth } from '../context/AuthContext';
 
-const SUPPORT_WHATSAPP_NUMBER = '6285190991706';
+const SUPPORT_WHATSAPP_NUMBER = '6281291755095';
 
 const getEmailLoginErrorMessage =(code?: string): string => {
   switch (code) {
