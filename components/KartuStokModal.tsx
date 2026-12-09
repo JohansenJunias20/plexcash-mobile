@@ -19,6 +19,7 @@ import { useAccess } from '../context/AccessContext';
 import { useRequestGuard } from '../hooks/useRequestGuard';
 import { useKartuStokNavigation, KartuStokRowKind, KartuStokTarget } from '../hooks/useKartuStokNavigation';
 import KartuStokIdCell from './KartuStokIdCell';
+import ScrollToBottomArea from './ScrollToBottomArea';
 
 type GetTarget = (row: any, kind: KartuStokRowKind) => KartuStokTarget | null;
 
@@ -247,6 +248,8 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
     </View>
   );
   return (
+    <ScrollToBottomArea>
+    {(listProps) => (
     <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }}>
       <View style={[tableStyles.container, { flex: 1, minWidth: 970 }]}>
         <View style={tableStyles.headerRow}>
@@ -261,14 +264,17 @@ function GabunganTable({ data, getTarget }: { data: any[]; getTarget: GetTarget 
           <Text style={[tableStyles.th, { width: 200 }]}>Keterangan</Text>
         </View>
         <FlatList
+          {...listProps}
           data={data}
           keyExtractor={(_, i) => i.toString()}
           renderItem={renderItem}
-          contentContainerStyle={{ paddingBottom: 16 }}
+          contentContainerStyle={{ paddingBottom: 80 }}
           nestedScrollEnabled={true}
         />
       </View>
     </ScrollView>
+    )}
+    </ScrollToBottomArea>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useNavigation } from '@react-navigation/native';
+import { StackActions, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useAccess } from '../context/AccessContext';
 import { captureReturnTarget } from './useReturnToSource';
@@ -23,7 +23,8 @@ const truthy = (val: any): boolean => {
 
 /**
  * Tujuan klik ID pada Kartu Stok (paritas dengan web Kartustok.tsx):
- * Pembelian/BELI -> Rincian Pembelian, Penjualan/JUAL/JUAL.BUNDLING/JUAL.RESEP -> Rincian Penjualan,
+ * Pembelian/BELI -> Rincian Pembelian, Penjualan/JUAL/JUAL.BUNDLING/JUAL.RESEP -> Detail Pesanan (Pesanan V2)
+ * untuk pesanan marketplace; penjualan tanpa nomor pesanan/toko (offline, POS) atau akun tanpa izin Pesanan -> Rincian Penjualan,
  * RETUR.ONLINE -> Retur Online (terfilter ke order), STOK.OPNAME -> rincian Stok Opname, PRE.ORDER -> Pre Order.
  * Jenis lain (transfer gudang, produksi, retur beli/jual) tidak punya layar di mobile -> null (teks biasa).
  * Menu yang tidak diizinkan untuk akun ini juga null, sama seperti menu drawer yang disembunyikan.
@@ -58,7 +59,26 @@ export function useKartuStokNavigation() {
       };
       const openPenjualan = (id: any): KartuStokTarget | null => {
         const n = Number(id);
-        if (!n || !can(a?.transaksi?.penjualan?.search)) return null;
+        if (!n) return null;
+        const onlineId = String(row.online_id || '').trim();
+        const idEcommerce = Number(row.id_ecommerce) || 0;
+        if (onlineId && idEcommerce && can(a?.ecommerce?.pesanan)) {
+          return {
+            label: `PJL/${n}`,
+            open: go(() => {
+              const params = { id: onlineId, id_ecommerce: idEcommerce, source: 'pesanan_v2' };
+              // Stack yang sudah punya Detail Pesanan: tumpuk di atasnya (juga agar pesanan yang sedang dibuka tidak
+              // tertimpa). Selain itu buka di menu Pesanan V2; returnTo membawa tombol kembali ke Kartu Stok.
+              if (navigation.getState?.()?.routeNames?.includes('OrderDetail')) {
+                navigation.dispatch(StackActions.push('OrderDetail', params));
+              } else {
+                const returnTo = captureReturnTarget(navigation);
+                navigation.navigate('PesananV2', { screen: 'OrderDetail', params: { ...params, returnTo } });
+              }
+            }),
+          };
+        }
+        if (!can(a?.transaksi?.penjualan?.search)) return null;
         return {
           label: `PJL/${n}`,
           open: go(() => {

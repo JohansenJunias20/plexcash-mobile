@@ -9,6 +9,7 @@ import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import { useKartuStokNavigation } from '../../hooks/useKartuStokNavigation';
 import KartuStokIdCell from '../../components/KartuStokIdCell';
+import ScrollToBottomArea from '../../components/ScrollToBottomArea';
 
 type Route = RouteProp<AppStackParamList, 'Kartustok'>;
 
@@ -271,6 +272,8 @@ export default function KartustokScreen() {
       </View>
     );
     return (
+      <ScrollToBottomArea>
+      {(listProps) => (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }}>
         <View style={[tStyles.container, { flex: 1, minWidth: 990 + (showHpp ? 110 : 0) }]}>
           <View style={tStyles.headerRow}>
@@ -286,9 +289,11 @@ export default function KartustokScreen() {
             {/* DPP Hidden */}
             {showHpp && <Text style={[tStyles.th, { width: 110 }]}>HPP</Text>}
           </View>
-          <FlatList data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 16 }} nestedScrollEnabled={true} />
+          <FlatList {...listProps} data={rows} keyExtractor={(_, i) => i.toString()} renderItem={renderItem} contentContainerStyle={{ paddingBottom: 80 }} nestedScrollEnabled={true} />
         </View>
       </ScrollView>
+      )}
+      </ScrollToBottomArea>
     );
   };
 

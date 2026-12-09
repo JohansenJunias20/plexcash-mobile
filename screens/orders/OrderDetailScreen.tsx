@@ -18,6 +18,7 @@ import { transformErrorMessage } from '../../utils/transformErrorMessage';
 import { useAccess } from '../../context/AccessContext';
 import { useAuth } from '../../context/AuthContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
+import { useReturnToSource } from '../../hooks/useReturnToSource';
 import { usePreOrderNavigation } from '../../hooks/usePreOrderNavigation';
 import KartuStokModal from '../../components/KartuStokModal';
 import ItemTerikatInfo, { ItemTerikatData } from '../../components/ItemTerikatInfo';
@@ -198,7 +199,11 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     source,
     payment_method,
     variasi_map,
+    returnTo,
   } = route.params;
+  // Dibuka dari Kartu Stok lewat menu lain: tombol kembali menuju Kartu Stok, bukan daftar Pesanan
+  const { goBackToSource } = useReturnToSource(navigation, returnTo ?? undefined, 'PesananV2Main');
+  const kembali = () => { if (!goBackToSource()) navigation.goBack(); };
 
   // Nama varian: dari daftar Pesanan V2 (per SKU / id_online); kosong bila detail dibuka dari layar lain
   const getVariasi = (it: { sku?: string; id_online?: string }) =>
@@ -1277,6 +1282,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         <TouchableOpacity style={styles.retryButton} onPress={() => fetchOrderDetail()}>
           <Text style={styles.retryButtonText}>Retry</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={{ padding: 12 }} onPress={kembali}>
+          <Text style={{ color: '#6B7280', fontWeight: '600' }}>Kembali</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -1934,7 +1942,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           {/* Kembali / Scan Lagi */}
           <TouchableOpacity
             style={[styles.actionButton, styles.backButton]}
-            onPress={() => navigation.goBack()}
+            onPress={kembali}
           >
             <Ionicons
               name={source === 'pesanan_v2' ? 'arrow-back-outline' : 'scan-outline'}

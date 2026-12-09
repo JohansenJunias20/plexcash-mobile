@@ -102,6 +102,8 @@ export type AppStackParamList = {
     has_penjualan?: boolean;
     has_retur?: boolean;
     source?: string;
+    // Diisi bila dibuka dari Kartu Stok di menu lain (lihat useReturnToSource)
+    returnTo?: { name: string; params?: any } | null;
     // Metode pembayaran dari daftar Pesanan V2 ("COD" / "ONLINE PAYMENT" / channel); detail API baru mengisinya untuk Shopee
     payment_method?: string | null;
     // Nama varian dari daftar Pesanan V2 ("sku:<SKU>" / "id:<id_online>" → "Variasi 1 / Variasi 2")

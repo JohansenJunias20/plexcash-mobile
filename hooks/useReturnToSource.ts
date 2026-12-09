@@ -45,8 +45,9 @@ export function captureReturnTarget(navigation: any): ReturnTarget | null {
 export function useReturnToSource(navigation: any, returnTo: ReturnTarget | undefined, listScreen: string) {
   const goBackToSource = useCallback((): boolean => {
     if (!returnTo?.name) return false;
+    const adaLayarDiBawah = (navigation.getState?.()?.index ?? 0) > 0;
     navigation.dispatch(CommonActions.navigate(returnTo.name, returnTo.params));
-    navigation.dispatch(StackActions.replace(listScreen));
+    navigation.dispatch(adaLayarDiBawah ? StackActions.pop() : StackActions.replace(listScreen));
     return true;
   }, [navigation, returnTo, listScreen]);
 
