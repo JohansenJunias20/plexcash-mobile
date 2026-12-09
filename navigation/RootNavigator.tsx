@@ -50,7 +50,7 @@ export type AppStackParamList = {
   MainHome: undefined;
   AIAssist: undefined;
   BarangList: undefined;
-  BarangEdit: { id: number } | undefined;
+  BarangEdit: { id?: number; copyFromId?: number; returnTo?: string } | undefined;
   Kartustok: { id: number };
   StockDetails: { id: number };
   BulkBarcode: undefined;

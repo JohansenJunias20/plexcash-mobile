@@ -29,8 +29,11 @@ export default function BarangEditScreen(): JSX.Element {
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const id = route.params?.id;
+  // Salin Produk: formulir produk BARU terisi dari produk lain (stok/HPP/harga beli tidak ikut disalin)
+  const copyFromId = id ? undefined : route.params?.copyFromId;
+  const [copyDari, setCopyDari] = useState<string>('');
 
-  const [loading, setLoading] = useState(!!id);
+  const [loading, setLoading] = useState(!!id || !!copyFromId);
   const [saving, setSaving] = useState(false);
   // Harga Jual Online hanya boleh diubah pada barang yang sudah ada bila Sync Price menyala (sama seperti Master Barang di website).
   // false hanya bila setting terbaca dan tidak aktif; gagal memuat setting tidak memblokir pengisian harga.
@@ -74,6 +77,58 @@ export default function BarangEditScreen(): JSX.Element {
       }
     })();
   }, [id]);
+
+  // Salin Produk: muat produk sumber, kosongkan id, dan usulkan SKU baru yang belum dipakai
+  useEffect(() => {
+    if (!copyFromId) return;
+    let cancelled = false; // anti respons usang
+    (async () => {
+      try {
+        const token = await getTokenAuth();
+        if (!token) { Alert.alert('Session expired', 'Please login'); return; }
+        const headers = { Authorization: `Bearer ${token}` };
+        const res = await fetch(`${API_BASE_URL}/get/masterbarang/condition/and/id:equal:${copyFromId}`, { headers });
+        const data = await res.json();
+        if (cancelled) return;
+        if (!(data.status && data.data?.[0])) {
+          Alert.alert('Error', data.reason || 'Produk sumber tidak ditemukan');
+          return;
+        }
+        const it = data.data[0];
+        const skuAsal = String(it.sku || '').trim();
+        // Cari SKU kosong: <sku>-2, -3, ... (maks 20 percobaan); bila SKU asal kosong, biarkan kosong
+        let skuBaru = '';
+        if (skuAsal) {
+          const dasar = skuAsal.replace(/-\d+$/, '');
+          for (let n = 2; n <= 21; n++) {
+            const calon = `${dasar}-${n}`;
+            const cek = await fetch(`${API_BASE_URL}/get/masterbarang/condition/and/sku:equal:${encodeURIComponent(calon)}`, { headers });
+            const j = await cek.json();
+            if (cancelled) return;
+            if (!(j.status && j.data?.length)) { skuBaru = calon; break; }
+          }
+        }
+        setCopyDari(String(it.nama || skuAsal || `#${copyFromId}`));
+        setForm({
+          sku: skuBaru,
+          nama: it.nama || '',
+          merk: it.merk || '',
+          kategori: it.kategori || '',
+          satuan: it.satuan || '',
+          minstok: Number(it.minstok) || 0,
+          berat: Number(it.berat) || 0,
+          hargajual: Number(it.hargajual) || 0,
+          hargajual2: Number(it.hargajual2) || 0,
+          sync_stock: Boolean(it.sync_stock),
+        });
+      } catch (e) {
+        if (!cancelled) Alert.alert('Error', 'Network error');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [copyFromId]);
 
   useEffect(() => {
     if (!id) return;
@@ -166,6 +221,14 @@ export default function BarangEditScreen(): JSX.Element {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 12 }}>
+      {copyDari ? (
+        <View style={styles.copyNote}>
+          <Text style={styles.copyNoteTitle}>Salinan dari: {copyDari}</Text>
+          <Text style={styles.copyNoteBody}>
+            SKU sudah diusulkan otomatis. Ubah nama/merek/SKU sesuai produk baru. Stok, HPP, dan harga beli dimulai dari 0 (tidak disalin).
+          </Text>
+        </View>
+      ) : null}
       <Text style={styles.label}>SKU</Text>
       <TextInput style={styles.input} value={form.sku} onChangeText={(v) => setForm(s => ({ ...s, sku: v }))} />
       <Text style={styles.label}>Nama</Text>
@@ -219,6 +282,9 @@ const styles = StyleSheet.create({
   label: { marginTop: 12, marginBottom: 4, color: '#374151', fontWeight: '600' },
   input: { borderColor: '#E5E7EB', borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, height: 42 },
   inputLocked: { backgroundColor: '#F3F4F6', color: '#9CA3AF' },
+  copyNote: { backgroundColor: '#EFF6FF', borderColor: '#3B82F6', borderWidth: 1, borderRadius: 8, padding: 10 },
+  copyNoteTitle: { color: '#1D4ED8', fontWeight: '700', marginBottom: 2 },
+  copyNoteBody: { color: '#374151', fontSize: 13, lineHeight: 18 },
   lockNote: { backgroundColor: '#FFFBEB', borderColor: '#F59E0B', borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 8 },
   lockNoteTitle: { color: '#B45309', fontWeight: '700', marginBottom: 2 },
   lockNoteBody: { color: '#374151', fontSize: 13, lineHeight: 18 },

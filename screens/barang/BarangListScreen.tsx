@@ -119,6 +119,21 @@ export default function BarangListScreen() {
     skippedCount: number;
     items: BulkSkipItem[];
   } | null>(null);
+  const canCreate = !!access?.actions?.create;
+  // Mode "pilih produk yang disalin": ketuk satu produk -> buka formulir produk baru yang terisi dari produk itu
+  const [copyPickMode, setCopyPickMode] = useState(false);
+  const bukaSalin = (id: number) => {
+    setCopyPickMode(false);
+    exitSelection(); // dipanggil saat runtime (fungsi didefinisikan di bawah)
+    navigation.navigate('BarangEdit', { copyFromId: id });
+  };
+  const pilihCaraTambah = () => {
+    Alert.alert('Tambah Produk', 'Mau buat produk baru dari awal, atau salin dari produk yang sudah ada?', [
+      { text: 'Produk Baru (kosong)', onPress: () => navigation.navigate('BarangEdit') },
+      { text: 'Salin dari Produk Lain', onPress: () => setCopyPickMode(true) },
+      { text: 'Batal', style: 'cancel' },
+    ]);
+  };
   const canUpdate = !!access?.actions?.update;
   const canDelete = !!access?.actions?.delete;
   const canRak = !!access?.master?.rak;
@@ -561,8 +576,8 @@ export default function BarangListScreen() {
     return (
     <TouchableOpacity
       style={[styles.card, isSelected && styles.cardSelected]}
-      onPress={() => (selectionMode ? toggleSelect(item) : navigation.navigate('BarangEdit', { id: item.id }))}
-      onLongPress={() => (selectionMode ? toggleSelect(item) : startSelection(item))}
+      onPress={() => (copyPickMode ? bukaSalin(item.id) : selectionMode ? toggleSelect(item) : navigation.navigate('BarangEdit', { id: item.id }))}
+      onLongPress={() => (copyPickMode ? undefined : selectionMode ? toggleSelect(item) : startSelection(item))}
       delayLongPress={350}
     >
       {selectionMode && (
@@ -596,7 +611,7 @@ export default function BarangListScreen() {
           <Text style={styles.badge}>Online: {formatCurrency(item.hargajual2)}</Text>
         </View>
       </View>
-      {!selectionMode && (
+      {!selectionMode && !copyPickMode && (
         <View style={styles.cardActions}>
           {/* Kartu Stok info button */}
           <TouchableOpacity
@@ -745,19 +760,29 @@ export default function BarangListScreen() {
         </ScrollView>
       </View>
 
+      {copyPickMode && (
+        <View style={styles.copyBanner}>
+          <Ionicons name="copy-outline" size={20} color="#1D4ED8" />
+          <Text style={styles.copyBannerText}>Ketuk produk yang ingin disalin (cari dulu bila perlu)</Text>
+          <TouchableOpacity onPress={() => setCopyPickMode(false)}>
+            <Text style={styles.copyBannerCancel}>Batal</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <FlatList
         data={items}
         keyExtractor={(it) => String(it.id)}
         renderItem={renderItem}
-        extraData={{ selected, selectionMode }}
+        extraData={{ selected, selectionMode, copyPickMode }}
         contentContainerStyle={selectionMode ? { paddingBottom: 90 } : undefined}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         onEndReachedThreshold={0.5}
         ListFooterComponent={<ListFooter />}
       />
 
-      {!selectionMode && (
-        <TouchableOpacity style={styles.fab} onPress={() => navigation.navigate('BarangEdit') /* open add new */}>
+      {!selectionMode && !copyPickMode && (
+        <TouchableOpacity style={styles.fab} onPress={() => (canCreate ? pilihCaraTambah() : navigation.navigate('BarangEdit') /* tetap seperti sebelumnya bila izin tak terbaca */)}>
           <Ionicons name="add" size={28} color="#fff" />
         </TouchableOpacity>
       )}
@@ -774,6 +799,9 @@ export default function BarangListScreen() {
             </View>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkBarContent}>
+              {canCreate && selected.size === 1 && (
+                <BulkAction icon="copy-outline" label="Salin Produk" color="#1D4ED8" onPress={() => bukaSalin(selectedIds[0])} />
+              )}
               {canUpdate && (
                 <>
                   <BulkAction icon="pricetag-outline" label="Harga Offline" onPress={() => onPricePress('hargajual')} />
@@ -861,6 +889,21 @@ export default function BarangListScreen() {
               <Text style={styles.actionSheetSubtitle}>SKU: {selectedItem?.sku}</Text>
             </View>
             
+            {canCreate && (
+              <TouchableOpacity
+                style={styles.actionItem}
+                onPress={() => {
+                  if (selectedItem) {
+                    setShowActionSheet(false);
+                    bukaSalin(selectedItem.id);
+                  }
+                }}
+              >
+                <Ionicons name="copy-outline" size={22} color="#1D4ED8" />
+                <Text style={styles.actionText}>Salin Produk (buat produk baru)</Text>
+              </TouchableOpacity>
+            )}
+
             <TouchableOpacity style={styles.actionItem} onPress={handleKartuStok}>
               <Ionicons name="receipt-outline" size={22} color="#2563eb" />
               <Text style={styles.actionText}>Kartu Stok</Text>
@@ -1108,6 +1151,9 @@ const styles = StyleSheet.create({
   bulkBarContent: { paddingHorizontal: 8, paddingVertical: 8 },
   bulkAction: { alignItems: 'center', justifyContent: 'center', minWidth: 78, paddingHorizontal: 8, paddingVertical: 6, gap: 2 as any },
   bulkActionText: { fontSize: 11, fontWeight: '600' },
+  copyBanner: { flexDirection: 'row', alignItems: 'center', gap: 8 as any, backgroundColor: '#EFF6FF', borderBottomWidth: 1, borderBottomColor: '#BFDBFE', paddingHorizontal: 12, paddingVertical: 10 },
+  copyBannerText: { flex: 1, color: '#1E3A8A', fontSize: 13, fontWeight: '600' },
+  copyBannerCancel: { color: '#DC2626', fontWeight: '700' },
   bulkHint: { textAlign: 'center', color: '#6b7280', fontSize: 13, paddingVertical: 14 },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8 as any, padding: 12, backgroundColor: 'white' },
   input: { flex: 1, paddingHorizontal: 8, height: 40 },

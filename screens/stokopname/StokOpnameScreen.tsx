@@ -41,6 +41,14 @@ interface StokOpname {
   user?: string;
 }
 
+// Peringatan pesanan marketplace (dari /stokopname/info-stok): barang bisa sudah diambil gudang untuk dikemas
+interface PeringatanPesanan {
+  baru_belum_cetak: number;
+  cetak_belum_scanout: number;
+  capped: boolean;
+  maks_hari: number;
+}
+
 // Helper function to format date
 const formatDate = (dateString: string) => {
   const date = new Date(dateString);
@@ -85,6 +93,52 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
   const [showKartuStok, setShowKartuStok] = useState<boolean>(false);
   const [kartuStokItemId, setKartuStokItemId] = useState<number | null>(null);
   const [kartuStokItemNama, setKartuStokItemNama] = useState<string>('');
+  // Pilihan ganda di pencarian barang (id -> barang); modal tetap terbuka sampai "Tambah"
+  const [pilihan, setPilihan] = useState<Map<number, any>>(new Map());
+  // Stok master terkini per barang (id -> stok). Sengaja TERPISAH dari `items` agar qty yang sudah diketik tidak ikut berubah saat refresh.
+  const [stokMaster, setStokMaster] = useState<Record<number, number>>({});
+  const [stokLoading, setStokLoading] = useState<boolean>(false);
+  const [stokWaktu, setStokWaktu] = useState<string>('');
+  const [peringatan, setPeringatan] = useState<PeringatanPesanan | null>(null);
+  const stokGuard = useRequestGuard();
+
+  // Ambil stok master terkini + peringatan pesanan. Tidak menyentuh `items` (qty/harga/keterangan tetap).
+  const refreshStok = useCallback(async (daftar: Item[]) => {
+    const requestId = stokGuard.begin();
+    try {
+      setStokLoading(true);
+      const ids = daftar.map(i => i.id).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
+      const res = await ApiService.get(`/stokopname/info-stok?ids=${ids.join(',')}`);
+      if (!stokGuard.isCurrent(requestId)) return;
+      if (res?.status) {
+        const peta: Record<number, number> = {};
+        (res.stok || []).forEach((s: any) => { peta[Number(s.id)] = Number(s.stok); });
+        setStokMaster(peta);
+        setPeringatan(res.peringatan || null);
+        const d = new Date();
+        setStokWaktu(`${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}:${d.getSeconds().toString().padStart(2, '0')}`);
+      }
+    } catch (error) {
+      if (!stokGuard.isCurrent(requestId)) return;
+      console.error('Error loading info stok:', error);
+    } finally {
+      if (stokGuard.isCurrent(requestId)) setStokLoading(false);
+    }
+  }, [stokGuard]);
+
+  // Saat masuk layar rincian / daftar barang berubah (tambah/hapus): muat stok + peringatan. Hanya id barang yang jadi pemicu.
+  const idsKey = items.map(i => i.id).join(',');
+  useEffect(() => {
+    if (mode === 'list') {
+      stokGuard.invalidate();
+      setStokLoading(false);
+      setStokMaster({});
+      setPeringatan(null);
+      return;
+    }
+    refreshStok(items);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, idsKey]);
 
   const openKartuStokInline = (item: Item) => {
     setKartuStokItemId(item.id);
@@ -165,6 +219,7 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
       setSearchQuery('');
       setSearchResults([]);
       setSearchLoading(false);
+      setPilihan(new Map());
     }
   }, [showSearchBarang]);
 
@@ -181,6 +236,7 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
     }
 
     setSearchLoading(true);
+    let cancelled = false; // anti respons usang: hasil pencarian lama tidak boleh menimpa pencarian terbaru
     const timeoutId = setTimeout(async () => {
       try {
         // Use the proper /get/masterbarang/search endpoint with OR logic
@@ -201,28 +257,24 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
 
         const response = await ApiService.get(`/get/masterbarang/search?${params.toString()}`);
 
-        console.log('📦 Search response:', response.status, 'Results:', response.data?.length || 0);
+        if (cancelled) return;
 
         if (response.status && response.data) {
-          const results = response.data.slice(0, 20); // Limit to 20 results for display
-          console.log('✅ Setting search results:', results.length, 'items');
-          if (results.length > 0) {
-            console.log('First result:', results[0].nama, results[0].sku);
-          }
-          setSearchResults(results);
+          setSearchResults(response.data.slice(0, 20)); // Limit to 20 results for display
         } else {
-          console.log('❌ No results or failed response');
           setSearchResults([]);
         }
       } catch (error) {
+        if (cancelled) return;
         console.error('❌ Error searching barang:', error);
         setSearchResults([]);
       } finally {
-        setSearchLoading(false);
+        if (!cancelled) setSearchLoading(false);
       }
     }, 500); // 500ms debounce
 
     return () => {
+      cancelled = true;
       clearTimeout(timeoutId);
     };
   }, [searchQuery, showSearchBarang]);
@@ -232,7 +284,14 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
       setRefreshing(true);
       const response = await ApiService.get('/get/stokop');
       if (response.status && response.data) {
-        setStokOpnameList(response.data);
+        // Terbaru di atas (tanggal menurun, lalu id menurun)
+        const urut = [...response.data].sort((a: StokOpname, b: StokOpname) => {
+          const ta = new Date(String(a.tanggal).replace(' ', 'T')).getTime() || 0;
+          const tb = new Date(String(b.tanggal).replace(' ', 'T')).getTime() || 0;
+          if (tb !== ta) return tb - ta;
+          return Number(b.id) - Number(a.id);
+        });
+        setStokOpnameList(urut);
       }
     } catch (error) {
       console.error('Error loading stok opname list:', error);
@@ -268,29 +327,37 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
 
 
 
-  const handleSelectBarang = (barang: any) => {
-    const exists = items.find(item => item.id === barang.id);
-    if (exists) {
-      Alert.alert('Info', 'Barang sudah ada dalam daftar');
-      return;
-    }
+  // Pilihan ganda: ketuk untuk centang/lepas centang; barang yang sudah ada di daftar tidak bisa dipilih lagi
+  const handleToggleBarang = (barang: any) => {
+    if (items.some(item => item.id === barang.id)) return;
+    setPilihan(prev => {
+      const next = new Map(prev);
+      if (next.has(barang.id)) next.delete(barang.id);
+      else next.set(barang.id, barang);
+      return next;
+    });
+  };
 
-    const newItem: Item = {
-      id: barang.id,
-      id_dso: 0,
-      nama: barang.nama,
-      merk: barang.merk,
-      kategori: barang.kategori,
-      harga: barang.hpp?.toString() || barang.harga_beli?.toString() || '0',
-      qty: '0',
-      keterangan: '',
-      sku: barang.sku || '',
-    };
-
-    setItems([...items, newItem]);
+  // Tambahkan semua barang terpilih sekaligus lalu tutup modal (qty/keterangan barang lama tidak disentuh)
+  const handleTambahTerpilih = () => {
+    if (pilihan.size === 0) return;
+    const baru: Item[] = [];
+    pilihan.forEach((barang) => {
+      if (items.some(item => item.id === barang.id)) return;
+      baru.push({
+        id: barang.id,
+        id_dso: 0,
+        nama: barang.nama,
+        merk: barang.merk,
+        kategori: barang.kategori,
+        harga: barang.hpp?.toString() || barang.harga_beli?.toString() || '0',
+        qty: '0',
+        keterangan: '',
+        sku: barang.sku || '',
+      });
+    });
+    setItems(prev => [...prev, ...baru]);
     setShowSearchBarang(false);
-    setSearchQuery('');
-    setSearchResults([]);
   };
 
   const handleUpdateItem = (index: number, field: keyof Item, value: string) => {
@@ -586,17 +653,57 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
           </TouchableOpacity>
         )}
 
+        {/* Peringatan pesanan marketplace: barang mungkin sudah diambil gudang untuk dikemas */}
+        {peringatan && (peringatan.baru_belum_cetak > 0 || peringatan.cetak_belum_scanout > 0) && (
+          <View style={styles.warnBox}>
+            <View style={styles.warnTitleRow}>
+              <Ionicons name="warning" size={18} color="#B45309" />
+              <Text style={styles.warnTitle}>Perhatian: ada pesanan yang belum beres</Text>
+            </View>
+            {peringatan.cetak_belum_scanout > 0 && (
+              <Text style={styles.warnText}>
+                • {peringatan.capped ? `${peringatan.cetak_belum_scanout}+` : peringatan.cetak_belum_scanout} pesanan sudah dicetak resinya tetapi belum scan out. Barangnya kemungkinan sudah diambil gudang untuk dikemas.
+              </Text>
+            )}
+            {peringatan.baru_belum_cetak > 0 && (
+              <Text style={styles.warnText}>
+                • {peringatan.capped ? `${peringatan.baru_belum_cetak}+` : peringatan.baru_belum_cetak} pesanan baru/diproses belum dicetak resinya, sehingga barangnya bisa segera diambil gudang.
+              </Text>
+            )}
+            <Text style={styles.warnHint}>
+              Stok master belum berkurang untuk pesanan yang belum scan out. Cocokkan dengan gudang sebelum menyimpan opname. (Pesanan {peringatan.maks_hari} hari terakhir)
+            </Text>
+          </View>
+        )}
+
         {/* Items List */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.cardTitle}>Daftar Barang ({items.length})</Text>
-            <TouchableOpacity
-              style={styles.addItemButton}
-              onPress={() => setShowSearchBarang(true)}
-            >
-              <Ionicons name="add-circle" size={24} color="#f59e0b" />
-            </TouchableOpacity>
+            <View style={styles.cardHeaderActions}>
+              <TouchableOpacity
+                style={styles.refreshStokButton}
+                onPress={() => refreshStok(items)}
+                disabled={stokLoading}
+              >
+                {stokLoading ? (
+                  <ActivityIndicator size="small" color="#f59e0b" />
+                ) : (
+                  <Ionicons name="refresh" size={20} color="#f59e0b" />
+                )}
+                <Text style={styles.refreshStokText}>Stok</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.addItemButton}
+                onPress={() => setShowSearchBarang(true)}
+              >
+                <Ionicons name="add-circle" size={24} color="#f59e0b" />
+              </TouchableOpacity>
+            </View>
           </View>
+          {stokWaktu !== '' && items.length > 0 && (
+            <Text style={styles.stokWaktu}>Stok master per {stokWaktu} (ketuk Stok untuk memperbarui; isian Qty tidak berubah)</Text>
+          )}
 
           {items.length === 0 ? (
             <View style={styles.emptyItems}>
@@ -613,6 +720,18 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
                       {item.merk} • {item.kategori}
                     </Text>
                     <Text style={styles.itemSku}>SKU: {item.sku || '-'}</Text>
+                    {stokMaster[item.id] !== undefined && (
+                      <Text style={styles.itemStokMaster}>
+                        Stok master: {stokMaster[item.id]}
+                        {(() => {
+                          const q = parseInt(item.qty, 10);
+                          // Hanya untuk opname baru; opname yang sudah tersimpan qty-nya sudah masuk ke stok master
+                          if (id !== 'BARU' || !Number.isFinite(q) || item.qty === '') return '';
+                          const akhir = stockMode === 'REPLACE' ? q : stokMaster[item.id] + q;
+                          return `  →  menjadi ${akhir}`;
+                        })()}
+                      </Text>
+                    )}
                   </View>
                   <View style={styles.itemHeaderActions}>
                     <TouchableOpacity
@@ -751,10 +870,15 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
               <FlatList
                 data={searchResults}
                 keyExtractor={(item) => item.id.toString()}
-                renderItem={({ item: barang }) => (
+                extraData={pilihan}
+                renderItem={({ item: barang }) => {
+                  const sudahAda = items.some(it => it.id === barang.id);
+                  const dipilih = pilihan.has(barang.id);
+                  return (
                   <TouchableOpacity
-                    style={styles.searchResultItem}
-                    onPress={() => handleSelectBarang(barang)}
+                    style={[styles.searchResultItem, dipilih && styles.searchResultItemSelected, sudahAda && { opacity: 0.5 }]}
+                    onPress={() => handleToggleBarang(barang)}
+                    disabled={sudahAda}
                   >
                     <View style={styles.searchResultContent}>
                       <Text style={styles.searchResultName}>{barang.nama}</Text>
@@ -766,9 +890,14 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
                         Stok Sekarang: {barang.stok !== undefined && barang.stok !== null ? barang.stok : '0'}
                       </Text>
                     </View>
-                    <Ionicons name="add-circle-outline" size={24} color="#f59e0b" />
+                    {sudahAda ? (
+                      <Text style={styles.searchResultAda}>Sudah ada</Text>
+                    ) : (
+                      <Ionicons name={dipilih ? 'checkbox' : 'square-outline'} size={26} color="#f59e0b" />
+                    )}
                   </TouchableOpacity>
-                )}
+                  );
+                }}
                 ListEmptyComponent={
                   <View style={styles.searchEmpty}>
                     <Text style={styles.searchEmptyText}>Barang tidak ditemukan</Text>
@@ -782,6 +911,21 @@ const StokOpnameScreen = ({ navigation, route }: any) => {
                 removeClippedSubviews={true}
               />
             )}
+
+            <View style={styles.pilihFooter}>
+              <Text style={styles.pilihInfo}>
+                {pilihan.size > 0 ? `${pilihan.size} barang dipilih (pilihan tetap tersimpan saat mencari lagi)` : 'Ketuk barang untuk memilih, bisa lebih dari satu'}
+              </Text>
+              <TouchableOpacity
+                style={[styles.pilihButton, pilihan.size === 0 && styles.pilihButtonDisabled]}
+                onPress={handleTambahTerpilih}
+                disabled={pilihan.size === 0}
+              >
+                <Text style={styles.pilihButtonText}>
+                  {pilihan.size > 0 ? `Tambah ${pilihan.size} barang` : 'Tambah'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -1126,8 +1270,104 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F3F4F6',
   },
+  searchResultItemSelected: {
+    backgroundColor: '#FFFBEB',
+  },
+  searchResultAda: {
+    fontSize: 12,
+    color: '#9CA3AF',
+    fontWeight: '600',
+  },
+  pilihFooter: {
+    padding: 16,
+    paddingBottom: 24,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7EB',
+    backgroundColor: 'white',
+  },
+  pilihInfo: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginBottom: 8,
+  },
+  pilihButton: {
+    backgroundColor: '#f59e0b',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  pilihButtonDisabled: {
+    backgroundColor: '#FCD9A0',
+  },
+  pilihButtonText: {
+    color: 'white',
+    fontWeight: '700',
+    fontSize: 15,
+  },
   searchResultContent: {
     flex: 1,
+  },
+  warnBox: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#F59E0B',
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+  },
+  warnTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  warnTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#92400E',
+    flex: 1,
+  },
+  warnText: {
+    fontSize: 13,
+    color: '#78350F',
+    marginBottom: 4,
+  },
+  warnHint: {
+    fontSize: 12,
+    color: '#92400E',
+    marginTop: 4,
+  },
+  cardHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  refreshStokButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+  },
+  refreshStokText: {
+    fontSize: 13,
+    color: '#f59e0b',
+    fontWeight: '600',
+  },
+  stokWaktu: {
+    fontSize: 11,
+    color: '#6B7280',
+    marginTop: -8,
+    marginBottom: 10,
+  },
+  itemStokMaster: {
+    fontSize: 12,
+    color: '#2563EB',
+    fontWeight: '600',
+    marginTop: 2,
   },
   searchResultName: {
     fontSize: 15,
