@@ -113,7 +113,7 @@ export default function AbsensiReviewTab({ onChanged }: { onChanged: () => void 
                 )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.name}>{item.nama}</Text>
-                  <Text style={styles.sub}>{moment(item.waktu).format('DD/MM/YYYY HH:mm:ss')}{item.tipe ? `  •  ${item.tipe}` : ''}</Text>
+                  <Text style={styles.sub}>{moment(item.waktu).format('DD/MM/YYYY HH:mm:ss')}{item.jenis === 'istirahat_keluar' ? '  •  istirahat keluar' : item.jenis === 'istirahat_masuk' ? '  •  istirahat masuk' : item.tipe ? `  •  ${item.tipe}` : ''}</Text>
                   <View style={[styles.badge, { backgroundColor: st.bg }]}><Text style={[styles.badgeText, { color: st.fg }]}>{st.label}</Text></View>
                 </View>
               </View>

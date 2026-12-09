@@ -19,7 +19,13 @@ export interface KaryawanSelfie {
   sudah_setuju: number;
   jam_masuk: string | null;
   jam_keluar: string | null;
+  /** Absen istirahat (server baru; server lama tidak mengirim field ini). */
+  sedang_istirahat?: number;
+  istirahat_sejak?: string | null;
+  menit_istirahat?: number;
 }
+
+export type JenisIstirahat = 'istirahat_keluar' | 'istirahat_masuk';
 
 export interface LokasiAbsen {
   id?: number;
@@ -36,6 +42,7 @@ export interface SelfieLog {
   nama: string;
   waktu: string;
   tipe: string | null;
+  jenis?: string | null; // istirahat_keluar / istirahat_masuk
   status: 'auto_ok' | 'review' | 'disetujui' | 'ditolak' | 'dibatalkan';
   alasan: string | null;
   skor: number | null;

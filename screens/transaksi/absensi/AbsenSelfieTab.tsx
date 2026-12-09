@@ -6,7 +6,7 @@ import { useRequestGuard } from '../../../hooks/useRequestGuard';
 import SelfieCameraModal from './SelfieCameraModal';
 import QrScanModal from './QrScanModal';
 import type { PesananItem } from './AbsensiAturanTab';
-import { ENDPOINT, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
+import { ENDPOINT, JenisIstirahat, KaryawanSelfie, Posisi, ambilPosisi, getDeviceId } from './absensiSelfieApi';
 
 interface Hasil {
   ok: boolean;
@@ -43,6 +43,10 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
   const [sending, setSending] = useState(false);
   const [hasil, setHasil] = useState<Hasil | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Absen istirahat: aktif bila diaktifkan di pengaturan (server lama tidak mengirim flag ini -> selalu false, perilaku lama).
+  const [istirahatAktif, setIstirahatAktif] = useState(false);
+  const [pilih, setPilih] = useState(false); // layar pilihan istirahat / pulang
+  const [jenis, setJenis] = useState<JenisIstirahat | null>(null); // jenis scan yang sedang direkam (null = masuk/pulang biasa)
 
   const load = useCallback(async () => {
     const requestId = begin();
@@ -50,6 +54,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       const res = await ApiService.authenticatedRequest(`${ENDPOINT}/karyawan`);
       if (!isCurrent(requestId)) return;
       if (res?.status) {
+        setIstirahatAktif(!!res.istirahat_aktif);
         setList(res.data || []);
         setSelected((cur) => (cur ? (res.data || []).find((k: KaryawanSelfie) => k.id === cur.id) || null : null));
       }
@@ -80,18 +85,24 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
     setQrProof(null);
     setTertahan(null);
     setMintaIzin(false);
+    setPilih(false);
+    setJenis(null);
     cekGuard.invalidate();
   };
 
-  const mulai = async (k: KaryawanSelfie, izin: boolean = false) => {
+  // jns = null -> absen masuk / pulang seperti biasa; isi untuk absen istirahat keluar / masuk kembali.
+  const mulai = async (k: KaryawanSelfie, izin: boolean = false, jns: JenisIstirahat | null = null) => {
     setError(null);
     setHasil(null);
     setTertahan(null);
     setMintaIzin(izin);
+    setJenis(jns);
+    setPilih(false);
     setBusy(true);
     try {
       // Aturan absen pulang: cek SEBELUM merekam supaya karyawan tahu lebih awal (server tetap menegakkan saat /absen).
-      if (!izin) {
+      // Tidak berlaku untuk absen istirahat.
+      if (!izin && !jns) {
         const requestId = cekGuard.begin();
         const cek = await ApiService.authenticatedRequest(`${ENDPOINT}/cek-pulang?karyawan_id=${k.id}`).catch(() => null);
         if (!cekGuard.isCurrent(requestId)) return;
@@ -150,6 +161,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       fd.append('token', challenge.token);
       if (qrProof) fd.append('qr_proof', qrProof);
       if (mintaIzin) fd.append('minta_izin', '1');
+      if (jenis) fd.append('jenis', jenis);
       fd.append('latitude', String(posisi.latitude));
       fd.append('longitude', String(posisi.longitude));
       if (posisi.accuracy != null) fd.append('accuracy', String(posisi.accuracy));
@@ -188,6 +200,31 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
         <ActivityIndicator size="large" color="#f59e0b" />
         <Text style={styles.sendingText}>Mengunggah foto, memeriksa lokasi dan mencocokkan wajah...</Text>
       </View>
+    );
+  }
+
+  if (pilih && selected) {
+    const sedang = !!selected.sedang_istirahat;
+    const menit = Math.round(selected.menit_istirahat || 0);
+    return (
+      <ScrollView contentContainerStyle={styles.tertahanWrap}>
+        <Ionicons name="cafe" size={64} color="#f59e0b" style={{ alignSelf: 'center' }} />
+        <Text style={styles.tertahanTitle}>{selected.nama}</Text>
+        <Text style={styles.tertahanText}>
+          {sedang
+            ? `Sedang istirahat sejak ${String(selected.istirahat_sejak || '').substring(0, 5)}. Absen kembali bekerja saat istirahat selesai.`
+            : `Masuk ${selected.jam_masuk ? selected.jam_masuk.substring(0, 5) : '-'}${menit > 0 ? `  •  istirahat hari ini ${menit} menit` : ''}. Pilih yang mau dilakukan.`}
+        </Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => mulai(selected, false, sedang ? 'istirahat_masuk' : 'istirahat_keluar')} disabled={busy}>
+          {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>{sedang ? 'Selesai Istirahat (Kembali Bekerja)' : 'Mulai Istirahat'}</Text>}
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.outlineBtn} onPress={() => mulai(selected)} disabled={busy}>
+          <Text style={styles.outlineBtnText}>Absen Pulang</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.linkBtn} onPress={reset}>
+          <Text style={styles.linkText}>Batal</Text>
+        </TouchableOpacity>
+      </ScrollView>
     );
   }
 
@@ -265,7 +302,9 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
                 disabled={busy}
                 onPress={() => {
                   setSelected(item);
-                  if (siap) mulai(item);
+                  // Absen istirahat aktif dan sudah masuk (belum pulang): tawarkan istirahat atau pulang; selain itu langsung absen.
+                  if (siap && istirahatAktif && item.jam_masuk && !item.jam_keluar) { setError(null); setHasil(null); setPilih(true); }
+                  else if (siap) mulai(item);
                   else setError(`Foto wajah ${item.nama} belum didaftarkan / disetujui. Daftarkan dulu di menu Karyawan > Foto Wajah.`);
                 }}
               >
@@ -275,7 +314,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
                 <View style={{ flex: 1 }}>
                   <Text style={styles.name}>{item.nama}</Text>
                   <Text style={styles.sub}>
-                    {siap ? `Masuk ${item.jam_masuk ? item.jam_masuk.substring(0, 5) : '-'}  •  Keluar ${item.jam_keluar ? item.jam_keluar.substring(0, 5) : '-'}` : 'Wajah belum didaftarkan'}
+                    {siap ? `Masuk ${item.jam_masuk ? item.jam_masuk.substring(0, 5) : '-'}  •  Keluar ${item.jam_keluar ? item.jam_keluar.substring(0, 5) : '-'}${item.sedang_istirahat ? '  •  Sedang istirahat' : ''}` : 'Wajah belum didaftarkan'}
                   </Text>
                 </View>
                 {busy && selected?.id === item.id ? <ActivityIndicator color="#f59e0b" /> : <Ionicons name="camera" size={22} color={siap ? '#f59e0b' : '#d1d5db'} />}

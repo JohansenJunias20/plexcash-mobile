@@ -14,6 +14,7 @@ interface Aturan {
   toko: string[];
   maks_hari: number | null;
 }
+interface AturanIstirahat { enabled: boolean; potong_jam_kerja: boolean; maks_menit: number | null }
 interface Toko { shop_id: string; platform: string; name: string }
 export interface PesananItem {
   id_online: string;
@@ -42,12 +43,23 @@ export default function AbsensiAturanTab() {
   const [saving, setSaving] = useState(false);
   const [tertunda, setTertunda] = useState<Tertunda | null>(null);
   const [memeriksa, setMemeriksa] = useState(false);
+  // Absen istirahat (server baru). null = server lama belum mendukung -> kartunya disembunyikan.
+  const [istirahat, setIstirahat] = useState<AturanIstirahat | null>(null);
+  const [maksMenit, setMaksMenit] = useState('');
+  const [savingIstirahat, setSavingIstirahat] = useState(false);
 
   const load = useCallback(async () => {
     const requestId = begin();
     try {
-      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/aturan`);
+      const [res, ri] = await Promise.all([
+        ApiService.authenticatedRequest(`${ENDPOINT}/aturan`),
+        ApiService.authenticatedRequest(`${ENDPOINT}/istirahat`).catch(() => null),
+      ]);
       if (!isCurrent(requestId)) return;
+      if (ri?.status && ri.aturan) {
+        setIstirahat(ri.aturan);
+        setMaksMenit(ri.aturan.maks_menit != null ? String(ri.aturan.maks_menit) : '');
+      }
       if (res?.status) {
         setAturan(res.aturan);
         setMaksHari(res.aturan.maks_hari != null ? String(res.aturan.maks_hari) : '');
@@ -87,6 +99,24 @@ export default function AbsensiAturanTab() {
       Alert.alert('Error', e.message || 'Gagal menyimpan');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const simpanIstirahat = async () => {
+    if (!istirahat) return;
+    setSavingIstirahat(true);
+    try {
+      const body = { ...istirahat, maks_menit: maksMenit.trim() === '' ? null : Number(maksMenit) };
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/istirahat`, { method: 'PUT', body: JSON.stringify(body) });
+      if (!res?.status) Alert.alert('Gagal', res?.reason || 'Gagal menyimpan');
+      else {
+        setIstirahat(res.aturan);
+        Alert.alert('Tersimpan', 'Pengaturan absen istirahat disimpan.');
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Gagal menyimpan');
+    } finally {
+      setSavingIstirahat(false);
     }
   };
 
@@ -173,6 +203,29 @@ export default function AbsensiAturanTab() {
           {memeriksa ? <ActivityIndicator color="#f59e0b" /> : <Text style={styles.btnOutlineText}>Lihat pesanan yang menghalangi sekarang</Text>}
         </TouchableOpacity>
       </View>
+
+      {istirahat ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Absen istirahat</Text>
+          <Text style={styles.help}>
+            Bila aktif, di tab Absen muncul pilihan Mulai Istirahat dan Selesai Istirahat (dengan selfie wajah) setelah karyawan absen masuk. Jam masuk dan jam pulang tidak berubah oleh istirahat. Bawaan nonaktif.
+          </Text>
+          <View style={styles.row}>
+            <Text style={styles.flex}>{istirahat.enabled ? 'Absen istirahat AKTIF' : 'Absen istirahat nonaktif'}</Text>
+            <Switch value={istirahat.enabled} onValueChange={(v) => setIstirahat({ ...istirahat, enabled: v })} trackColor={{ true: '#f59e0b' }} />
+          </View>
+          <View style={styles.row}>
+            <Text style={styles.flex}>Lama istirahat dipotong dari jam kerja (memengaruhi total jam kerja, aturan minimum jam kerja, dan gaji)</Text>
+            <Switch value={istirahat.potong_jam_kerja} onValueChange={(v) => setIstirahat({ ...istirahat, potong_jam_kerja: v })} trackColor={{ true: '#f59e0b' }} />
+          </View>
+          <Text style={styles.sub}>Batas lama istirahat (menit)</Text>
+          <TextInput style={styles.input} value={maksMenit} onChangeText={(v) => setMaksMenit(v.replace(/[^0-9]/g, ''))} placeholder="kosong = tanpa batas" keyboardType="number-pad" />
+          <Text style={styles.help}>Opsional. Bila istirahat lebih lama dari ini, absen kembali bekerja masuk antrean Review supervisor (tidak ditolak). Istirahat yang tidak ditutup saat pulang tidak dipotong dari jam kerja.</Text>
+          <TouchableOpacity style={[styles.btn, savingIstirahat && { opacity: 0.6 }]} onPress={simpanIstirahat} disabled={savingIstirahat}>
+            {savingIstirahat ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Simpan Pengaturan Istirahat</Text>}
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {tertunda ? (
         <View style={styles.card}>
