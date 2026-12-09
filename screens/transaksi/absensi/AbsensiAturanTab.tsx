@@ -14,6 +14,7 @@ interface Aturan {
   toko: string[];
   maks_hari: number | null;
 }
+type ModeAbsen = 'mudah' | 'sulit';
 interface AturanIstirahat { enabled: boolean; potong_jam_kerja: boolean; maks_menit: number | null }
 interface Toko { shop_id: string; platform: string; name: string }
 export interface PesananItem {
@@ -47,15 +48,20 @@ export default function AbsensiAturanTab() {
   const [istirahat, setIstirahat] = useState<AturanIstirahat | null>(null);
   const [maksMenit, setMaksMenit] = useState('');
   const [savingIstirahat, setSavingIstirahat] = useState(false);
+  // Mode absensi (aturan global). null = server lama belum mendukung -> kartunya disembunyikan.
+  const [modeAbsen, setModeAbsen] = useState<ModeAbsen | null>(null);
+  const [savingMode, setSavingMode] = useState(false);
 
   const load = useCallback(async () => {
     const requestId = begin();
     try {
-      const [res, ri] = await Promise.all([
+      const [res, ri, rm] = await Promise.all([
         ApiService.authenticatedRequest(`${ENDPOINT}/aturan`),
         ApiService.authenticatedRequest(`${ENDPOINT}/istirahat`).catch(() => null),
+        ApiService.authenticatedRequest(`${ENDPOINT}/mode`).catch(() => null),
       ]);
       if (!isCurrent(requestId)) return;
+      if (rm?.status && (rm.mode === 'mudah' || rm.mode === 'sulit')) setModeAbsen(rm.mode);
       if (ri?.status && ri.aturan) {
         setIstirahat(ri.aturan);
         setMaksMenit(ri.aturan.maks_menit != null ? String(ri.aturan.maks_menit) : '');
@@ -99,6 +105,23 @@ export default function AbsensiAturanTab() {
       Alert.alert('Error', e.message || 'Gagal menyimpan');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const simpanMode = async () => {
+    if (!modeAbsen) return;
+    setSavingMode(true);
+    try {
+      const res = await ApiService.authenticatedRequest(`${ENDPOINT}/mode`, { method: 'PUT', body: JSON.stringify({ mode: modeAbsen }) });
+      if (!res?.status) Alert.alert('Gagal', res?.reason || 'Gagal menyimpan');
+      else {
+        setModeAbsen(res.mode);
+        Alert.alert('Tersimpan', `Mode absensi: ${res.mode === 'mudah' ? 'Mudah (1 gerakan)' : 'Sulit (2 gerakan)'}.`);
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e.message || 'Gagal menyimpan');
+    } finally {
+      setSavingMode(false);
     }
   };
 
@@ -203,6 +226,27 @@ export default function AbsensiAturanTab() {
           {memeriksa ? <ActivityIndicator color="#f59e0b" /> : <Text style={styles.btnOutlineText}>Lihat pesanan yang menghalangi sekarang</Text>}
         </TouchableOpacity>
       </View>
+
+      {modeAbsen ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Mode absensi wajah</Text>
+          <Text style={styles.help}>
+            Berlaku untuk semua karyawan. Lokasi kerja, QR kantor (bila diwajibkan), dan pencocokan wajah selalu dicek di kedua mode; yang berbeda hanya jumlah gerakan saat selfie.
+          </Text>
+          <View style={[styles.chips, { marginTop: 10 }]}>
+            <Chip label="Mudah (1 gerakan)" active={modeAbsen === 'mudah'} onPress={() => setModeAbsen('mudah')} />
+            <Chip label="Sulit (2 gerakan)" active={modeAbsen === 'sulit'} onPress={() => setModeAbsen('sulit')} />
+          </View>
+          <Text style={styles.help}>
+            {modeAbsen === 'mudah'
+              ? 'Mudah: cukup selfie dengan satu gerakan kepala/wajah (mis. menoleh atau tersenyum). Lebih cepat, tetapi lebih mudah dikelabui foto.'
+              : 'Sulit (bawaan): selfie dengan dua gerakan sekaligus, satu gerakan kepala/wajah dan satu gestur tangan (mis. dua jari). Lebih aman terhadap foto cetak/layar.'}
+          </Text>
+          <TouchableOpacity style={[styles.btn, savingMode && { opacity: 0.6 }]} onPress={simpanMode} disabled={savingMode}>
+            {savingMode ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Simpan Mode Absensi</Text>}
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {istirahat ? (
         <View style={styles.card}>

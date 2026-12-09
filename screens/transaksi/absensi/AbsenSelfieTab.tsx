@@ -332,7 +332,7 @@ export default function AbsenSelfieTab({ reloadKey, onDone }: { reloadKey: numbe
       <SelfieCameraModal
         visible={cameraOpen}
         title={selected?.nama}
-        instruction={challenge ? `Tatap kamera lalu peragakan pose ini sekaligus: ${challenge.text}` : undefined}
+        instruction={challenge ? (challenge.steps.length > 1 ? `Tatap kamera lalu peragakan pose ini sekaligus: ${challenge.text}` : `Tatap kamera lalu lakukan gerakan ini: ${challenge.text}`) : undefined}
         pose={challenge?.text}
         onPosed={kirim}
         onClose={() => setCameraOpen(false)}
