@@ -116,8 +116,9 @@ export default function IklanRiwayatModal({ target, onClose }: { target: Riwayat
           contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
           ListHeaderComponent={
             <Text style={[styles.meta, { padding: 14 }]}>
-              Perubahan di Shopee dicek tiap ±1 jam{dicek ? ` (terakhir ${waktu(dicek)})` : ''}. Modal dan target ROAS Iklan
-              Produk Otomatis yang diubah di Shopee tidak tercatat.
+              Perubahan di Shopee dicek tiap ±1 jam{dicek ? ` (terakhir ${waktu(dicek)})` : ''}, termasuk produk yang
+              dikeluarkan atau ditambahkan lagi di Iklan Produk Otomatis. Modal dan target ROAS Iklan Produk Otomatis yang
+              diubah di Shopee tidak tercatat, begitu juga perubahan sebelum pencatatan dipasang.
             </Text>
           }
           ListFooterComponent={

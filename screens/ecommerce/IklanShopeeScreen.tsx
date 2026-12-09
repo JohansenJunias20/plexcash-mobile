@@ -23,6 +23,7 @@ import { useAccess } from '../../context/AccessContext';
 import { useRequestGuard } from '../../hooks/useRequestGuard';
 import IklanItemVariants from '../../components/ads/IklanItemVariants';
 import IklanRiwayatModal, { RiwayatTarget } from '../../components/ads/IklanRiwayatModal';
+import IklanGrafikModal, { GrafikTarget } from '../../components/ads/IklanGrafikModal';
 import RentangTanggalModal, { MAX_RANGE_DAYS, diffDays, formatRentang } from '../../components/ads/RentangTanggalModal';
 
 // Paritas dengan web: Server/view/Components/core/Ecommerce/IklanShopee/IklanShopee.tsx
@@ -303,6 +304,7 @@ export default function IklanShopeeScreen() {
   const [actionDlg, setActionDlg] = useState<ActionDlg | null>(null);
   const [notice, setNotice] = useState('');
   const [riwayat, setRiwayat] = useState<RiwayatTarget | null>(null);
+  const [grafik, setGrafik] = useState<GrafikTarget | null>(null);
 
   const [shops, setShops] = useState<any[]>([]);
   const [shopId, setShopId] = useState<number>(0);
@@ -362,6 +364,7 @@ export default function IklanShopeeScreen() {
     actionGuard.invalidate();
     setActionDlg(null);
     setRiwayat(null);
+    setGrafik(null);
     setNotice('');
     setSaldo(0);
     setReport(EMPTY_REPORT);
@@ -1167,6 +1170,9 @@ export default function IklanShopeeScreen() {
                   )}
                   <View style={styles.actionRow}>
                     {actBtn('Riwayat', () => setRiwayat({ shopId, campaignId: 0, judul: 'Iklan Produk Otomatis' }))}
+                    {Number(gms.campaign.id) > 0 && actBtn('Grafik', () =>
+                      setGrafik({ shopId, campaignId: Number(gms.campaign?.id), itemId: 0, judul: 'Iklan Produk Otomatis (semua produk)' })
+                    )}
                   </View>
                 </View>
               )}
@@ -1187,10 +1193,16 @@ export default function IklanShopeeScreen() {
               )}
               {gmsItems.slice(0, gmsLimit).map((it) => (
                 <View key={it.item_id} style={styles.adCard}>
-                  <View style={styles.adHead}>
+                  <TouchableOpacity
+                    style={styles.adHead}
+                    activeOpacity={0.6}
+                    accessibilityLabel={`Lihat grafik ${it.name}`}
+                    onPress={() => setGrafik({ shopId, campaignId: Number(gms?.campaign?.id) || 0, itemId: it.item_id, judul: it.name })}
+                  >
                     <Text style={styles.adName} numberOfLines={2}>{it.name}</Text>
+                    <Ionicons name="stats-chart" size={16} color="#4f46e5" />
                     {it.is_deleted ? statusChip('ended', 'Dihapus') : it.no_impression ? statusChip('ended', 'Belum tayang') : null}
-                  </View>
+                  </TouchableOpacity>
                   {renderDiagBadges(it.diagnosis)}
                   {renderMetricRow(it.metrics, true)}
                   {canEdit && gms?.campaign && (
@@ -1294,6 +1306,7 @@ export default function IklanShopeeScreen() {
           )}
         </KeyboardAvoidingView>
       </Modal>
+      <IklanGrafikModal target={grafik} onClose={() => setGrafik(null)} />
       <IklanRiwayatModal target={riwayat} onClose={() => setRiwayat(null)} />
       <RentangTanggalModal
         visible={rangeOpen}
