@@ -79,6 +79,17 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
   const [pendingReturFiles, setPendingReturFiles] = useState<DriveFile[]>([]);
   const [savingRetur, setSavingRetur] = useState(false);
 
+  // State modal Ubah DP Valas (PUT /valas/dp_pembelian/:id)
+  const savingEditRef = useRef(false);
+  const [editTarget, setEditTarget] = useState<DpHistory | null>(null);
+  const [editSupplier, setEditSupplier] = useState<SupplierItem | null>(null);
+  const [editPickingSupplier, setEditPickingSupplier] = useState(false);
+  const [editTanggal, setEditTanggal] = useState<Date>(new Date());
+  const [editTanggalDiubah, setEditTanggalDiubah] = useState(false);
+  const [editJumlah, setEditJumlah] = useState('');
+  const [editKeterangan, setEditKeterangan] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const history = useValasHistory<DpHistory>('valas_dp_pembelian');
   const returHistory = useValasHistory<ReturDpHistory>('valas_retur_dp');
   // Filter Riwayat Pembayaran DP (sisi klien atas data periode yang dimuat; sama dengan website)
@@ -197,6 +208,51 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
         { text: 'Hapus', style: 'destructive', onPress: () => doDelete(item.id) },
       ]
     );
+  };
+
+  const openEditModal = (item: DpHistory) => {
+    const parsed = new Date(String(item.tanggal || '').replace(' ', 'T'));
+    setEditTarget(item);
+    setEditSupplier({ id: item.id_supplier, nama: item.nama_supplier });
+    setEditTanggal(isNaN(parsed.getTime()) ? new Date() : parsed);
+    setEditTanggalDiubah(false);
+    setEditJumlah(String(num(item.jumlah_valas)));
+    setEditKeterangan(item.keterangan || '');
+  };
+
+  const handleSubmitEdit = async () => {
+    if (!editTarget || savingEditRef.current) return;
+    if (!editSupplier) return Alert.alert('Error', 'Pilih supplier terlebih dahulu');
+    const reqJumlah = num(editJumlah);
+    if (reqJumlah <= 0) return Alert.alert('Error', 'Jumlah valas harus lebih dari 0');
+
+    // Hanya kirim field yang berubah; tanggal hanya bila diubah user (hindari geser zona waktu)
+    const body: Record<string, any> = { keterangan: editKeterangan.trim() };
+    if (editSupplier.id !== editTarget.id_supplier) body.id_supplier = editSupplier.id;
+    if (Math.abs(reqJumlah - num(editTarget.jumlah_valas)) > 0.00001) body.jumlah_valas = reqJumlah;
+    if (editTanggalDiubah) body.tanggal = toServerDate(editTanggal);
+
+    savingEditRef.current = true;
+    setSavingEdit(true);
+    try {
+      const res = await ApiService.put(`/valas/dp_pembelian/${editTarget.id}`, body);
+      if (res?.status) {
+        const perubahan: string[] = Array.isArray(res.perubahan) ? res.perubahan : [];
+        Alert.alert(
+          'Sukses',
+          (res.message || 'DP valas berhasil diubah') + (perubahan.length ? `\n\n${perubahan.join('\n')}` : '')
+        );
+        setEditTarget(null);
+        onChanged();
+      } else {
+        Alert.alert('Error', getErrorMessage(res?.reason, 'Gagal mengubah DP valas'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', getRequestError(e, 'Error mengubah DP valas'));
+    } finally {
+      savingEditRef.current = false;
+      setSavingEdit(false);
+    }
   };
 
   const openReturModal = (item: DpHistory) => {
@@ -465,6 +521,9 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
                           <Text style={localStyles.returBtnText}>Retur</Text>
                         </TouchableOpacity>
                       ) : null}
+                      <TouchableOpacity onPress={() => openEditModal(item)} hitSlop={8}>
+                        <Ionicons name="create-outline" size={21} color="#4b5563" />
+                      </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() =>
                           setLampiran({ type: 'valas_dp', id: item.id, title: `Lampiran Pembayaran DP Valas #${item.id}` })
@@ -673,6 +732,107 @@ export default function PembayaranDpTab({ valasMaster, stokValas, isGDriveConnec
               </SectionCard>
             ) : null}
           </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Modal Ubah DP Valas */}
+      <Modal
+        visible={!!editTarget}
+        animationType="slide"
+        onRequestClose={() => {
+          if (!savingEdit) setEditTarget(null);
+        }}
+      >
+        <View
+          style={[
+            localStyles.modalContainer,
+            {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom,
+              paddingLeft: insets.left,
+              paddingRight: insets.right,
+            },
+          ]}
+        >
+          <View style={localStyles.modalHeader}>
+            <Text style={localStyles.modalTitle} numberOfLines={1}>
+              Ubah DP Valas #{editTarget?.id || ''}
+            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                if (!savingEdit) setEditTarget(null);
+              }}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={26} color="#374151" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+            {editTarget ? (
+              <SectionCard
+                title={`${editTarget.kode_valas} (${editTarget.simbol_valas})`}
+                subtitle="Mata uang tidak bisa diganti. Bila salah mata uang, hapus DP lalu buat ulang."
+              >
+                <FieldLabel first>Supplier *</FieldLabel>
+                {num(editTarget.terpakai) > 0 ? (
+                  <>
+                    <ReadOnlyField value={editSupplier?.nama || editTarget.nama_supplier} />
+                    <HelperText>Supplier tidak bisa diganti karena DP ini sudah dipakai untuk pelunasan.</HelperText>
+                  </>
+                ) : (
+                  <SelectorField
+                    text={editSupplier?.nama || ''}
+                    placeholder="Pilih Supplier"
+                    onPress={() => setEditPickingSupplier(true)}
+                  />
+                )}
+
+                <FieldLabel>Tanggal & Waktu</FieldLabel>
+                <DateTimeField
+                  value={editTanggal}
+                  onChange={(d) => {
+                    setEditTanggal(d);
+                    setEditTanggalDiubah(true);
+                  }}
+                />
+
+                <FieldLabel>Jumlah Valas ({editTarget.kode_valas}) *</FieldLabel>
+                <TextInput
+                  style={styles.input}
+                  value={editJumlah}
+                  onChangeText={(v) => setEditJumlah(sanitizeDecimal(v))}
+                  placeholder="0"
+                  keyboardType="decimal-pad"
+                />
+                <HelperText>
+                  Nilai rupiah dan stok valas dihitung ulang otomatis. Jumlah tidak boleh lebih kecil dari bagian yang
+                  sudah dipakai/diretur.
+                </HelperText>
+
+                <FieldLabel>Keterangan</FieldLabel>
+                <TextInput
+                  style={[styles.input, styles.inputMultiline]}
+                  value={editKeterangan}
+                  onChangeText={setEditKeterangan}
+                  placeholder="Keterangan (opsional)"
+                  multiline
+                />
+
+                <View style={{ height: 16 }} />
+                <SubmitButton label="Simpan Perubahan" loading={savingEdit} onPress={handleSubmitEdit} />
+              </SectionCard>
+            ) : null}
+          </ScrollView>
+
+          <SearchSupplierModal
+            visible={editPickingSupplier}
+            onClose={() => setEditPickingSupplier(false)}
+            onSelect={(s) => {
+              setEditSupplier(s);
+              setEditPickingSupplier(false);
+            }}
+          />
         </View>
       </Modal>
 
