@@ -247,6 +247,32 @@ export default function PenarikanScreen() {
     fetchSettlementData();
   }, [idEcommerce]);
 
+  // Bagan akun pembayaran/piutang terisi otomatis dari pengaturan Penjurnalan Otomatis toko terpilih.
+  // Anti respons usang (AGENTS #35): hasil toko sebelumnya tidak boleh menimpa toko yang baru dipilih.
+  useEffect(() => {
+    let batal = false;
+    setBaganAkunPembayaran({ kodeba: '', nama: '' });
+    setBaganAkunPiutang({ kodeba: '113', nama: 'PIUTANG USAHA' });
+    if (!idEcommerce) return;
+    (async () => {
+      try {
+        const res = await ApiService.get(`/settings/auto_journaling/bagan_akun/${idEcommerce}`);
+        if (batal || !res?.status || !res.data) return;
+        if (res.data.kodeba_pembayaran) {
+          setBaganAkunPembayaran({ kodeba: String(res.data.kodeba_pembayaran), nama: res.data.nama_pembayaran || '' });
+        }
+        if (res.data.kodeba_piutang) {
+          setBaganAkunPiutang({ kodeba: String(res.data.kodeba_piutang), nama: res.data.nama_piutang || '' });
+        }
+      } catch {
+        // pengisian otomatis hanya pelengkap; pengguna tetap bisa memilih manual
+      }
+    })();
+    return () => {
+      batal = true;
+    };
+  }, [idEcommerce]);
+
   // Calculate realtime selected totals
   useEffect(() => {
     // 1. Total Omset: sum of (total - retur?.total) of checked transactions with valid id_database
