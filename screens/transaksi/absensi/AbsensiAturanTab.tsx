@@ -116,7 +116,7 @@ export default function AbsensiAturanTab() {
       if (!res?.status) Alert.alert('Gagal', res?.reason || 'Gagal menyimpan');
       else {
         setModeAbsen(res.mode);
-        Alert.alert('Tersimpan', `Mode absensi: ${res.mode === 'mudah' ? 'Mudah (1 gerakan)' : 'Sulit (2 gerakan)'}.`);
+        Alert.alert('Tersimpan', `Mode absensi: ${res.mode === 'mudah' ? 'Tidak ketat (1 gerakan)' : 'Ketat (2 gerakan)'}.`);
       }
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Gagal menyimpan');
@@ -231,16 +231,16 @@ export default function AbsensiAturanTab() {
         <View style={styles.card}>
           <Text style={styles.label}>Mode absensi wajah</Text>
           <Text style={styles.help}>
-            Berlaku untuk semua karyawan. Lokasi kerja, QR kantor (bila diwajibkan), dan pencocokan wajah selalu dicek di kedua mode; yang berbeda hanya jumlah gerakan saat selfie.
+            Berlaku untuk semua karyawan. Di kedua mode daftar wajah tetap 3 foto (lurus, menengok kiri, menengok kanan), dan lokasi kerja, deteksi lokasi palsu (fake GPS), QR kantor (bila diwajibkan), serta pencocokan wajah selalu dicek. Yang berbeda: jumlah gerakan saat absen dan ketatnya pemeriksaan foto saat daftar wajah.
           </Text>
           <View style={[styles.chips, { marginTop: 10 }]}>
-            <Chip label="Mudah (1 gerakan)" active={modeAbsen === 'mudah'} onPress={() => setModeAbsen('mudah')} />
-            <Chip label="Sulit (2 gerakan)" active={modeAbsen === 'sulit'} onPress={() => setModeAbsen('sulit')} />
+            <Chip label="Tidak ketat (1 gerakan)" active={modeAbsen === 'mudah'} onPress={() => setModeAbsen('mudah')} />
+            <Chip label="Ketat (2 gerakan)" active={modeAbsen === 'sulit'} onPress={() => setModeAbsen('sulit')} />
           </View>
           <Text style={styles.help}>
             {modeAbsen === 'mudah'
-              ? 'Mudah: cukup selfie dengan satu gerakan kepala/wajah (mis. menoleh atau tersenyum). Lebih cepat, tetapi lebih mudah dikelabui foto.'
-              : 'Sulit (bawaan): selfie dengan dua gerakan sekaligus, satu gerakan kepala/wajah dan satu gestur tangan (mis. dua jari). Lebih aman terhadap foto cetak/layar.'}
+              ? 'Tidak ketat: absen cukup selfie dengan satu gerakan kepala/wajah (mis. menoleh atau tersenyum). Saat daftar wajah, foto yang kurang bagus dibuang selama masih ada 3 foto layak. Lebih cepat, tetapi lebih mudah dikelabui foto.'
+              : 'Ketat (bawaan): absen selfie dengan dua gerakan sekaligus, satu gerakan kepala/wajah dan satu gestur tangan (mis. dua jari). Saat daftar wajah, semua foto wajib jelas (tidak gelap/buram) dan harus ada foto lurus serta menengok. Lebih aman terhadap foto cetak/layar.'}
           </Text>
           <TouchableOpacity style={[styles.btn, savingMode && { opacity: 0.6 }]} onPress={simpanMode} disabled={savingMode}>
             {savingMode ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>Simpan Mode Absensi</Text>}
