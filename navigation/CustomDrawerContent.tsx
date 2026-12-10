@@ -366,6 +366,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {checkAccess(a?.transaksi?.pesanbarang) && <DrawerItem label="Pesan Barang" icon="cube" onPress={() => navigation.navigate('PesanBarang')} active={currentRoute === 'PesanBarang'} />}
       {checkAccess(a?.transaksi?.absensi ?? a?.absensi) && <DrawerItem label="Absensi" icon="finger-print-outline" onPress={() => navigation.navigate('Absensi')} active={currentRoute === 'Absensi'} />}
       {checkAccess(a?.transaksi?.bayar_gaji ?? a?.bayar_gaji) && <DrawerItem label="Bayar Gaji" icon="cash-outline" onPress={() => navigation.navigate('BayarGaji')} active={currentRoute === 'BayarGaji'} />}
+      {checkAccess(a?.transaksi?.hutang_piutang) && <DrawerItem label="Hutang & Piutang" icon="wallet-outline" onPress={() => navigation.navigate('HutangPiutang')} active={currentRoute === 'HutangPiutang'} />}
 
       {/* ECOMMERCE Section */}
       {hasAnyTrue(a?.ecommerce) && <SectionHeader title="ECOMMERCE" />}

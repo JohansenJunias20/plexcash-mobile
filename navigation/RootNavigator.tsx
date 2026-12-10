@@ -20,6 +20,7 @@ import WarehouseItemsScreen from '../screens/master/warehouse/WarehouseItemsScre
 import WarehouseKartuStokScreen from '../screens/master/warehouse/WarehouseKartuStokScreen';
 import AbsensiScreen from '../screens/transaksi/absensi/AbsensiScreen';
 import BayarGajiScreen from '../screens/transaksi/bayar_gaji/BayarGajiScreen';
+import HutangPiutangScreen from '../screens/transaksi/hutang_piutang/HutangPiutangScreen';
 import OrdersListScreen from '../screens/orders/OrdersListScreen';
 import PesananV2Screen from '../screens/ecommerce/PesananV2Screen';
 import OrderDetailScreen from '../screens/orders/OrderDetailScreen';
@@ -81,6 +82,7 @@ export type AppStackParamList = {
   };
   Absensi: undefined;
   BayarGaji: undefined;
+  HutangPiutang: undefined;
   OrdersList: undefined;
   PesananV2: undefined;
   OrderDetail: {
@@ -232,6 +234,7 @@ export default function RootNavigator() {
       <AppStack.Screen name="WarehouseKartuStok" component={WarehouseKartuStokScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="Absensi" component={AbsensiScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="BayarGaji" component={BayarGajiScreen} options={{ headerShown: false }} />
+      <AppStack.Screen name="HutangPiutang" component={HutangPiutangScreen} options={{ headerShown: false }} />
       <AppStack.Screen name="UserList" component={UserListScreen} options={{ title: 'User Management' }} />
       <AppStack.Screen name="UserEdit" component={UserEditScreen} options={{ title: 'User Permissions' }} />
       <AppStack.Screen name="OrdersList" component={OrdersListScreen} options={{ title: 'Pesanan' }} />

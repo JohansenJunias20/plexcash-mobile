@@ -58,6 +58,7 @@ type Permissions = {
     konversi_valas?: boolean;
     absensi?: boolean;
     bayar_gaji?: boolean;
+    hutang_piutang?: boolean;
   };
   laporan: {
     pembelian: boolean;
@@ -129,6 +130,7 @@ const defaultPermissions: Permissions = {
     konversi_valas: false,
     absensi: false,
     bayar_gaji: false,
+    hutang_piutang: false,
   },
   laporan: {
     pembelian: false,
@@ -661,6 +663,9 @@ export default function UserEditScreen({ route, navigation }: Props): JSX.Elemen
             )}
             {renderCheckbox('Bayar Gaji', !!permissions.transaksi.bayar_gaji, (v) =>
               setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, bayar_gaji: v } }))
+            )}
+            {renderCheckbox('Hutang & Piutang', !!permissions.transaksi.hutang_piutang, (v) =>
+              setPermissions(p => ({ ...p, transaksi: { ...p.transaksi, hutang_piutang: v } }))
             )}
             {renderIzinTambahan(IZIN_TRANSAKSI_TAMBAHAN)}
           </>

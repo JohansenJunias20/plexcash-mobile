@@ -47,6 +47,7 @@ export const TAB_ROUTES: Record<string, { title: string; icon: IconName }> = {
   'PesanBarang': { title: 'Pesan Barang', icon: 'cube' as IconName },
   'Absensi': { title: 'Absensi', icon: 'finger-print-outline' as IconName },
   'BayarGaji': { title: 'Bayar Gaji', icon: 'cash-outline' as IconName },
+  'HutangPiutang': { title: 'Hutang & Piutang', icon: 'wallet-outline' as IconName },
   'DiskonScreen': { title: 'Diskon & Promo', icon: 'pricetag-outline' as IconName },
   'IklanShopee': { title: 'Iklan Shopee', icon: 'megaphone-outline' as IconName },
   'FlashSale': { title: 'Flash Sale Shopee', icon: 'flash-outline' as IconName },

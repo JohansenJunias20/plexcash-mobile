@@ -83,6 +83,7 @@ interface AccessPermissions {
     detailbaganakun?: boolean;
     absensi?: boolean;
     bayar_gaji?: boolean;
+    hutang_piutang?: boolean;
     konversi_valas?: boolean;
   };
   visibility?: {
