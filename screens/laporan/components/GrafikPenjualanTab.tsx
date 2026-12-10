@@ -30,6 +30,7 @@ import KartuStokModal from '../../../components/KartuStokModal';
 import NewOnlineModal from '../../../components/NewOnlineModal';
 import PreOrderBarangModal from '../../../components/PreOrderBarangModal';
 import { useRequestGuard } from '../../../hooks/useRequestGuard';
+import { captureReturnTarget } from '../../../hooks/useReturnToSource';
 import SearchBarangModal, { BarangItem } from '../../../components/SearchBarangModal';
 import SearchBundlingModal, { BundlingItem } from '../../../components/penjualan/SearchBundlingModal';
 import PesananV2OrderCard from '../../../components/PesananV2OrderCard';
@@ -517,7 +518,19 @@ export default function GrafikPenjualanTab() {
   }, [filterOrderItem, selectedBarangs]);
 
   const openOnlineOrder = (item: any) => {
-    navigation.navigate('OrderDetail', {
+    // Laporan Barang adalah layar drawer biasa (tanpa stack), jadi 'OrderDetail' tidak ada di navigator ini
+    // dan navigate('OrderDetail') diam saja. Buka Detail Pesanan di stack Pesanan V2 (sama dengan klik di
+    // Pesanan V2 / Kartu Stok); returnTo membawa tombol kembali (juga back Android) ke Laporan Barang
+    // dengan filter, tanggal, dan barang terpilih tetap.
+    const go = (params: any) => {
+      if (navigation.getState?.()?.routeNames?.includes('OrderDetail')) {
+        navigation.navigate('OrderDetail', params);
+      } else {
+        const returnTo = captureReturnTarget(navigation);
+        navigation.navigate('PesananV2', { screen: 'OrderDetail', params: { ...params, returnTo } });
+      }
+    };
+    go({
       id: item.isBookingOrder ? item.order_sn || item.booking_sn || item.id_online : item.id_online,
       id_ecommerce: item.ecommerce_id || item.id_ecommerce,
       scan_timestamp: item.scan_timestamp,
