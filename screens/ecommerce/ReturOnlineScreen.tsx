@@ -14,11 +14,12 @@ import {
   Platform,
   Linking,
   Switch,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation, useRoute, DrawerActions } from '@react-navigation/native';
 import ApiService from '../../services/api';
 import { konfirmasiResepRetur } from '../../services/ecommerce/returResepWarning';
 import { LABEL_RETUR_DITUTUP, isReturDitutup, konfirmasiReturDitutup } from '../../services/ecommerce/returDitutup';
@@ -458,6 +459,8 @@ export default function ReturOnlineScreen() {
 
   // Detail Modal states
   const [showDetailModal, setShowDetailModal] = useState(false);
+  // Pratinjau bukti foto/video komplain pembeli (dari marketplace)
+  const [previewBukti, setPreviewBukti] = useState<{ url: string; tipe: 'foto' | 'video' } | null>(null);
   const [selectedRowForDetail, setSelectedRowForDetail] = useState<any>(null);
   const [detailItems, setDetailItems] = useState<any[]>([]);
   const [detailToko, setDetailToko] = useState('');
@@ -1394,6 +1397,7 @@ export default function ReturOnlineScreen() {
     setFotoResiInfo(null);
     muatLampiranScanIn(row);
     setSelectedRowForDetail(row);
+    setPreviewBukti(null);
     setDetailToko('');
     setDetailPlatform('');
     setDetailItems([]);
@@ -2302,7 +2306,14 @@ export default function ReturOnlineScreen() {
       {/* 1. Header Navigation area */}
       <LinearGradient colors={['#312e81', '#1e1b4b']} style={styles.header}>
         <View style={styles.headerTop}>
-          <Text style={styles.headerTitle}>Retur Online</Text>
+          <TouchableOpacity
+            onPress={() => navigation.dispatch(DrawerActions.openDrawer())}
+            style={styles.hamburgerIcon}
+            accessibilityLabel="Buka menu samping"
+          >
+            <Ionicons name="menu" size={28} color="#fff" />
+          </TouchableOpacity>
+          <Text style={[styles.headerTitle, { flex: 1 }]}>Retur Online</Text>
           <TouchableOpacity onPress={() => setShowColVisibilityModal(true)} style={styles.gearIcon}>
             <Ionicons name="settings-outline" size={24} color="#fff" />
           </TouchableOpacity>
@@ -3032,6 +3043,33 @@ export default function ReturOnlineScreen() {
                       {selectedRowForDetail?.pesan_pembeli || selectedRowForDetail?.pesan || selectedRowForDetail?.message || selectedRowForDetail?.buyer_comment || selectedRowForDetail?.keterangan || '-'}
                     </Text>
                   </View>
+                  {(() => {
+                    const fotoBukti: string[] = Array.isArray(selectedRowForDetail?.images) ? selectedRowForDetail.images.filter(Boolean) : [];
+                    const videoBukti: string[] = Array.isArray(selectedRowForDetail?.videos) ? selectedRowForDetail.videos.filter(Boolean) : [];
+                    if (Tipe !== 'komplain') return null;
+                    return (
+                      <View style={{ paddingVertical: 7 }}>
+                        <Text style={styles.detailMetaLabel}>Bukti Foto & Video dari Pembeli</Text>
+                        {fotoBukti.length + videoBukti.length === 0 ? (
+                          <Text style={[styles.detailMetaVal, { textAlign: 'left', marginTop: 6 }]}>Tidak ada bukti foto/video dari pembeli</Text>
+                        ) : (
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
+                            {fotoBukti.map((url, i) => (
+                              <TouchableOpacity key={`f${i}`} style={styles.buktiThumb} onPress={() => setPreviewBukti({ url, tipe: 'foto' })}>
+                                <Image source={{ uri: url }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+                              </TouchableOpacity>
+                            ))}
+                            {videoBukti.map((url, i) => (
+                              <TouchableOpacity key={`v${i}`} style={[styles.buktiThumb, { backgroundColor: '#111827' }]} onPress={() => setPreviewBukti({ url, tipe: 'video' })}>
+                                <Ionicons name="play-circle" size={38} color="#fff" />
+                                <Text style={{ color: '#fff', fontSize: 10, marginTop: 2 }}>Video {i + 1}</Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })()}
                   <View style={styles.detailMetaRow}>
                     <Text style={styles.detailMetaLabel}>Tanggal</Text>
                     <Text style={styles.detailMetaVal}>
@@ -3356,6 +3394,27 @@ export default function ReturOnlineScreen() {
             parent="11"
             title="Pilih Bagan Akun Pembayaran"
           />
+
+          {/* Pratinjau bukti pembeli: nested di modal detail agar tampil di iOS */}
+          <Modal visible={!!previewBukti} transparent animationType="fade" onRequestClose={() => setPreviewBukti(null)}>
+            <View style={styles.buktiPreviewOverlay}>
+              <TouchableOpacity style={styles.buktiPreviewClose} onPress={() => setPreviewBukti(null)} accessibilityLabel="Tutup pratinjau">
+                <Ionicons name="close" size={32} color="#fff" />
+              </TouchableOpacity>
+              {previewBukti?.tipe === 'foto' && (
+                <Image source={{ uri: previewBukti.url }} style={{ width: '100%', height: '80%' }} resizeMode="contain" />
+              )}
+              {previewBukti?.tipe === 'video' && (
+                <Video
+                  source={{ uri: previewBukti.url }}
+                  style={{ width: '100%', height: '70%' }}
+                  useNativeControls
+                  shouldPlay
+                  resizeMode={ResizeMode.CONTAIN}
+                />
+              )}
+            </View>
+          </Modal>
         </View>
       </Modal>
     </SafeAreaView>
@@ -3387,6 +3446,34 @@ const styles = StyleSheet.create({
   },
   gearIcon: {
     padding: 6,
+  },
+  hamburgerIcon: {
+    padding: 6,
+    marginRight: 10,
+  },
+  buktiThumb: {
+    width: 86,
+    height: 86,
+    borderRadius: 8,
+    marginRight: 8,
+    marginBottom: 8,
+    backgroundColor: '#e5e7eb',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buktiPreviewOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  buktiPreviewClose: {
+    position: 'absolute',
+    top: 54,
+    right: 20,
+    padding: 8,
+    zIndex: 10,
   },
   segmentContainer: {
     flexDirection: 'row',
