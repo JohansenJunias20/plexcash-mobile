@@ -28,6 +28,7 @@ import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../servic
 import moment from 'moment';
 import DateTimePicker from '../../components/AppDateTimePicker';
 import BaganAkunSearchModal from './components/BaganAkunSearchModal';
+import ShopeeAksiRetur from './components/ShopeeAksiRetur';
 import RNPrint from 'react-native-print';
 import * as ImagePicker from 'expo-image-picker';
 import { Video, ResizeMode } from 'expo-av';
@@ -3323,6 +3324,15 @@ export default function ReturOnlineScreen() {
                     </TouchableOpacity>
                   )}
                 </View>
+
+                {/* Aksi penjual di Shopee: tolak dana saja (minta retur barang + dana) / sanggahan */}
+                {Tipe === 'komplain' && resolvedPlatformDetail.toUpperCase() === 'SHOPEE' && !!selectedRowForDetail?.id_reverse && !!selectedRowForDetail?.id_ecommerce && (
+                  <ShopeeAksiRetur
+                    returnSn={String(selectedRowForDetail.id_reverse)}
+                    idEcommerce={Number(selectedRowForDetail.id_ecommerce)}
+                    onDone={() => { setShowDetailModal(false); fetchReturnsData(); }}
+                  />
+                )}
 
                 {/* Internal PlexSeller Approval Form */}
                 {Tipe === 'komplain' && detailCanApprove && (
