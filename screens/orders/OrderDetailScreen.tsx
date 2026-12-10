@@ -212,6 +212,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
   const { access: ctxAccess, role: ctxRole } = useAccess();
   const { user: authUser } = useAuth();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
+  // Pesan saat detail gagal dimuat: bedakan "pesanan memang tidak ada" dari "server tidak bisa dihubungi"
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [access, setAccess] = useState<{ actions?: { create?: boolean }; master?: { show_hpp?: boolean } } | undefined>();
   const showHpp = Boolean(ctxAccess?.master?.show_hpp || access?.master?.show_hpp);
   const [loading, setLoading] = useState(true);
@@ -622,11 +624,30 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
         setOrderHppItems([]);
       }
 
+      setLoadError(null);
       fetchRakMap(requestId);
 
       const encodedId = encodeURIComponent(id || '');
-      const res = await ApiService.authenticatedRequest(`/get/ecommerce/order?id=${encodedId}&id_ecommerce=${id_ecommerce}`);
-      if (!isCurrent(requestId)) return;
+      // Saat server dinyalakan ulang (deploy) atau jaringan putus, balasannya halaman HTML 502 / error jaringan,
+      // bukan JSON. Dulu langsung tampil "Order not found" padahal pesanannya ada. Coba ulang otomatis
+      // (maks 3x, jeda 2,5 dtk); balasan JSON yang sah (punya field status) langsung dipakai.
+      const isValidResponse = (r: any) => !!r && typeof r === 'object' && 'status' in r;
+      let res: any = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          res = await ApiService.authenticatedRequest(`/get/ecommerce/order?id=${encodedId}&id_ecommerce=${id_ecommerce}`);
+        } catch (err: any) {
+          if (/Unauthorized|Forbidden/i.test(String(err?.message || ''))) throw err;
+          res = null;
+        }
+        if (!isCurrent(requestId)) return;
+        if (isValidResponse(res)) break;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 2500));
+          if (!isCurrent(requestId)) return;
+        }
+      }
+      const serverUnreachable = !isValidResponse(res);
       if (res?.status) {
         const d = res.data;
 
@@ -738,6 +759,14 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
           payment_method: payment_method || undefined,
         });
         fetchFinance(kd?.tanggal_order, requestId);
+      } else if (!isRefresh) {
+        // Jangan biarkan detail pesanan sebelumnya tetap tampil untuk pesanan yang berbeda
+        setDetail(null);
+        setLoadError(
+          serverUnreachable
+            ? 'Server sedang tidak bisa dihubungi (mungkin sedang diperbarui). Tunggu sebentar lalu ketuk Coba Lagi.'
+            : `Pesanan tidak ditemukan${res?.reason ? ` (${res.reason})` : ''}`
+        );
       }
     } catch (e) {
       if (!isCurrent(requestId)) return;
@@ -1278,9 +1307,9 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
     <SafeAreaView style={styles.safeContainer} edges={['top', 'bottom']}>
       <View style={styles.loadingContainer}>
         <Ionicons name="alert-circle-outline" size={64} color="#9CA3AF" />
-        <Text style={styles.errorText}>Order not found</Text>
+        <Text style={[styles.errorText, { textAlign: 'center', paddingHorizontal: 24 }]}>{loadError || 'Pesanan tidak ditemukan'}</Text>
         <TouchableOpacity style={styles.retryButton} onPress={() => fetchOrderDetail()}>
-          <Text style={styles.retryButtonText}>Retry</Text>
+          <Text style={styles.retryButtonText}>Coba Lagi</Text>
         </TouchableOpacity>
         <TouchableOpacity style={{ padding: 12 }} onPress={kembali}>
           <Text style={{ color: '#6B7280', fontWeight: '600' }}>Kembali</Text>
