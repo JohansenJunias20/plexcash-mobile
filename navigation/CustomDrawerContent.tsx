@@ -417,6 +417,7 @@ const CustomDrawerContent: React.FC<CustomDrawerContentProps> = ({ navigation, s
       {/* SETTING Section - always visible */}
       <SectionHeader title="SETTING" />
       <DrawerItem label="Settings" icon="settings" onPress={() => navigation.navigate('Setting')} active={currentRoute === 'Setting'} />
+      <DrawerItem label="Kontak WhatsApp" icon="logo-whatsapp" onPress={() => navigation.navigate('WaKontak')} active={currentRoute === 'WaKontak'} />
       <DrawerItem label="Log Pembaruan" icon="time-outline" onPress={() => navigation.navigate('UpdateLog')} active={currentRoute === 'UpdateLog'} />
       {/* Disembunyikan di iOS: tab Top Up membuka pembayaran luar (Xendit), melanggar App Store Guideline 3.1.1 */}
       {Platform.OS !== 'ios' && (

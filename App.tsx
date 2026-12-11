@@ -7,6 +7,7 @@ import { AccessProvider } from './context/AccessContext';
 import { OrderAlarmProvider } from './context/OrderAlarmContext';
 import OrderAlarmModal from './components/OrderAlarmModal';
 import PoAturLinkHandler from './components/pesanBarang/PoAturSupplierModal';
+import WaKontakGate from './components/WaKontakGate';
 import IntegrationLinkHandler from './components/ecommerce/IntegrationLinkHandler';
 import { DeveloperModeProvider, useDeveloperMode } from './context/DeveloperModeContext';
 import { NavigationContainer } from '@react-navigation/native';
@@ -143,6 +144,8 @@ const AppContent = (): React.JSX.Element => {
         {/* Tautan "Atur qty & Export PDF" per supplier dari email Reminder PO (plexcash://po-reminder).
             Di dalam NavigationContainer karena menu barang di modalnya bisa pindah layar. */}
         <PoAturLinkHandler />
+        {/* Kontak WhatsApp: dialog sambutan (belum ada nomor) + banner nomor yang perlu ditinjau; hanya tampil bila sudah login. */}
+        <WaKontakGate />
       </NavigationContainer>
 
       {/* Update Modal - Always check on app start */}

@@ -73,6 +73,7 @@ export const TAB_ROUTES: Record<string, { title: string; icon: IconName }> = {
   'Iklan': { title: 'Iklan', icon: 'megaphone' as IconName },
   'PerangkatList': { title: 'Perangkat WinForms', icon: 'desktop-outline' as IconName },
   'Setting': { title: 'Settings', icon: 'settings' as IconName },
+  'WaKontak': { title: 'Kontak WhatsApp', icon: 'logo-whatsapp' as IconName },
   'UpdateLog': { title: 'Log Pembaruan', icon: 'time-outline' as IconName },
 };
 
