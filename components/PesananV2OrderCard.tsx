@@ -497,8 +497,14 @@ export default function PesananV2OrderCard({
             <Text style={styles.infoText}>
               {' '}
               {order.print_timestamp 
-                ? moment(order.print_timestamp).format('DD/MM/YYYY HH:mm') 
+                ? moment(order.print_timestamp).format('DD/MM/YYYY HH:mm')
                 : 'Sudah Dicetak (Tanggal tidak tersedia)'}
+              {(() => {
+                // Akun pencetak cetakan terakhir (field baru, bisa kosong untuk cetakan lama / server lama)
+                const daftar = Array.isArray(order.print_oleh) ? order.print_oleh : [];
+                const oleh = String(daftar[daftar.length - 1] || '').split('@')[0];
+                return oleh ? ` · oleh ${oleh}` : '';
+              })()}
             </Text>
           </View>
         )}

@@ -550,6 +550,12 @@ export default function PesananV2WebOrderCard({
           {order.print_timestamp && (
             <Text style={styles.subDateText}>
               Cetak: {moment(order.print_timestamp).format('DD/MM HH:mm')}
+              {(() => {
+                // Akun pencetak cetakan terakhir (field baru, bisa kosong untuk cetakan lama / server lama)
+                const daftar = Array.isArray(order.print_oleh) ? order.print_oleh : [];
+                const oleh = String(daftar[daftar.length - 1] || '').split('@')[0];
+                return oleh ? ` · ${oleh}` : '';
+              })()}
             </Text>
           )}
         </View>
