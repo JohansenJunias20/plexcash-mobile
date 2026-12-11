@@ -15,11 +15,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import ApiService from '../../../services/api';
 import { WaAkun, WaPercakapan, waNama, waWaktu } from './whatsapp';
+import WhatsAppTemplateModal from './WhatsAppTemplateModal';
+import { useAccess } from '../../../context/AccessContext';
 
 const POLL_MS = 8000;
 
 export default function WhatsAppChatScreen() {
   const navigation = useNavigation<any>();
+  const { access } = useAccess();
+  const bisaLihatTemplate = !!access?.ecommerce?.whatsapp_template;
+  const [templateBuka, setTemplateBuka] = useState(false);
   const [akun, setAkun] = useState<WaAkun[]>([]);
   const [daftar, setDaftar] = useState<WaPercakapan[]>([]);
   const [pilihNomor, setPilihNomor] = useState('');
@@ -94,7 +99,12 @@ export default function WhatsAppChatScreen() {
         <TouchableOpacity onPress={() => (navigation as any).openDrawer?.()} style={styles.iconBtn}>
           <Ionicons name="menu" size={24} color="#fff" />
         </TouchableOpacity>
-        <Text style={styles.title}>Chat WhatsApp</Text>
+        <Text style={[styles.title, { flex: 1 }]}>Chat WhatsApp</Text>
+        {bisaLihatTemplate && (
+          <TouchableOpacity onPress={() => setTemplateBuka(true)} style={styles.iconBtn}>
+            <Ionicons name="document-text-outline" size={22} color="#fff" />
+          </TouchableOpacity>
+        )}
       </View>
 
       {memuat ? (
@@ -153,6 +163,9 @@ export default function WhatsAppChatScreen() {
             ListEmptyComponent={<Text style={[styles.info, { marginTop: 40 }]}>Belum ada percakapan. Pesan WhatsApp dari pelanggan akan muncul di sini.</Text>}
           />
         </>
+      )}
+      {bisaLihatTemplate && (
+        <WhatsAppTemplateModal visible={templateBuka} onClose={() => setTemplateBuka(false)} phoneNumberId={pilihNomor || akun.find((a) => a.status === 'aktif')?.phone_number_id} />
       )}
     </SafeAreaView>
   );

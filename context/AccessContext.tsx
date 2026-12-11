@@ -44,6 +44,7 @@ interface AccessPermissions {
     integration?: boolean;
     returonline?: boolean;
     ecommerce_chat?: boolean;
+    whatsapp_template?: boolean;
     booking_orders?: boolean;
     naikkan_produk?: boolean;
     iklan_shopee?: boolean;
