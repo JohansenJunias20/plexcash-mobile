@@ -24,6 +24,15 @@ import ModalTokopediaApiKey from './components/ModalTokopediaApiKey';
 import ModalChatNotIntegrated from './components/ModalChatNotIntegrated';
 import ModalImportWizard from './components/ModalImportWizard';
 
+// Label status sama dengan web (Integration.tsx)
+const STATUS_LABEL: Record<string, string> = {
+  APPROVED: 'Terhubung',
+  PENDING_NAME: 'Menunggu Nama Toko',
+  PENDING: 'Menunggu Konfirmasi',
+  EMAILED: 'Menunggu Verifikasi Email',
+  EXPIRED: 'Terputus (Expired)',
+};
+
 interface Shop {
   id: number;
   id_owner: number;
@@ -97,6 +106,8 @@ export default function IntegrationScreen() {
   // Modals state
   const [modalMarketplaceOpen, setModalMarketplaceOpen] = useState(false);
   const [selectedPlatform, setSelectedPlatform] = useState('');
+  // shop_id toko PENDING_NAME yang sedang dinamai lewat /shop/add ('New Shop' = tambah toko manual Blibli)
+  const [selectedShopIdStr, setSelectedShopIdStr] = useState('New Shop');
 
   const [modalTokoKeyOpen, setModalTokoKeyOpen] = useState(false);
   const [selectedShopId, setSelectedShopId] = useState<number>(0);
@@ -187,11 +198,20 @@ export default function IntegrationScreen() {
     } else {
       // Tokopedia or Blibli
       setSelectedPlatform(platform);
+      setSelectedShopIdStr('New Shop');
       setModalMarketplaceOpen(true);
     }
   };
 
   const handleEditName = (shop: Shop) => {
+    if (shop.status === 'PENDING_NAME') {
+      // Sama seperti web: nama toko baru disimpan lewat /shop/add (set APPROVED + bagan akun).
+      // PATCH /ecommerce hanya mengganti nama sehingga toko tertahan di PENDING_NAME.
+      setSelectedPlatform(shop.platform);
+      setSelectedShopIdStr(shop.shop_id);
+      setModalMarketplaceOpen(true);
+      return;
+    }
     setEditShopTarget(shop);
     setEditNameValue(shop.name || '');
     setEditNameModalOpen(true);
@@ -266,7 +286,8 @@ export default function IntegrationScreen() {
   const renderPlatformButtons = () => {
     return (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.platformRow}>
-        {['SHOPEE', 'LAZADA', 'TIKTOK', 'BLIBLI', 'TOKOPEDIA'].map((plat) => (
+        {/* Tokopedia sudah bergabung ke TikTok Shop: sambungkan lewat TIKTOK */}
+        {['SHOPEE', 'LAZADA', 'TIKTOK', 'BLIBLI'].map((plat) => (
           <TouchableOpacity
             key={plat}
             style={[styles.platformBtn, { borderColor: getPlatformColor(plat) }]}
@@ -295,7 +316,7 @@ export default function IntegrationScreen() {
           </View>
           <View style={[styles.statusBadge, isApproved ? styles.statusApproved : styles.statusPending]}>
             <Text style={[styles.statusText, isApproved ? styles.statusTextApproved : styles.statusTextPending]}>
-              {shop.status}
+              {STATUS_LABEL[shop.status] || shop.status}
             </Text>
           </View>
         </View>
@@ -452,15 +473,15 @@ export default function IntegrationScreen() {
         open={modalMarketplaceOpen}
         onClose={() => setModalMarketplaceOpen(false)}
         platform={selectedPlatform}
-        shop_id="New Shop"
+        shop_id={selectedShopIdStr}
         onSuccess={(idEcommerce) => {
           setModalMarketplaceOpen(false);
           fetchShops();
           if (idEcommerce) {
             setWizardIdEcommerce(idEcommerce);
-            setWizardShopIdStr("New Shop");
+            setWizardShopIdStr(selectedShopIdStr);
             setWizardPlatform(selectedPlatform);
-            setWizardShopName("New Shop");
+            setWizardShopName(selectedShopIdStr);
             setWizardOpen(true);
           }
         }}
