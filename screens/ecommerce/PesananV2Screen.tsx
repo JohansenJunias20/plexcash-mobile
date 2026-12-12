@@ -17,6 +17,7 @@ import PesananV2WebOrderCard from '../../components/PesananV2WebOrderCard';
 import { useOrientation } from '../../hooks/useOrientation';
 import ProgressModal from '../../components/ProgressModal';
 import UnpaidTemplateModal from '../../components/ecommerce/UnpaidTemplateModal';
+import { sendPaymentReminder } from '../../services/ecommerce/paymentReminderService';
 import CancelReasonModal from '../../components/CancelReasonModal';
 import InstantAcceptModal from '../../components/InstantAcceptModal';
 import TolakPesananModal from '../../components/TolakPesananModal';
@@ -154,6 +155,8 @@ export default function PesananV2Screen() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [templateModalVisible, setTemplateModalVisible] = useState(false);
   const [remindedOrderIds, setRemindedOrderIds] = useState<Set<string>>(new Set());
+  const [bulkReminderProgress, setBulkReminderProgress] = useState<{ done: number; total: number } | null>(null);
+  const bulkReminderCancelRef = useRef(false);
   
   // Progress/Sync State
   const [isSyncing, setIsSyncing] = useState(false);
@@ -735,6 +738,80 @@ export default function PesananV2Screen() {
         { text: 'Batal', style: 'cancel' },
         { text: 'Dropoff (Antar ke Gerai)', onPress: () => executeAcceptOrders([order], 'dropoff') },
         { text: 'Pickup (Kurir Jemput)', onPress: () => executeAcceptOrders([order], 'pickup') },
+      ]
+    );
+  };
+
+  // Pengingat pembayaran massal (tab Belum Dibayar): satu per satu dengan jeda supaya aman dari pembatasan chat marketplace.
+  const BULK_REMINDER_MAX = 50;
+  const BULK_REMINDER_DELAY_MS = 2000;
+  const bulkKirimPengingat = () => {
+    if (bulkReminderProgress) return;
+    const picked = orders.filter(o => selectedOrders.has(o.id_online));
+    const eligible = picked.filter(o => {
+      const sn = o.id_online || o.order_sn || o.booking_sn;
+      return (o.platform || '').toUpperCase() !== 'TIKTOK' && sn && !remindedOrderIds.has(sn);
+    });
+    const targets = eligible.slice(0, BULK_REMINDER_MAX);
+    if (targets.length === 0) {
+      Alert.alert('Pengingat', 'Tidak ada pesanan yang perlu diingatkan (semua sudah terkirim atau platform belum didukung).');
+      return;
+    }
+    const skipped = picked.length - eligible.length;
+    const sisa = eligible.length - targets.length;
+    const catatan = `${skipped > 0 ? `
+${skipped} pesanan dilewati (sudah diingatkan / TikTok).` : ''}${sisa > 0 ? `
+Maksimal ${BULK_REMINDER_MAX} per proses; ${sisa} sisanya bisa dikirim lagi setelahnya.` : ''}`;
+    Alert.alert(
+      'Kirim Pengingat Pembayaran',
+      `Kirim pengingat ke ${targets.length} pembeli lewat chat marketplace, satu per satu dengan jeda ${BULK_REMINDER_DELAY_MS / 1000} detik?${catatan}
+
+Jangan tutup aplikasi sampai selesai.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Kirim',
+          onPress: async () => {
+            bulkReminderCancelRef.current = false;
+            let ok = 0, failed = 0, done = 0, lastError = '';
+            setBulkReminderProgress({ done: 0, total: targets.length });
+            for (let i = 0; i < targets.length; i++) {
+              if (bulkReminderCancelRef.current) break;
+              const o = targets[i];
+              const sn = o.id_online || o.order_sn || o.booking_sn;
+              try {
+                const res = await sendPaymentReminder({
+                  order_id: o.id ?? o.order_id ?? 0,
+                  order_sn: sn,
+                  buyer_id: o.buyer_id ?? '',
+                  buyer_username: o.buyer_username || '',
+                  id_ecommerce: Number(o.ecommerce_id || o.id_ecommerce || 0),
+                  shop_id: String(o.shop_id || o.id_toko || ''),
+                  platform: (o.platform || '').toUpperCase(),
+                  custom_message: '',
+                });
+                if (res.status || res.success) {
+                  ok++;
+                  setRemindedOrderIds(prev => new Set(prev).add(sn));
+                } else { failed++; lastError = res.reason || 'Gagal mengirim'; }
+              } catch (e: any) { failed++; lastError = e?.message || 'Gagal mengirim'; }
+              done++;
+              setBulkReminderProgress({ done, total: targets.length });
+              if (i < targets.length - 1 && !bulkReminderCancelRef.current) {
+                await new Promise(r => setTimeout(r, BULK_REMINDER_DELAY_MS));
+              }
+            }
+            const cancelled = bulkReminderCancelRef.current;
+            setBulkReminderProgress(null);
+            Alert.alert(
+              cancelled ? 'Pengingat Dihentikan' : 'Pengingat Selesai',
+              `Terkirim: ${ok}
+Gagal: ${failed}${failed > 0 && lastError ? `
+(${lastError})` : ''}${cancelled ? `
+Belum diproses: ${targets.length - done}` : ''}`
+            );
+          },
+        },
       ]
     );
   };
@@ -1586,6 +1663,23 @@ export default function PesananV2Screen() {
                       >
                           <Text style={styles.actionBtnText}>Tolak Pesanan</Text>
                       </TouchableOpacity>
+                  )}
+                  {currentTab === 'BELUM DIBAYAR' && (
+                      bulkReminderProgress ? (
+                          <TouchableOpacity
+                              style={[styles.actionBtn, { backgroundColor: '#FDE68A' }]}
+                              onPress={() => { bulkReminderCancelRef.current = true; }}
+                          >
+                              <Text style={[styles.actionBtnText, { color: '#92400E' }]}>{`Mengirim ${bulkReminderProgress.done}/${bulkReminderProgress.total} (hentikan)`}</Text>
+                          </TouchableOpacity>
+                      ) : (
+                          <TouchableOpacity
+                              style={[styles.actionBtn, { backgroundColor: '#F59E0B' }]}
+                              onPress={bulkKirimPengingat}
+                          >
+                              <Text style={styles.actionBtnText}>Kirim Pengingat</Text>
+                          </TouchableOpacity>
+                      )
                   )}
                   {currentTab === 'PEMBATALAN' && (
                       <>
