@@ -99,7 +99,7 @@ interface GmsItemRow {
 // ===== Aksi ubah iklan (cermin web; pagar status juga dicek ulang di backend API/ShopeeAdsActions.ts) =====
 type ActionKind =
   | 'pause' | 'resume' | 'stop' | 'delete' | 'change_budget' | 'change_roas_target'
-  | 'gms_pause' | 'gms_resume' | 'gms_item_remove' | 'gms_item_add';
+  | 'gms_pause' | 'gms_resume' | 'gms_roas' | 'gms_item_remove' | 'gms_item_add';
 
 interface ActionDlg {
   kind: ActionKind;
@@ -123,6 +123,7 @@ const ACTION_META: Record<ActionKind, { title: string; confirm: string; permanen
   change_roas_target: { title: 'Ubah target ROAS', confirm: 'Simpan target ROAS', permanent: false, done: 'diubah target ROAS-nya' },
   gms_pause: { title: 'Jeda Iklan Produk Otomatis?', confirm: 'Jeda kampanye', permanent: false, done: 'dijeda' },
   gms_resume: { title: 'Lanjutkan Iklan Produk Otomatis?', confirm: 'Lanjutkan kampanye', permanent: false, done: 'dilanjutkan' },
+  gms_roas: { title: 'Ubah target ROAS iklan otomatis', confirm: 'Simpan target ROAS', permanent: false, done: 'diubah target ROAS-nya' },
   gms_item_remove: { title: 'Hapus produk dari iklan otomatis?', confirm: 'Hapus produk', permanent: false, done: 'dihapus dari iklan otomatis' },
   gms_item_add: { title: 'Tambah produk ke iklan otomatis?', confirm: 'Tambah produk', permanent: false, done: 'ditambahkan ke iklan otomatis' },
 };
@@ -522,6 +523,17 @@ export default function IklanShopeeScreen() {
       url = '/post/shopee/ads/gms_campaign_action';
       body.campaign_id = dlg.targetId;
       body.edit_action = dlg.kind === 'gms_pause' ? 'pause' : 'resume';
+    } else if (dlg.kind === 'gms_roas') {
+      url = '/post/shopee/ads/gms_campaign_action';
+      body.campaign_id = dlg.targetId;
+      body.edit_action = 'change_roas_target';
+      if (dlg.unlimited) {
+        body.roas_target = 0; // 0 = tanpa target (Auto Bidding)
+      } else {
+        const n = parseNumberInput(dlg.input, true);
+        if (!Number.isFinite(n) || n < 1 || n > 100) return fail('Target ROAS harus berupa angka antara 1 dan 100.');
+        body.roas_target = n;
+      }
     } else if (dlg.kind === 'gms_item_remove' || dlg.kind === 'gms_item_add') {
       url = '/post/shopee/ads/edit_gms_item_product_campaign';
       const cid = Number(gms?.campaign?.id) || 0;
@@ -618,6 +630,8 @@ export default function IklanShopeeScreen() {
             ),
           };
         });
+      } else if (dlg.kind === 'gms_roas') {
+        // Target ROAS aktif kampanye otomatis tidak terbaca dari Shopee; tidak ada baris yang perlu diperbarui (riwayat dicatat backend).
       } else if (dlg.kind === 'delete') {
         setAdList((prev) => prev.filter((a) => a.id !== dlg.targetId));
       } else {
@@ -912,6 +926,11 @@ export default function IklanShopeeScreen() {
         const n = parseNumberInput(d.input, true);
         return `${d.oldText} → ${Number.isFinite(n) ? dec(n) : '(isi angka)'}. Shopee akan belajar ulang untuk target baru; hindari mengubah lebih dari sekali dalam 7 hari.`;
       }
+      case 'gms_roas': {
+        const n = parseNumberInput(d.input, true);
+        const baru = d.unlimited ? 'Tanpa target (Auto Bidding)' : Number.isFinite(n) ? dec(n) : '(isi angka)';
+        return `${d.oldText} → ${baru}. Shopee akan belajar ulang untuk target baru; mengubah lebih dari 2 kali dalam seminggu, atau memasang target di atas rekomendasi Shopee, mematikan Proteksi ROAS.`;
+      }
       case 'gms_pause': return 'Status: Berjalan → Dijeda. Seluruh produk di Iklan Produk Otomatis berhenti tayang dan biaya berhenti terpakai sampai dilanjutkan.';
       case 'gms_resume': return 'Status: Dijeda → Berjalan. Iklan Produk Otomatis tayang lagi dan biaya iklan mulai terpakai kembali.';
       case 'gms_item_remove': return `${d.oldText} → Terhapus. Produk dikeluarkan dari Iklan Produk Otomatis (tidak lagi diiklankan); bisa ditambahkan kembali lewat tombol Tambah.`;
@@ -1168,6 +1187,18 @@ export default function IklanShopeeScreen() {
                           )}
                     </View>
                   )}
+                  {canEdit && (gms.campaign.status_key === 'ongoing' || gms.campaign.status_key === 'paused') && (
+                    <View style={styles.actionRow}>
+                      {actBtn('Ubah Target ROAS', () =>
+                        openAction(
+                          'gms_roas',
+                          Number(gms.campaign?.id) || 0,
+                          gms.campaign?.name || 'Iklan Produk Otomatis',
+                          'Target ROAS aktif tidak bisa dibaca dari Shopee. Perubahan lewat PlexSeller tercatat di Riwayat.'
+                        )
+                      )}
+                    </View>
+                  )}
                   <View style={styles.actionRow}>
                     {actBtn('Riwayat', () => setRiwayat({ shopId, campaignId: 0, judul: 'Iklan Produk Otomatis' }))}
                     {Number(gms.campaign.id) > 0 && actBtn('Grafik', () =>
@@ -1254,6 +1285,27 @@ export default function IklanShopeeScreen() {
                     >
                       <Ionicons name={actionDlg.unlimited ? 'checkbox' : 'square-outline'} size={22} color="#4f46e5" />
                       <Text style={styles.dlgCheckText}>Tak Terbatas</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+                {actionDlg.kind === 'gms_roas' && (
+                  <>
+                    <TextInput
+                      style={[styles.dlgInput, actionDlg.unlimited && { backgroundColor: '#f3f4f6' }]}
+                      placeholder="Target ROAS baru"
+                      placeholderTextColor="#9ca3af"
+                      keyboardType="decimal-pad"
+                      editable={!actionDlg.unlimited && !actionDlg.submitting}
+                      value={actionDlg.input}
+                      onChangeText={(v) => patchAction({ input: v })}
+                    />
+                    <TouchableOpacity
+                      style={styles.dlgCheckRow}
+                      disabled={actionDlg.submitting}
+                      onPress={() => patchAction({ unlimited: !actionDlg.unlimited })}
+                    >
+                      <Ionicons name={actionDlg.unlimited ? 'checkbox' : 'square-outline'} size={22} color="#4f46e5" />
+                      <Text style={styles.dlgCheckText}>Tanpa target (Auto Bidding)</Text>
                     </TouchableOpacity>
                   </>
                 )}
