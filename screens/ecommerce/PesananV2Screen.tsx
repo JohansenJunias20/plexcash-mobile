@@ -1442,8 +1442,11 @@ export default function PesananV2Screen() {
         navigation.navigate('LabelPreview', { 
             html: processed.html, 
             pdfUrl: processed.pdfUrl, 
-            title: `Label Pengiriman (${ordersToProcess.length})` 
+            title: `Label Pengiriman (${ordersToProcess.length})`
         });
+        if (processed.failedInfo) {
+            Alert.alert('Sebagian resi gagal', processed.failedInfo);
+        }
 
     } catch (e: any) {
         Alert.alert('Gagal', e.message);

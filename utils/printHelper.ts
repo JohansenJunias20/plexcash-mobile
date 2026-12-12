@@ -15,6 +15,8 @@ export interface ProcessedLabelsResult {
   html?: string;
   pdfUrl?: string;
   error?: string;
+  /** Ringkasan pesanan yang gagal diambil labelnya (sebagian gagal), untuk ditampilkan ke user. */
+  failedInfo?: string;
 }
 
 export interface ResiRecipeComponent {
@@ -588,6 +590,18 @@ export function processShippingLabels(list: any[], recipesMap: any = {}, resepFo
     return { error: errorMsg || 'Gagal mengambil data resi' };
   }
 
+  // Sebagian gagal (mis. Shopee belum siap/terlalu sibuk): jangan dibuang diam-diam, laporkan ke user.
+  // Hanya entri yang ditandai error oleh server (entri tanpa data milik platform lain bisa wajar).
+  const failedItems = list.filter((item: any) => item.error);
+  let failedInfo: string | undefined;
+  if (failedItems.length > 0) {
+    const contoh = failedItems.slice(0, 5)
+      .map((item: any) => `• ${item.order_id || '-'}: ${item.reason || 'resi belum tersedia'}`)
+      .join('\n');
+    const sisa = failedItems.length > 5 ? `\n… dan ${failedItems.length - 5} lainnya` : '';
+    failedInfo = `${failedItems.length} resi GAGAL diambil dan tidak ikut dicetak. Cetak ulang pesanan tersebut nanti.\n${contoh}${sisa}`;
+  }
+
   // Check if we have a PDF URL (usually TikTok)
   const pdfItem = validItems.find((item: any) => item.type === 'PDF_URL');
   if (pdfItem) {
@@ -595,7 +609,7 @@ export function processShippingLabels(list: any[], recipesMap: any = {}, resepFo
     const urls = pdfItem.data;
     const pdfUrl = Array.isArray(urls) ? urls[0] : urls;
     if (pdfUrl) {
-      return { pdfUrl };
+      return { pdfUrl, failedInfo };
     }
   }
 
@@ -631,5 +645,5 @@ export function processShippingLabels(list: any[], recipesMap: any = {}, resepFo
     return `<div style="${pageBreakStyle}">${html}</div>`;
   }).join('\n');
 
-  return { html: combinedHtml };
+  return { html: combinedHtml, failedInfo };
 }

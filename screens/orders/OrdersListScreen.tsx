@@ -777,6 +777,9 @@ export default function OrdersListScreen() {
         pdfUrl: processed.pdfUrl,
         title: `${selectedOrders.length} Labels`,
       });
+      if (processed.failedInfo) {
+        Alert.alert('Sebagian resi gagal', processed.failedInfo);
+      }
       clearSelection();
     } catch (e: any) {
       console.error('bulkPrintLabels error', e);
