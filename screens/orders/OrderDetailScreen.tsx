@@ -25,6 +25,7 @@ import ItemTerikatInfo, { ItemTerikatData } from '../../components/ItemTerikatIn
 import { openNewOnline } from '../../components/TopJualItemMenu';
 import PreOrderBarangModal from '../../components/PreOrderBarangModal';
 import CatatanReturModal from '../../components/CatatanReturModal';
+import ResiArsipOrder from '../../components/ResiArsipOrder';
 import { kirimPembatalanDenganCatatan, useMintaCatatanRetur } from '../../services/ecommerce/returCatatan';
 
 const SHOW_IMAGES_KEY = '@order_detail_show_images';
@@ -1611,6 +1612,8 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
               </Text>
             </View>
           </View>
+
+          {(detail.print || detail.print_timestamp) ? <ResiArsipOrder noOrder={String(detail.id || id)} /> : null}
 
           <View style={styles.infoRow}>
             <View style={styles.infoIconContainer}>
