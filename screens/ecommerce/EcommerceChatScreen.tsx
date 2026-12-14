@@ -18,6 +18,8 @@ import { useNavigation, useFocusEffect, DrawerActions } from '@react-navigation/
 import { useChatList } from './chat/hooks/useChatList';
 import { useWebSocket } from './chat/hooks/useWebSocket';
 import ChatListItem from './chat/components/ChatListItem';
+import ChatRangkumanAI from './chat/components/ChatRangkumanAI';
+import { showMessage } from 'react-native-flash-message';
 import {
   IChatList,
   PlatformFilter,
@@ -320,6 +322,20 @@ export default function EcommerceChatScreen() {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Rangkuman AI chat 3 hari terakhir (disusun di server, hanya dibaca di sini) */}
+      <ChatRangkumanAI
+        onOpenChat={(idEcommerce, msgId) => {
+          const chat = rawChats.find(
+            (c: IChatList) => String(c.msg_id) === String(msgId) && Number(c.id_ecommerce) === Number(idEcommerce)
+          );
+          if (!chat) return false;
+          handleChatPress(chat);
+          return true;
+        }}
+        onSearchBuyer={(name) => setSearchQuery(name)}
+        onNotify={(message) => showMessage({ message, type: 'info', duration: 3500 })}
+      />
 
       {/* Search bar */}
       <View style={styles.searchContainer}>
