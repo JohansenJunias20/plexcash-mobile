@@ -512,7 +512,7 @@ export default function IklanShopeeScreen() {
 
   // Dialog Ubah Target ROAS (otomatis): tampilkan target terakhir tercatat + sebelumnya dari Riwayat (campaign_id=0).
   const roasLamaGuard = useRequestGuard();
-  const muatTargetRoasLamaGms = useCallback(async () => {
+  const muatTargetRoasLamaGms = useCallback(async (roasAktual: string) => {
     if (!shopId) return;
     const requestId = roasLamaGuard.begin();
     try {
@@ -526,7 +526,7 @@ export default function IklanShopeeScreen() {
       let teks = `Target ROAS terakhir tercatat: ${tampil(terakhir.nilai_baru)} (${tgl}${terakhir.sumber === 'shopee' ? ', terdeteksi di Shopee' : ', lewat PlexSeller'}).`;
       if (terakhir.nilai_lama != null) teks += ` Sebelumnya: ${tampil(terakhir.nilai_lama)}.`;
       else if (sebelumnya) teks += ` Sebelumnya: ${tampil(sebelumnya.nilai_baru)}.`;
-      teks += ' Perubahan target yang dibuat langsung di Seller Centre tidak bisa dibaca Shopee.';
+      teks += ' Perubahan target yang dibuat langsung di Seller Centre tidak bisa dibaca Shopee.' + roasAktual;
       setActionDlg((d) => (d && d.kind === 'gms_roas' && d.shopId === shopId ? { ...d, oldText: teks } : d));
     } catch {
       /* biarkan teks bawaan */
@@ -1213,13 +1213,20 @@ export default function IklanShopeeScreen() {
                   {canEdit && (gms.campaign.status_key === 'ongoing' || gms.campaign.status_key === 'paused') && (
                     <View style={styles.actionRow}>
                       {actBtn('Ubah Target ROAS', () => {
+                        // Patokan: ROAS hasil nyata periode terpilih (GMV Max menargetkan ±80-120% dari targetnya).
+                        const namaPeriode = period.key === 'custom'
+                          ? `${period.start} s/d ${period.end}`
+                          : (PERIOD_OPTIONS.find((o) => o.key === period.key)?.label || '').toLowerCase();
+                        const roasAktual = Number(gms.campaign?.metrics?.roas) > 0
+                          ? ` ROAS aktual Shopee (${namaPeriode}): ${dec(Number(gms.campaign?.metrics?.roas))}.`
+                          : '';
                         openAction(
                           'gms_roas',
                           Number(gms.campaign?.id) || 0,
                           gms.campaign?.name || 'Iklan Produk Otomatis',
-                          'Target ROAS aktif tidak bisa dibaca dari Shopee; riwayat target belum ada. Perubahan lewat PlexSeller tercatat di Riwayat.'
+                          `Target ROAS aktif tidak bisa dibaca dari Shopee; riwayat target belum ada. Perubahan lewat PlexSeller tercatat di Riwayat.${roasAktual}`
                         );
-                        muatTargetRoasLamaGms();
+                        muatTargetRoasLamaGms(roasAktual);
                       })}
                     </View>
                   )}
