@@ -510,6 +510,29 @@ export default function IklanShopeeScreen() {
     setActionDlg((d) => (d ? { ...d, ...patch, error: '' } : d));
   }, []);
 
+  // Dialog Ubah Target ROAS (otomatis): tampilkan target terakhir tercatat + sebelumnya dari Riwayat (campaign_id=0).
+  const roasLamaGuard = useRequestGuard();
+  const muatTargetRoasLamaGms = useCallback(async () => {
+    if (!shopId) return;
+    const requestId = roasLamaGuard.begin();
+    try {
+      const res = await ApiService.get(`/get/shopee/ads/riwayat?id_ecommerce=${shopId}&campaign_id=0&limit=100`);
+      if (!roasLamaGuard.isCurrent(requestId) || !res?.status) return;
+      const tampil = (v: string | null | undefined) => (v == null ? '-' : v === 'Otomatis' ? 'Tanpa target (Auto Bidding)' : String(v).replace('.', ','));
+      const daftar: any[] = (res.data?.rows || []).filter((r: any) => r.field === 'target_roas');
+      if (!daftar.length) return;
+      const [terakhir, sebelumnya] = daftar;
+      const tgl = new Date(Number(terakhir.waktu_ms)).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      let teks = `Target ROAS terakhir tercatat: ${tampil(terakhir.nilai_baru)} (${tgl}${terakhir.sumber === 'shopee' ? ', terdeteksi di Shopee' : ', lewat PlexSeller'}).`;
+      if (terakhir.nilai_lama != null) teks += ` Sebelumnya: ${tampil(terakhir.nilai_lama)}.`;
+      else if (sebelumnya) teks += ` Sebelumnya: ${tampil(sebelumnya.nilai_baru)}.`;
+      teks += ' Perubahan target yang dibuat langsung di Seller Centre tidak bisa dibaca Shopee.';
+      setActionDlg((d) => (d && d.kind === 'gms_roas' && d.shopId === shopId ? { ...d, oldText: teks } : d));
+    } catch {
+      /* biarkan teks bawaan */
+    }
+  }, [shopId, roasLamaGuard]);
+
   const submitAction = useCallback(async () => {
     const dlg = actionDlg;
     if (!dlg || dlg.submitting) return;
@@ -929,7 +952,7 @@ export default function IklanShopeeScreen() {
       case 'gms_roas': {
         const n = parseNumberInput(d.input, true);
         const baru = d.unlimited ? 'Tanpa target (Auto Bidding)' : Number.isFinite(n) ? dec(n) : '(isi angka)';
-        return `${d.oldText} → ${baru}. Shopee akan belajar ulang untuk target baru; mengubah lebih dari 2 kali dalam seminggu, atau memasang target di atas rekomendasi Shopee, mematikan Proteksi ROAS.`;
+        return `${d.oldText} Target baru: ${baru}. Shopee akan belajar ulang untuk target baru; mengubah lebih dari 2 kali dalam seminggu, atau memasang target di atas rekomendasi Shopee, mematikan Proteksi ROAS.`;
       }
       case 'gms_pause': return 'Status: Berjalan → Dijeda. Seluruh produk di Iklan Produk Otomatis berhenti tayang dan biaya berhenti terpakai sampai dilanjutkan.';
       case 'gms_resume': return 'Status: Dijeda → Berjalan. Iklan Produk Otomatis tayang lagi dan biaya iklan mulai terpakai kembali.';
@@ -1189,14 +1212,15 @@ export default function IklanShopeeScreen() {
                   )}
                   {canEdit && (gms.campaign.status_key === 'ongoing' || gms.campaign.status_key === 'paused') && (
                     <View style={styles.actionRow}>
-                      {actBtn('Ubah Target ROAS', () =>
+                      {actBtn('Ubah Target ROAS', () => {
                         openAction(
                           'gms_roas',
                           Number(gms.campaign?.id) || 0,
                           gms.campaign?.name || 'Iklan Produk Otomatis',
-                          'Target ROAS aktif tidak bisa dibaca dari Shopee. Perubahan lewat PlexSeller tercatat di Riwayat.'
-                        )
-                      )}
+                          'Target ROAS aktif tidak bisa dibaca dari Shopee; riwayat target belum ada. Perubahan lewat PlexSeller tercatat di Riwayat.'
+                        );
+                        muatTargetRoasLamaGms();
+                      })}
                     </View>
                   )}
                   <View style={styles.actionRow}>
