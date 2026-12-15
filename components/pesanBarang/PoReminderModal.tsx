@@ -25,6 +25,8 @@ interface PoReminderForm {
   scope: { kategori: string[]; supplier: string[]; merk: string[]; status: string[] };
   exclude: { barang: BarangRef[]; kategori: string[]; supplier: string[] };
   columns: string[];
+  /** Opsional: bagian "Stok menipis" di PDF. Server lama tanpa field ini = nonaktif. */
+  low_stock?: { enabled: boolean; below: number | '' };
 }
 
 const WEEKDAYS = [
@@ -67,6 +69,10 @@ function validateForm(f: PoReminderForm): string | null {
   if (f.enabled && rec.length === 0) return 'Isi minimal satu penerima email';
   if (!f.columns.length) return 'Pilih minimal satu kolom';
   if (f.scope.status.length === 0) return 'Pilih minimal satu status';
+  if (f.low_stock?.enabled) {
+    const b = Number(f.low_stock.below);
+    if (f.low_stock.below === '' || !Number.isInteger(b) || b < 1 || b > 100000) return 'Batas stok menipis harus angka bulat 1 sampai 100000';
+  }
   return null;
 }
 
@@ -351,6 +357,24 @@ export default function PoReminderModal({ visible, onClose }: { visible: boolean
                   </TouchableOpacity>
                 ))}
               </View>
+            </View>
+
+            <View style={styles.card}>
+              <View style={styles.rowBetween}>
+                <Text style={[styles.cardTitle, { flex: 1 }]}>Stok menipis (opsional)</Text>
+                <Switch value={!!form.low_stock?.enabled} disabled={disabled} trackColor={{ true: '#4F46E5' }}
+                  onValueChange={(v) => set({ low_stock: { enabled: v, below: form.low_stock?.below || 5 } })} />
+              </View>
+              <Text style={styles.muted}>Tampilkan barang yang stoknya di bawah batas tertentu di PDF email. Dimatikan = bagian ini tidak ada di PDF.</Text>
+              {form.low_stock?.enabled && (
+                <>
+                  <Text style={styles.fieldLabel}>Stok kurang dari (pcs)</Text>
+                  <TextInput style={[styles.input, { marginHorizontal: 0 }]} editable={!disabled} keyboardType="number-pad" maxLength={6}
+                    value={String(form.low_stock.below)}
+                    onChangeText={(t) => { const d = t.replace(/\D/g, ''); set({ low_stock: { enabled: true, below: d === '' ? '' : Number(d) } }); }} />
+                  <Text style={styles.muted}>Muncul sebagai bagian terakhir di PDF: barang yang terjual dalam 30 hari terakhir dan stoknya kurang dari batas ini, stok terkecil dulu (maks. 300). Cakupan & pengecualian di atas tetap berlaku.</Text>
+                </>
+              )}
             </View>
 
             <View style={styles.card}>
