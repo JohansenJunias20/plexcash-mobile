@@ -33,6 +33,7 @@ const ACCENT: Record<string, { color: string; icon: IconName }> = {
   retur_sampai_seller: { color: '#0284C7', icon: 'return-down-back-outline' },
   retur_refund_menunggu: { color: '#7C3AED', icon: 'card-outline' },
   retur_pending: { color: '#0F766E', icon: 'file-tray-stacked-outline' },
+  retur_belum_scanin: { color: '#B45309', icon: 'scan-outline' },
   cetak_berulang: { color: '#0D9488', icon: 'print-outline' },
   print_belum_scanout: { color: '#DB2777', icon: 'print-outline' },
   margin_barang: { color: '#0891B2', icon: 'pricetag-outline' },
