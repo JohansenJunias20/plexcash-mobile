@@ -94,6 +94,8 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
           Belum di-scan in: {Number(row.umur_hari) === 0 ? 'hari ini' : `${row.umur_hari} hari`}
         </Text>
       ) : null}
+      {row.alasan ? <Text style={styles.returLine}>Alasan retur: {row.alasan}</Text> : null}
+      {row.keterangan ? <Text style={[styles.returLine, { fontStyle: 'italic' }]}>Keterangan: {row.keterangan}</Text> : null}
       {row.no_resi ? <Text style={styles.returLine}>Resi: {row.no_resi}{row.nama_kurir ? ` (${row.nama_kurir})` : ''}</Text> : null}
       <Text style={styles.linkHint}>Ketuk untuk buka di Retur Online ›</Text>
     </TouchableOpacity>
