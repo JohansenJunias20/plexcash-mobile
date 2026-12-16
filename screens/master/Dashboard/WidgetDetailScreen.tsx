@@ -87,14 +87,13 @@ function ReturCard({ row, onPress }: { row: any; onPress?: () => void }) {
       <Text style={styles.returLine}>No. Retur: {row.id_retur || '-'}</Text>
       <Text style={styles.returLine}>{row.solution}</Text>
       <Text style={styles.returLine}>Status marketplace: {row.status || '-'}</Text>
-      {/* Widget Retur Sampai tapi Belum Scan In: tanggal sampai, lama belum di-scan in, status di Retur Online (respons widget retur lain tidak punya field ini) */}
+      {/* Widget Retur Sampai tapi Belum Scan In: tanggal sampai, lama belum di-scan in (respons widget retur lain tidak punya field ini) */}
       {row.tanggal_sampai ? <Text style={styles.returLine}>Sampai di seller: {fmt(row.tanggal_sampai)}</Text> : <Text style={styles.returLine}>Update retur: {fmt(row.update_time)}</Text>}
       {row.umur_hari !== undefined && row.umur_hari !== null ? (
         <Text style={[styles.returLine, { fontWeight: '700', color: Number(row.umur_hari) > 3 ? '#DC2626' : '#B45309' }]}>
           Belum di-scan in: {Number(row.umur_hari) === 0 ? 'hari ini' : `${row.umur_hari} hari`}
         </Text>
       ) : null}
-      {row.status_retur ? <Text style={styles.returLine}>Retur Online: {row.status_retur}</Text> : null}
       {row.no_resi ? <Text style={styles.returLine}>Resi: {row.no_resi}{row.nama_kurir ? ` (${row.nama_kurir})` : ''}</Text> : null}
       <Text style={styles.linkHint}>Ketuk untuk buka di Retur Online ›</Text>
     </TouchableOpacity>
