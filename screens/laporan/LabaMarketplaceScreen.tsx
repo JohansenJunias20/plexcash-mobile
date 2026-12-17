@@ -78,6 +78,7 @@ interface IPesananBelumCair {
   dikecualikan?: string | null;
   /** true = PERKIRAAN pesanan COD / belum terdaftar di daftar marketplace (bukan data marketplace) */
   perkiraan?: boolean;
+  sumber_dana?: 'marketplace' | 'rata2' | null;
 }
 
 interface IPesananCod {
@@ -89,6 +90,8 @@ interface IPesananCod {
   hpp: number | null;
   estimasi_dana: number | null;
   laba: number | null;
+  /** 'marketplace' = angka asli estimasi Shopee; 'rata2' = perkiraan rata-rata potongan (tidak ada di server lama) */
+  sumber_dana?: 'marketplace' | 'rata2' | null;
 }
 
 // Hanya ada di server yang sudah diperbarui; aplikasi tetap jalan tanpanya (opsional).
@@ -102,6 +105,8 @@ interface IEstimasiCod {
   jumlah_tanpa_hpp: number;
   jumlah_tanpa_estimasi: number;
   rasio_potongan: number | null;
+  jumlah_dana_marketplace?: number;
+  jumlah_dana_rata2?: number;
   pesanan: IPesananCod[];
 }
 
@@ -427,6 +432,9 @@ function LabaMarketplaceContent() {
       laba: list.reduce((a, c) => a + num(c.laba), 0),
       tanpaHpp: list.reduce((a, c) => a + num(c.jumlah_tanpa_hpp), 0),
       tanpaEstimasi: list.reduce((a, c) => a + num(c.jumlah_tanpa_estimasi), 0),
+      // Pesanan yang dananya angka asli Shopee vs perkiraan rata-rata (server lama tidak mengirim hitungan ini).
+      danaMarketplace: list.reduce((a, c) => a + num(c.jumlah_dana_marketplace), 0),
+      danaRata2: list.reduce((a, c) => a + num(c.jumlah_dana_rata2), 0),
       potonganPersen: omsetBerdana > 0 ? (1 - dana / omsetBerdana) * 100 : null,
     };
   }, [belumCair]);
@@ -507,7 +515,7 @@ function LabaMarketplaceContent() {
       ...t.pesanan.map(p => ({ ...p, nama_toko: t.nama_toko, perkiraan: false })),
       ...((t.estimasi_cod?.pesanan || []).map((p): IPesananBelumCair & { nama_toko: string } => ({
         id_online: p.id_online,
-        status: `${p.payment_method === 'COD' ? 'COD' : 'Belum terdaftar'} - ${p.status} (perkiraan)`,
+        status: `${p.payment_method === 'COD' ? 'COD' : 'Belum terdaftar'} - ${p.status} (${p.sumber_dana === 'marketplace' ? 'estimasi Shopee' : 'perkiraan'})`,
         tanggal_order: p.tanggal_order,
         omset: p.omset,
         estimasi_dana: num(p.estimasi_dana),
@@ -517,6 +525,7 @@ function LabaMarketplaceContent() {
         estimasi_cair_text: 'Setelah dibayar pembeli',
         dikecualikan: null,
         perkiraan: true,
+        sumber_dana: p.sumber_dana ?? null,
         nama_toko: t.nama_toko,
       }))),
     ])
@@ -644,12 +653,14 @@ function LabaMarketplaceContent() {
         <Text style={styles.cardTitle}>{modeBelum === 'periode' ? 'Perkiraan COD / Belum Terdaftar' : 'Perkiraan COD / Belum Terdaftar (30 hari terakhir)'}</Text>
       </View>
       <Row label={`Pesanan berjalan (${cod.pesanan}${cod.jumlahCod !== cod.pesanan ? `, ${cod.jumlahCod} COD` : ''})`} value={rupiah(cod.omset)} />
-      <Row label="Perkiraan dana (omset - komisi & layanan, belum termasuk biaya promosi)" value={rupiah(cod.dana)} />
+      <Row label={cod.danaMarketplace > 0 ? 'Estimasi dana (angka Shopee; sisanya perkiraan rata-rata potongan)' : 'Perkiraan dana (omset - rata-rata potongan toko)'} value={rupiah(cod.dana)} />
       <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-cod.hpp)} color="#dc2626" />
       <Row label="Perkiraan laba COD" value={rupiah(cod.laba)} strong color={labaColor(cod.laba)} />
       <Text style={styles.warnText}>
-        Ini PERKIRAAN, bukan data marketplace. Pesanan COD tidak masuk daftar dana akan cair Shopee/TikTok (uang baru ada setelah pembeli membayar di tempat), sehingga dihitung terpisah.
-        {cod.potonganPersen != null ? ` Potongan memakai rata-rata ${cod.potonganPersen.toFixed(1)}% (komisi + layanan, tanpa biaya promosi) dari pesanan toko yang sudah cair (30 hari terakhir). Biaya promosi (gratis ongkir, afiliasi, voucher penjual) belum dikurangkan karena baru muncul saat dana cair.` : ''}
+        {cod.danaMarketplace > 0
+          ? `Pesanan COD / belum terdaftar di daftar pencairan: ${cod.danaMarketplace} pesanan memakai estimasi penghasilan dari Shopee sendiri (sudah termasuk komisi, biaya layanan/gratis ongkir, afiliasi, voucher penjual, dan pajak; sama seperti di Seller Center), ${cod.danaRata2} pesanan memakai perkiraan rata-rata potongan toko (30 hari terakhir) karena Shopee tidak memberi angkanya (mis. TikTok).`
+          : 'Ini PERKIRAAN, bukan data marketplace: pesanan COD tidak masuk daftar dana akan cair, sehingga dihitung terpisah.'}
+        {cod.potonganPersen != null ? ` Potongan efektif ${cod.potonganPersen.toFixed(1)}% dari omset. Angka final baru pasti setelah pembeli membayar dan dana cair; bisa bergeser bila ada pembatalan, retur, atau penyesuaian ongkir.` : ''}
       </Text>
       {cod.tanpaEstimasi > 0 && (
         <Text style={styles.warnText}>{cod.tanpaEstimasi} pesanan tidak bisa diperkirakan (toko belum punya riwayat pesanan cair atau omset tidak diketahui), tidak dihitung.</Text>
@@ -684,7 +695,7 @@ function LabaMarketplaceContent() {
         <Text style={styles.totalLabel}>Total laba bersih</Text>
         <Text style={[styles.totalValue, { color: labaColor(totalLaba) }]} numberOfLines={1} adjustsFontSizeToFit>{rupiah(totalLaba)}</Text>
       </View>
-      <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace. Perkiraan COD memakai rata-rata potongan, bukan angka pasti.</Text>
+      <Text style={styles.mutedText}>Estimasi bisa berubah bila ada pembatalan, retur, atau penyesuaian dari marketplace. Perkiraan COD memakai estimasi Shopee bila ada, selain itu rata-rata potongan; keduanya bukan angka final.</Text>
     </View>
   );
 
@@ -753,7 +764,7 @@ function LabaMarketplaceContent() {
   );
 
   const catatan = (p: any) => (p.perkiraan
-    ? `Perkiraan (COD / belum terdaftar di marketplace)${p.hpp == null ? '; HPP belum ada, tidak dihitung ke laba' : ''}`
+    ? `${p.sumber_dana === 'marketplace' ? 'Estimasi dana dari Shopee (COD / belum di daftar pencairan)' : 'Perkiraan rata-rata potongan (COD / belum terdaftar di marketplace)'}${p.hpp == null ? '; HPP belum ada, tidak dihitung ke laba' : ''}`
     : p.dikecualikan ? `Tidak dihitung: ${p.dikecualikan}` : p.hpp == null ? 'HPP belum ada, tidak dihitung ke laba' : '');
   const perkiraan = (p: any) => (p.estimasi_cair ? moment.unix(p.estimasi_cair).format('DD MMM YYYY') : (p.estimasi_cair_text || 'Setelah pesanan selesai'));
   const tampil = pesananRows.slice(0, limit);
