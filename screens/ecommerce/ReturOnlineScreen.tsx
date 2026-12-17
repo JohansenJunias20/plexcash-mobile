@@ -419,6 +419,7 @@ export default function ReturOnlineScreen() {
   const [filterEkspedisi, setFilterEkspedisi] = useState<string[]>([]);
   const [filterPrint, setFilterPrint] = useState<TriFilter>('ALL');
   const [filterScanout, setFilterScanout] = useState<TriFilter>('ALL');
+  const [filterScanin, setFilterScanin] = useState<TriFilter>('ALL');
   const [filterPack, setFilterPack] = useState<TriFilter>('ALL');
   const [filterShopeeStatus, setFilterShopeeStatus] = useState<string>('ALL');
   const [filterSolusi, setFilterSolusi] = useState<string>('ALL');
@@ -1743,6 +1744,7 @@ export default function ReturOnlineScreen() {
     (filterEkspedisi.length > 0 ? 1 : 0) +
     (filterPrint !== 'ALL' ? 1 : 0) +
     (filterScanout !== 'ALL' ? 1 : 0) +
+    (filterScanin !== 'ALL' ? 1 : 0) +
     (filterPack !== 'ALL' ? 1 : 0) +
     (filterShopeeStatus !== 'ALL' ? 1 : 0) +
     (Tipe === 'komplain' && filterSolusi !== 'ALL' ? 1 : 0) +
@@ -1757,6 +1759,7 @@ export default function ReturOnlineScreen() {
     setFilterEkspedisi([]);
     setFilterPrint('ALL');
     setFilterScanout('ALL');
+    setFilterScanin('ALL');
     setFilterPack('ALL');
     setFilterShopeeStatus('ALL');
     setFilterSolusi('ALL');
@@ -1816,6 +1819,7 @@ export default function ReturOnlineScreen() {
 
       if (!matchTri(filterPrint, isRowPrinted(dt))) return false;
       if (!matchTri(filterScanout, isRowScanned(dt))) return false;
+      if (!matchTri(filterScanin, isRowScannedIn(dt))) return false;
       if (!matchTri(filterPack, isRowPacked(dt))) return false;
 
       if (filterShopeeStatus !== 'ALL') {
@@ -2754,6 +2758,12 @@ export default function ReturOnlineScreen() {
                 <FilterChip label="Semua" active={filterScanout === 'ALL'} onPress={() => setFilterScanout('ALL')} />
                 <FilterChip label="Sudah Scanout (📷)" active={filterScanout === 'YES'} onPress={() => setFilterScanout('YES')} />
                 <FilterChip label="Belum Scanout" active={filterScanout === 'NO'} onPress={() => setFilterScanout('NO')} />
+              </FilterSection>
+
+              <FilterSection title="Status Scan In">
+                <FilterChip label="Semua" active={filterScanin === 'ALL'} onPress={() => setFilterScanin('ALL')} />
+                <FilterChip label="Sudah Scan In (✅)" active={filterScanin === 'YES'} onPress={() => setFilterScanin('YES')} />
+                <FilterChip label="Belum Scan In" active={filterScanin === 'NO'} onPress={() => setFilterScanin('NO')} />
               </FilterSection>
 
               <FilterSection title="Status Pack">
