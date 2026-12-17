@@ -1613,7 +1613,7 @@ export default function OrderDetailScreen({ route, navigation }: Props) {
             </View>
           </View>
 
-          {(detail.print || detail.print_timestamp) ? <ResiArsipOrder noOrder={String(detail.id || id)} /> : null}
+          {(detail.print || detail.print_timestamp) ? <ResiArsipOrder noOrder={String(detail.id || id)} bookingSn={detail.booking_sn ? String(detail.booking_sn) : undefined} /> : null}
 
           <View style={styles.infoRow}>
             <View style={styles.infoIconContainer}>

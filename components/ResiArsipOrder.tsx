@@ -31,7 +31,7 @@ function formatUkuran(b: number): string {
  * Server: GET /get/print/arsip?no_order= dan GET /get/print/arsip/:id/unduh (sudah dipakai web).
  * Tidak menampilkan apa pun bila tidak ada arsip.
  */
-export default function ResiArsipOrder({ noOrder }: { noOrder: string }) {
+export default function ResiArsipOrder({ noOrder, bookingSn }: { noOrder: string; bookingSn?: string }) {
   const { begin, isCurrent, invalidate } = useRequestGuard();
   const [items, setItems] = useState<ItemArsip[]>([]);
   const [masaSimpan, setMasaSimpan] = useState<number | null>(null);
@@ -42,7 +42,7 @@ export default function ResiArsipOrder({ noOrder }: { noOrder: string }) {
     setItems([]);
     if (!noOrder) return;
     try {
-      const res = await ApiService.authenticatedRequest(`/get/print/arsip?no_order=${encodeURIComponent(noOrder)}`);
+      const res = await ApiService.authenticatedRequest(`/get/print/arsip?no_order=${encodeURIComponent(noOrder)}${bookingSn && bookingSn !== noOrder ? `&lainnya=${encodeURIComponent(bookingSn)}` : ''}`);
       if (!isCurrent(requestId)) return;
       if (res?.status && Array.isArray(res.data)) {
         setItems(res.data);
@@ -51,7 +51,7 @@ export default function ResiArsipOrder({ noOrder }: { noOrder: string }) {
     } catch {
       // arsip hanya tambahan: gagal memuat tidak boleh mengganggu detail pesanan
     }
-  }, [noOrder, begin, isCurrent]);
+  }, [noOrder, bookingSn, begin, isCurrent]);
 
   useEffect(() => {
     muat();
