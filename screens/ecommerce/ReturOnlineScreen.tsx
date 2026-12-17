@@ -2071,6 +2071,26 @@ export default function ReturOnlineScreen() {
                 </Text>
               )}
               {!!item.error_reason && <Text style={styles.errorReasonText}>⚠️ {reasonToText(item.error_reason)}</Text>}
+
+              {/* Video unboxing + foto resi dari Scan In (diisi server: item.bukti_scanin) */}
+              {Array.isArray(item.bukti_scanin) && item.bukti_scanin.length > 0 && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 }}>
+                  {item.bukti_scanin.map((f: any) => (
+                    <TouchableOpacity
+                      key={f.file_id}
+                      style={{ marginRight: 10, marginBottom: 6, width: 72 }}
+                      onPress={() => Linking.openURL(f.web_view_link || `https://drive.google.com/file/d/${f.file_id}/view`)}
+                    >
+                      <View style={{ width: 72, height: 72, borderRadius: 6, overflow: 'hidden', backgroundColor: '#374151', alignItems: 'center', justifyContent: 'center' }}>
+                        <Image source={{ uri: `https://drive.google.com/thumbnail?id=${f.file_id}&sz=w240` }} style={{ position: 'absolute', width: 72, height: 72 }} />
+                        {f.jenis === 'video' && <Ionicons name="play-circle" size={30} color="#fff" />}
+                      </View>
+                      <Text style={{ fontSize: 10, color: '#374151', marginTop: 2 }}>{f.jenis === 'video' ? 'Video unboxing' : 'Foto resi'}</Text>
+                      {!!f.catatan && <Text numberOfLines={2} style={{ fontSize: 10, color: '#9a3412' }}>{f.catatan}</Text>}
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
             </View>
 
             {/* Footer of Card */}
