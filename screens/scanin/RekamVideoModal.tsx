@@ -1,10 +1,11 @@
-// Perekam video unboxing di dalam aplikasi (react-native-vision-camera, TANPA suara).
-// Dipakai di iOS: perekam kamera sistem (expo-image-picker) selalu merekam suara sehingga butuh izin
-// mikrofon, dan build iOS saat ini tidak memilikinya ("missing audio permission").
+// Perekam video unboxing di dalam aplikasi (react-native-vision-camera), dipakai di iOS dan Android.
+// Bitrate sengaja kecil agar 3 menit muat di bawah 25 MB (batas video bukti); kamera sistem tidak bisa diatur.
+// iOS TANPA suara: build iOS saat ini tidak punya izin mikrofon ("missing audio permission").
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Camera, useCameraDevice, useCameraFormat, useCameraPermission } from 'react-native-vision-camera';
+import { ActivityIndicator, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Camera, useCameraDevice, useCameraFormat, useCameraPermission, useMicrophonePermission } from 'react-native-vision-camera';
 import { Ionicons } from '@expo/vector-icons';
+import { useKeepAwake } from 'expo-keep-awake';
 import { useScreenInsets } from '../../hooks/useScreenInsets';
 import { CatatanUnboxingHost } from './CatatanUnboxingModal';
 
@@ -71,10 +72,14 @@ function RekamVideoModal({ maxDetik, onSelesai, onGagal }: {
   onSelesai: (h: HasilRekam) => void;
   onGagal: (e: Error) => void;
 }) {
+  useKeepAwake(); // layar mati di tengah rekaman 3 menit akan menghentikan kamera
   const insets = useScreenInsets();
   const device = useCameraDevice('back');
   const format = useCameraFormat(device, [{ videoResolution: { width: 1280, height: 720 } }, { fps: 30 }]);
   const { hasPermission, requestPermission } = useCameraPermission();
+  const mikrofon = useMicrophonePermission();
+  // suara hanya di Android (izin mikrofon ada di build); ditolak = tetap merekam tanpa suara
+  const denganSuara = Platform.OS === 'android' && mikrofon.hasPermission;
   const camera = useRef<Camera>(null);
   const [fase, setFase] = useState<'siap' | 'merekam' | 'menyimpan'>('siap');
   const [detik, setDetik] = useState(0);
@@ -89,8 +94,12 @@ function RekamVideoModal({ maxDetik, onSelesai, onGagal }: {
   };
 
   useEffect(() => {
-    if (!hasPermission) requestPermission();
-  }, [hasPermission, requestPermission]);
+    (async () => {
+      // berurutan: dua dialog izin sekaligus bisa saling membatalkan di Android
+      if (!hasPermission) await requestPermission();
+      if (Platform.OS === 'android' && !mikrofon.hasPermission) await mikrofon.requestPermission();
+    })().catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (fase !== 'merekam') return;
@@ -135,9 +144,9 @@ function RekamVideoModal({ maxDetik, onSelesai, onGagal }: {
             format={format}
             isActive
             video
-            audio={false}
+            audio={denganSuara}
             torch={senter ? 'on' : 'off'}
-            videoBitRate={2} // Mbps: 5 menit ±75 MB agar masih bisa diunggah lewat data seluler
+            videoBitRate={0.85} // Mbps: 3 menit ±19 MB + suara ±3 MB, di bawah 25 MB
           />
         ) : (
           <View style={gaya.tengah}>
@@ -151,7 +160,7 @@ function RekamVideoModal({ maxDetik, onSelesai, onGagal }: {
           <View style={[gaya.label, fase === 'merekam' && gaya.labelRek]}>
             {fase === 'merekam' ? <View style={gaya.titik} /> : null}
             <Text style={gaya.labelTeks}>
-              {fase === 'merekam' ? `${mmss(detik)} / ${mmss(maxDetik)}` : 'Video unboxing (tanpa suara)'}
+              {fase === 'merekam' ? `${mmss(detik)} / ${mmss(maxDetik)}` : denganSuara ? 'Video unboxing' : 'Video unboxing (tanpa suara)'}
             </Text>
           </View>
           <TouchableOpacity onPress={() => setSenter(s => !s)} style={gaya.bulat} disabled={!device?.hasTorch}>

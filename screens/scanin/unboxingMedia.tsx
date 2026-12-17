@@ -1,7 +1,7 @@
 // Bukti banding paket retur: video unboxing + foto resi, diambil dari kamera HP,
 // diunggah ke Google Drive lalu ditautkan sebagai lampiran pesanan (ecommerce_pesanan).
 import React from 'react';
-import { Alert, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking, Platform } from 'react-native';
+import { Alert, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import ApiService from '../../services/api';
@@ -12,8 +12,8 @@ export type MediaJenis = 'video' | 'foto';
 export type MediaStatus = 'merekam' | 'mengunggah' | 'tersimpan' | 'gagal' | 'batal';
 export interface MediaInfo { status: MediaStatus; pesan?: string; link?: string; catatan?: string }
 
-// Batas durasi satu rekaman (detik) agar ukuran file tetap wajar untuk diunggah.
-export const VIDEO_MAX_DETIK = 300;
+// Batas durasi satu rekaman (detik): 3 menit, agar hasil muat di bawah 25 MB.
+export const VIDEO_MAX_DETIK = 180;
 // Awalan nama file: dipakai juga untuk mengenali lampiran yang sudah ada.
 export const AWALAN: Record<MediaJenis, string> = { video: 'unboxing_', foto: 'resi_' };
 export const LABEL: Record<MediaJenis, string> = { video: 'Video unboxing', foto: 'Foto resi' };
@@ -46,16 +46,12 @@ type Berkas = { uri: string; mimeType?: string };
 async function ambilMedia(jenis: MediaJenis): Promise<Berkas | null> {
   // beri jeda agar kamera pemindai sempat melepas kamera sebelum kamera lain dibuka
   await new Promise(r => setTimeout(r, 300));
-  // iOS: kamera sistem selalu merekam suara dan butuh izin mikrofon yang tidak ada di build ini,
-  // jadi video direkam dengan perekam di dalam aplikasi (tanpa suara). Butuh <RekamVideoHost /> terpasang.
-  if (jenis === 'video' && Platform.OS === 'ios') return bukaPerekamVideo(VIDEO_MAX_DETIK);
+  // Video direkam dengan perekam di dalam aplikasi (ukuran bisa diatur; kamera sistem menghasilkan
+  // ratusan MB dan di iOS butuh izin mikrofon yang tidak ada). Butuh <RekamVideoHost /> terpasang.
+  if (jenis === 'video') return bukaPerekamVideo(VIDEO_MAX_DETIK);
   const izin = await ImagePicker.requestCameraPermissionsAsync();
   if (!izin.granted) throw new Error('Izin kamera ditolak');
-  const hasil = await ImagePicker.launchCameraAsync(
-    jenis === 'video'
-      ? { mediaTypes: ['videos'], allowsEditing: false, videoMaxDuration: VIDEO_MAX_DETIK }
-      : { mediaTypes: ['images'], allowsEditing: false, quality: 0.7 }
-  );
+  const hasil = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], allowsEditing: false, quality: 0.7 });
   if (hasil.canceled || !hasil.assets?.length) return null;
   return hasil.assets[0];
 }
@@ -118,7 +114,7 @@ export async function tangkapLaluUnggah(
   unggah.catch(() => {}); // ditangani di bawah; cegah peringatan unhandled selama dialog catatan terbuka
   const catatan = jenis === 'video' && idOrder ? await mintaCatatanUnboxing(resi) : '';
   if (catatan) setInfo({ status: 'mengunggah', catatan });
-  unggah
+  const selesaikan = (proses: Promise<Terunggah>) => proses
     .then(async f => {
       const r = await tautkan(idOrder, f, catatan);
       const pesan = !r.tertaut
@@ -132,9 +128,19 @@ export async function tangkapLaluUnggah(
     .catch((e: any) => {
       console.error('[ScanIn] Gagal unggah', jenis, e);
       setInfo({ status: 'gagal', pesan: e?.message || 'Gagal mengunggah', catatan: catatan || undefined });
-      Alert.alert(`${LABEL[jenis]} gagal diunggah`, `Resi ${resi}: ${e?.message || 'Gagal mengunggah'}`);
-      onSelesai?.(false);
+      // rekaman masih ada di HP selama aplikasi terbuka: bisa diunggah ulang tanpa merekam lagi
+      Alert.alert(`${LABEL[jenis]} gagal diunggah`, `Resi ${resi}: ${e?.message || 'Gagal mengunggah'}`, [
+        { text: 'Tutup', style: 'cancel', onPress: () => onSelesai?.(false) },
+        {
+          text: 'Coba lagi',
+          onPress: () => {
+            setInfo({ status: 'mengunggah', catatan: catatan || undefined });
+            selesaikan(unggahKeDrive(jenis, idOrder, resi, asset!));
+          },
+        },
+      ], { cancelable: false });
     });
+  selesaikan(unggah);
 }
 
 const TAMPIL: Record<MediaStatus, { icon: any; warna: string; teks: (l: string) => string }> = {
