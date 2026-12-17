@@ -446,9 +446,7 @@ export default function PenjualanTambahScreen() {
 
       if (warehouseData.status && warehouseData.data) {
         setWarehouses(warehouseData.data);
-        if (warehouseData.data.length > 0) {
-          setSelectedWarehouse(warehouseData.data[0].id);
-        }
+        // Paritas web: default = Stok Master (tanpa gudang), tidak otomatis memilih gudang pertama
       }
 
       // Load ecommerce list (status APPROVED)
@@ -1025,9 +1023,28 @@ export default function PenjualanTambahScreen() {
 
           {/* Warehouse */}
           <View style={styles.formGroup}>
-            <Text style={styles.label}>Warehouse *</Text>
+            <Text style={styles.label}>Warehouse (Optional)</Text>
             <View style={styles.pickerContainer}>
               <Text style={styles.pickerLabel}>Pilih Warehouse:</Text>
+              <TouchableOpacity
+                style={[
+                  styles.pickerOption,
+                  !selectedWarehouse && styles.pickerOptionSelected,
+                ]}
+                onPress={() => setSelectedWarehouse('')}
+              >
+                <Text
+                  style={[
+                    styles.pickerOptionText,
+                    !selectedWarehouse && styles.pickerOptionTextSelected,
+                  ]}
+                >
+                  Stok Master (Default)
+                </Text>
+                {!selectedWarehouse && (
+                  <Ionicons name="checkmark-circle" size={20} color="#2563eb" />
+                )}
+              </TouchableOpacity>
               {warehouses.map((wh) => (
                 <TouchableOpacity
                   key={wh.id}
