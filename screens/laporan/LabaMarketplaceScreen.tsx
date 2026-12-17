@@ -644,12 +644,12 @@ function LabaMarketplaceContent() {
         <Text style={styles.cardTitle}>{modeBelum === 'periode' ? 'Perkiraan COD / Belum Terdaftar' : 'Perkiraan COD / Belum Terdaftar (30 hari terakhir)'}</Text>
       </View>
       <Row label={`Pesanan berjalan (${cod.pesanan}${cod.jumlahCod !== cod.pesanan ? `, ${cod.jumlahCod} COD` : ''})`} value={rupiah(cod.omset)} />
-      <Row label="Perkiraan dana (omset - potongan rata-rata)" value={rupiah(cod.dana)} />
+      <Row label="Perkiraan dana (omset - komisi & layanan, belum termasuk biaya promosi)" value={rupiah(cod.dana)} />
       <Row label="HPP (pesanan yang HPP-nya ada)" value={rupiah(-cod.hpp)} color="#dc2626" />
       <Row label="Perkiraan laba COD" value={rupiah(cod.laba)} strong color={labaColor(cod.laba)} />
       <Text style={styles.warnText}>
         Ini PERKIRAAN, bukan data marketplace. Pesanan COD tidak masuk daftar dana akan cair Shopee/TikTok (uang baru ada setelah pembeli membayar di tempat), sehingga dihitung terpisah.
-        {cod.potonganPersen != null ? ` Potongan memakai rata-rata ${cod.potonganPersen.toFixed(1)}% dari pesanan toko yang sudah cair (90 hari terakhir).` : ''}
+        {cod.potonganPersen != null ? ` Potongan memakai rata-rata ${cod.potonganPersen.toFixed(1)}% (komisi + layanan, tanpa biaya promosi) dari pesanan toko yang sudah cair (30 hari terakhir). Biaya promosi (gratis ongkir, afiliasi, voucher penjual) belum dikurangkan karena baru muncul saat dana cair.` : ''}
       </Text>
       {cod.tanpaEstimasi > 0 && (
         <Text style={styles.warnText}>{cod.tanpaEstimasi} pesanan tidak bisa diperkirakan (toko belum punya riwayat pesanan cair atau omset tidak diketahui), tidak dihitung.</Text>
