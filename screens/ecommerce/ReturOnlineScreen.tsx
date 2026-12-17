@@ -389,6 +389,8 @@ function FilterSection({ title, children }: { title: string; children: React.Rea
 export default function ReturOnlineScreen() {
   const navigation = useNavigation();
   const mintaCatatanRetur = useMintaCatatanRetur();
+  // Alasan pembatalan persetujuan retur (tiket 20261214-002), dialog terpisah dari catatan retur status tidak wajar
+  const mintaAlasanBatal = useMintaCatatanRetur();
   // Parameter opsional dari Dashboard: buka layar ini langsung terfilter ke satu pesanan (route.params.search)
   const route = useRoute<any>();
   const routeSearch: string | undefined = route.params?.search;
@@ -861,6 +863,35 @@ export default function ReturOnlineScreen() {
         },
       },
     ]);
+  };
+
+  // Batalkan persetujuan retur yang sudah Disetujui (paritas website: tombol di baris/detail retur disetujui).
+  // Backend mengurangi lagi stok yang tadi ditambahkan, menghapus jurnal/detail retur, lalu retur kembali Pending.
+  // Ditolak server bila stok retur sudah terpakai penjualan lain atau retur sudah tersinkron ke DealPOS.
+  const batalSetujuRow = async (row: any, which: 'komplain' | 'lainnya') => {
+    const key = rowKey(row);
+    const alasan = await mintaAlasanBatal.minta(String(row.id_online || row.id_reverse || key), 'Stok yang tadi ditambahkan oleh retur ini akan dikurangi lagi dan retur kembali ke Pending (jurnal retur ikut dibatalkan).');
+    if (!alasan) return;
+    try {
+      setProcessingRowId(key);
+      const absDbId = Math.abs(Number(row.id_database));
+      const response = await ApiService.post('/ecommerce/returonline/batal_setuju', {
+        id: absDbId > 0 ? absDbId : undefined,
+        id_online: row.id_online || undefined,
+        id_retur: row.id_reverse || row.id_retur || undefined,
+        alasan,
+      });
+      if (response?.status) {
+        patchRows(which, new Set([key]), pendingPatch);
+        Alert.alert('Sukses', 'Persetujuan retur dibatalkan. Retur kembali ke Pending dan stok sudah dikurangi lagi.');
+      } else {
+        Alert.alert('Gagal', reasonToText(response?.reason || response?.message || 'Gagal membatalkan persetujuan'));
+      }
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Gagal membatalkan persetujuan');
+    } finally {
+      setProcessingRowId(null);
+    }
   };
 
   // Modal rincian hasil persetujuan massal (pesanan gagal + alasannya)
@@ -2198,6 +2229,26 @@ export default function ReturOnlineScreen() {
             </View>
           )}
 
+          {/* Aksi per baris: retur sudah Disetujui -> bisa dibatalkan persetujuannya (kembali ke Pending) */}
+          {isApproved && (
+            <View style={styles.rowActions}>
+              <TouchableOpacity
+                disabled={processingRowId === key}
+                onPress={() => batalSetujuRow(item, Tipe === 'komplain' ? 'komplain' : 'lainnya')}
+                style={[styles.rowActionBtn, { backgroundColor: '#dc2626' }]}
+              >
+                {processingRowId === key ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <>
+                    <Ionicons name="arrow-undo-outline" size={16} color="#fff" />
+                    <Text style={styles.rowActionText}>BATALKAN PERSETUJUAN</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Aksi per baris: Komplain pending (setujui / tolak) */}
           {Tipe === 'komplain' && isPending && (
             <View style={styles.rowActions}>
@@ -3004,6 +3055,19 @@ export default function ReturOnlineScreen() {
         pesan={mintaCatatanRetur.state?.pesan}
         onCancel={mintaCatatanRetur.batal}
         onSubmit={mintaCatatanRetur.kirim}
+      />
+
+      {/* Alasan pembatalan persetujuan retur (min. 10 karakter) */}
+      <CatatanReturModal
+        visible={!!mintaAlasanBatal.state}
+        pesan={mintaAlasanBatal.state?.pesan}
+        judul="Batalkan persetujuan retur?"
+        minKarakter={10}
+        labelTombol="Batalkan Persetujuan"
+        placeholder="Contoh: salah setuju, barang belum kembali"
+        tanpaPenjelasanBawaan
+        onCancel={mintaAlasanBatal.batal}
+        onSubmit={mintaAlasanBatal.kirim}
       />
 
       {/* 8. Transaction Details modal sheet */}

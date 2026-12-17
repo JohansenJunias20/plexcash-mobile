@@ -8,39 +8,49 @@ interface Props {
   pesan?: string;
   onCancel: () => void;
   onSubmit: (catatan: string) => void;
+  /** Opsional: dipakai dialog lain (mis. alasan pembatalan persetujuan retur). Bawaan = dialog catatan retur status tidak wajar. */
+  judul?: string;
+  minKarakter?: number;
+  labelTombol?: string;
+  placeholder?: string;
+  /** true = tanpa kalimat bawaan "Jika barang fisik memang dikembalikan..." */
+  tanpaPenjelasanBawaan?: boolean;
 }
 
 /** Dialog catatan alasan retur untuk pesanan yang statusnya tidak wajar diretur (minimal 20 karakter). Paritas dengan prompt di website. */
-export default function CatatanReturModal({ visible, pesan, onCancel, onSubmit }: Props) {
+export default function CatatanReturModal({ visible, pesan, onCancel, onSubmit, judul, minKarakter, labelTombol, placeholder, tanpaPenjelasanBawaan }: Props) {
+  const minKar = minKarakter ?? MIN_CATATAN_RETUR;
   const [teks, setTeks] = useState('');
   useEffect(() => {
     if (visible) setTeks('');
   }, [visible]);
 
   const panjang = teks.trim().length;
-  const cukup = panjang >= MIN_CATATAN_RETUR;
+  const cukup = panjang >= minKar;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.container}>
-          <Text style={styles.title}>Status pesanan tidak wajar diretur</Text>
+          <Text style={styles.title}>{judul || 'Status pesanan tidak wajar diretur'}</Text>
           <Text style={styles.subtitle}>
             {pesan || 'Retur akan menambah stok di gudang retur, padahal pesanan ini bukan pesanan gagal kirim, dibatalkan, atau sedang dikembalikan.'}
-            {'\n\n'}Jika barang fisik memang dikembalikan, tulis alasan retur (minimal {MIN_CATATAN_RETUR} karakter).
+            {tanpaPenjelasanBawaan
+              ? `\n\nTulis alasan (minimal ${minKar} karakter).`
+              : `\n\nJika barang fisik memang dikembalikan, tulis alasan retur (minimal ${minKar} karakter).`}
           </Text>
           <TextInput
             style={styles.input}
             value={teks}
             onChangeText={setTeks}
-            placeholder="Contoh: paket fisik kembali dari pembeli, ukuran tidak sesuai"
+            placeholder={placeholder || 'Contoh: paket fisik kembali dari pembeli, ukuran tidak sesuai'}
             placeholderTextColor="#9CA3AF"
             multiline
             autoFocus
             textAlignVertical="top"
           />
           <Text style={[styles.counter, cukup && styles.counterOk]}>
-            {panjang}/{MIN_CATATAN_RETUR} karakter
+            {panjang}/{minKar} karakter
           </Text>
           <View style={styles.actions}>
             <TouchableOpacity style={styles.cancelBtn} onPress={onCancel}>
@@ -51,7 +61,7 @@ export default function CatatanReturModal({ visible, pesan, onCancel, onSubmit }
               disabled={!cukup}
               onPress={() => onSubmit(teks.trim())}
             >
-              <Text style={styles.confirmBtnText}>Buat Retur</Text>
+              <Text style={styles.confirmBtnText}>{labelTombol || 'Buat Retur'}</Text>
             </TouchableOpacity>
           </View>
         </View>
