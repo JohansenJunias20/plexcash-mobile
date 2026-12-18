@@ -1143,16 +1143,15 @@ export default function ReturOnlineScreen() {
       return;
     }
     const label = Reason === 'pengiriman_gagal' ? 'pengiriman gagal' : 'dibatalkan';
-    Alert.alert('Konfirmasi', `Tolak ${rows.length} pesanan ${label}?`, [
-      { text: 'Batal', style: 'cancel' },
-      {
-        text: 'Ya, Tolak',
-        style: 'destructive',
-        onPress: async () => {
+    // tutupDealpos: Pengiriman Gagal + DealPOS tersambung + pengguna sudah menyetujui konfirmasi Write Off.
+    const jalankanTolak = async (tutupDealpos: boolean) => {
           try {
             setProcessingBulk(true);
             const okRows: any[] = [];
             const failReasons: string[] = [];
+            let writeOffOk = 0;
+            let writeOffTag = '';
+            const writeOffMsgs: string[] = [];
             for (const row of rows) {
               try {
                 const resObj = await ApiService.post('/returonline/ecommerce_reject', {
@@ -1160,9 +1159,17 @@ export default function ReturOnlineScreen() {
                   id_ecommerce: row.id_ecommerce,
                   solution: Reason,
                   order_id: String(row.id_online || row.invoice || ''),
+                  ...(tutupDealpos ? { tutup_dealpos: true } : {}),
                 });
                 if (resObj?.status) okRows.push(row);
                 else failReasons.push(`Order ${row.id_online}: ${reasonToText(resObj?.reason || resObj?.message || 'Gagal')}`);
+                const wo = resObj?.dealpos_writeoff;
+                if (wo) {
+                  if (wo.status && !wo.skipped) {
+                    writeOffOk++;
+                    if (wo.tag) writeOffTag = wo.tag;
+                  } else writeOffMsgs.push(`Order ${row.id_online}: ${wo.message}`);
+                }
               } catch (err: any) {
                 failReasons.push(`Order ${row.id_online}: ${err?.message || 'Gagal'}`);
               }
@@ -1170,7 +1177,10 @@ export default function ReturOnlineScreen() {
             if (okRows.length > 0) {
               Alert.alert(
                 'Selesai',
-                `Berhasil menolak ${okRows.length} pesanan ${label}!${failReasons.length > 0 ? '\n\nGagal:\n' + failReasons.join('\n') : ''}`
+                `Berhasil menolak ${okRows.length} pesanan ${label}!${failReasons.length > 0 ? '\n\nGagal:\n' + failReasons.join('\n') : ''}` +
+                  (tutupDealpos
+                    ? `\n\nInvoice DealPOS ditutup (Write Off): ${writeOffOk} invoice${writeOffTag ? ` (Tag: ${writeOffTag})` : ''}.${writeOffMsgs.length > 0 ? '\nTidak ditutup:\n' + writeOffMsgs.join('\n') : ''}`
+                    : '')
               );
               patchRows('lainnya', new Set(okRows.map(rowKey)), rejectedPatch);
               setSelectedRowIds(new Set());
@@ -1182,6 +1192,37 @@ export default function ReturOnlineScreen() {
           } finally {
             setProcessingBulk(false);
           }
+    };
+    Alert.alert('Konfirmasi', `Tolak ${rows.length} pesanan ${label}?`, [
+      { text: 'Batal', style: 'cancel' },
+      {
+        text: 'Ya, Tolak',
+        style: 'destructive',
+        onPress: async () => {
+          if (Reason !== 'pengiriman_gagal') {
+            await jalankanTolak(false);
+            return;
+          }
+          let aktif = false;
+          try {
+            const info = await ApiService.get('/returonline/dealpos_writeoff_info');
+            aktif = !!info?.aktif;
+          } catch {
+            aktif = false;
+          }
+          if (!aktif) {
+            await jalankanTolak(false);
+            return;
+          }
+          Alert.alert(
+            'Tutup invoice DealPOS?',
+            `DealPOS Anda tersambung. Menolak ${rows.length} pesanan Pengiriman Gagal ini juga akan MENUTUP SELURUH SISA INVOICE di DealPOS sebagai KERUGIAN (Write Off). ` +
+              'Nilainya adalah sisa tagihan invoice, bisa BERBEDA dari kompensasi Shopee. Write Off hanya dilakukan sekali per pesanan dan bisa dibatalkan manual di DealPOS.',
+            [
+              { text: 'Batal', style: 'cancel' },
+              { text: 'Tolak & tutup invoice', style: 'destructive', onPress: () => { jalankanTolak(true); } },
+            ]
+          );
         },
       },
     ]);
